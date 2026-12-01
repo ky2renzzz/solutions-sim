@@ -2030,79 +2030,153 @@
     });
   }
 
-  function prepareAdaptivePassportJson(baseJson, theme) {
+  function makeLottieTextLayer(baseLayer, text, fontSize, rgb, justify = 2, offsetY = 0) {
+    const ks = JSON.parse(JSON.stringify(baseLayer.ks || {}));
+    ks.s = { a: 0, k: [100, 100, 100] };
+    if (ks.p && Array.isArray(ks.p.k) && typeof ks.p.k[1] === 'number') {
+      ks.p.k[1] += offsetY;
+    }
+    return {
+      ddd: 0,
+      ind: baseLayer.ind,
+      ty: 5,
+      nm: baseLayer.nm,
+      parent: baseLayer.parent,
+      sr: 1,
+      ks,
+      ao: 0,
+      t: {
+        d: {
+          k: [{
+            s: {
+              s: fontSize,
+              f: 'Inter-Bold',
+              t: text,
+              j: justify,
+              tr: 30,
+              lh: fontSize * 1.2,
+              ls: 0,
+              fc: rgb
+            },
+            t: 0
+          }]
+        },
+        p: {},
+        m: { g: 1, a: { a: 0, k: [0, 0] } },
+        a: []
+      },
+      ip: baseLayer.ip ?? 0,
+      op: baseLayer.op ?? 240,
+      st: baseLayer.st ?? 0,
+      bm: 0
+    };
+  }
+
+  function makeLottieSignatureLayer(strokes, baseIp, baseOp, rgb) {
+    const shapes = (strokes || [])
+      .filter((pts) => pts.length >= 2)
+      .map((pts, idx) => ({
+        ty: 'gr',
+        nm: `SigStroke_${idx}`,
+        it: [
+          {
+            ind: 0,
+            ty: 'sh',
+            ix: 1,
+            ks: {
+              a: 0,
+              k: {
+                i: pts.map(() => [0, 0]),
+                o: pts.map(() => [0, 0]),
+                v: pts,
+                c: false
+              }
+            }
+          },
+          {
+            ty: 'st',
+            c: { a: 0, k: [...rgb, 1] },
+            o: { a: 0, k: 100 },
+            w: { a: 0, k: 2.6 },
+            lc: 2,
+            lj: 2,
+            nm: 'Stroke'
+          },
+          {
+            ty: 'tr',
+            p: { a: 0, k: [0, 0] },
+            a: { a: 0, k: [0, 0] },
+            s: { a: 0, k: [100, 100] },
+            r: { a: 0, k: 0 },
+            o: { a: 0, k: 100 }
+          }
+        ]
+      }));
+
+    return {
+      ddd: 0,
+      ind: 99,
+      ty: 4,
+      nm: 'FounderSignature',
+      parent: 17, // Shape Layer 1 (bottom-left signature anchor)
+      sr: 1,
+      ks: {
+        o: { a: 0, k: 100 },
+        r: { a: 0, k: 0 },
+        p: { a: 0, k: [0, 18, 0] },
+        a: { a: 0, k: [0, 0, 0] },
+        s: { a: 0, k: [100, 100, 100] }
+      },
+      ao: 0,
+      shapes,
+      ip: baseIp ?? 0,
+      op: baseOp ?? 240,
+      st: 0,
+      bm: 0
+    };
+  }
+
+  function prepareAdaptivePassportJson(baseJson, theme, payload) {
     const cloned = JSON.parse(JSON.stringify(baseJson));
+    cloned.fonts = {
+      list: [{ fName: 'Inter-Bold', fFamily: 'Inter', fStyle: 'Bold', fWeight: '700', ascent: 75 }]
+    };
     const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
     if (comp0 && Array.isArray(comp0.layers)) {
-      const classMap = {
-        'NAME Outlines': 'pp-l-name',
-        'SURNAME Outlines': 'pp-l-surname',
-        'CEO Outlines': 'pp-l-ceo',
-        'SO1UT1ON5 Outlines': 'pp-l-serial',
-        'Shape Layer 1': 'pp-l-sig',
-        'Shape Layer 2': 'pp-l-squiggle',
-        'Layer 8': 'pp-l-layer8'
-      };
-      const clearShapes = new Set(['NAME Outlines', 'SURNAME Outlines', 'CEO Outlines', 'SO1UT1ON5 Outlines', 'Shape Layer 2']);
-      comp0.layers.forEach((layer) => {
-        if (classMap[layer.nm]) layer.cl = classMap[layer.nm];
-        if (clearShapes.has(layer.nm)) layer.shapes = [];
-      });
-    }
-    // Subtle accent tint only on border/foil glint — keep original clean silver/graphite card!
-    if (comp0 && Array.isArray(comp0.layers)) {
-      const accentRgba = hexToLottieRgba(theme.accent);
-      comp0.layers.forEach((layer) => {
+      const inkRgb = hexToLottieRgba('#18181b').slice(0, 3);
+      const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
+      const accentRgb = hexToLottieRgba(theme.accent).slice(0, 3);
+      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 3', 'Shape Layer 4']);
+
+      comp0.layers = comp0.layers.map((layer) => {
+        if (hideLayers.has(layer.nm)) {
+          layer.hd = true;
+          return layer;
+        }
+        if (layer.nm === 'SO1UT1ON5 Outlines') {
+          return makeLottieTextLayer(layer, payload.serial, 11, mutedRgb, 2, 4);
+        }
+        if (layer.nm === 'SURNAME Outlines') {
+          return makeLottieTextLayer(layer, payload.endingTitle.toUpperCase().slice(0, 22), 14, inkRgb, 2, 4);
+        }
+        if (layer.nm === 'NAME Outlines') {
+          return makeLottieTextLayer(layer, `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, 13, accentRgb, 2, 4);
+        }
+        if (layer.nm === 'CEO Outlines') {
+          return makeLottieTextLayer(layer, `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, 11, mutedRgb, 2, 4);
+        }
         if (layer.nm === 'border') {
           recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
         }
-        if (layer.nm === 'Shape Layer 3' || layer.nm === 'Shape Layer 4') {
-          recolorLottieNode(layer, { card: '#F2F2F1', ink: '#18181b', accent: '#18181b', foil: accentRgba ? theme.accent : '#393939' });
-        }
+        return layer;
       });
-    }
-    return cloned;
-  }
 
-  function injectPassportStickerData(svgRoot, payload) {
-    if (!svgRoot) return;
-    const NS = 'http://www.w3.org/2000/svg';
-    const addText = (parentSel, txt, opts = {}) => {
-      const g = svgRoot.querySelector(parentSel);
-      if (!g) return;
-      const t = document.createElementNS(NS, 'text');
-      t.setAttribute('x', String(opts.x ?? 0));
-      t.setAttribute('y', String(opts.y ?? 0));
-      t.setAttribute('fill', opts.fill || '#141416');
-      t.setAttribute('font-family', 'Inter, monospace, sans-serif');
-      t.setAttribute('font-weight', String(opts.weight || 800));
-      t.setAttribute('font-size', String(opts.size || 18));
-      t.setAttribute('letter-spacing', opts.tracking || '0.03em');
-      if (opts.anchor) t.setAttribute('text-anchor', opts.anchor);
-      t.textContent = txt;
-      g.appendChild(t);
-    };
-
-    // Clean, non-overlapping text directly inside the sticker's 4 original text slots
-    addText('.pp-l-serial', payload.serial, { x: 0, y: 6, size: 17, fill: '#393939', anchor: 'middle', tracking: '0.08em' });
-    addText('.pp-l-surname', payload.endingTitle.toUpperCase().slice(0, 20), { x: 0, y: 6, size: 19, fill: '#141416', anchor: 'middle' });
-    addText('.pp-l-name', `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, { x: 0, y: 6, size: 18, fill: '#141416', anchor: 'middle' });
-    addText('.pp-l-ceo', `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, { x: 0, y: 6, size: 16, fill: '#2a2a2e', anchor: 'middle' });
-
-    // User's drawn signature cleanly centered inside the bottom-left signature pill (Shape Layer 1)
-    if (payload.signature) {
-      const sigG = svgRoot.querySelector('.pp-l-sig');
-      if (sigG) {
-        const img = document.createElementNS(NS, 'image');
-        img.setAttribute('href', payload.signature);
-        img.setAttribute('x', '-62');
-        img.setAttribute('y', '4');
-        img.setAttribute('width', '124');
-        img.setAttribute('height', '44');
-        img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-        sigG.appendChild(img);
+      if (payload.signatureStrokes && payload.signatureStrokes.length > 0) {
+        const sigAnchor = comp0.layers.find((l) => l.ind === 17);
+        comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, sigAnchor?.ip, sigAnchor?.op, inkRgb));
       }
     }
+    return cloned;
   }
 
   async function mountPassportLottie(theme, payload) {
@@ -2118,22 +2192,13 @@
         const res = await fetch('assets/lottie/passport.json');
         passportBaseJson = await res.json();
       }
-      const adapted = prepareAdaptivePassportJson(passportBaseJson, theme);
+      const adapted = prepareAdaptivePassportJson(passportBaseJson, theme, payload);
       passportLottieAnim = window.lottie.loadAnimation({
         container: box,
         renderer: 'svg',
         loop: true,
         autoplay: true,
         animationData: adapted
-      });
-      passportLottieAnim.addEventListener('DOMLoaded', () => {
-        injectPassportStickerData(box.querySelector('svg'), payload);
-      });
-      requestAnimationFrame(() => {
-        const svg = box.querySelector('svg');
-        if (svg && !svg.querySelector('.pp-l-name text')) {
-          injectPassportStickerData(svg, payload);
-        }
       });
     } catch (_) {
       passportLottieAnim = window.lottie.loadAnimation({
@@ -2212,7 +2277,8 @@
       quality: state.quality,
       loyalty: state.loyalty,
       dna: getDominantDNA(state),
-      signature: state.profile?.signature || ''
+      signature: state.profile?.signature || '',
+      signatureStrokes: state.profile?.signatureStrokes || []
     });
     bindPassportHoloTilt();
   }
@@ -2357,6 +2423,7 @@
   // ── STARTUP CONTRACT / SETUP MODAL + SIGNATURE PAD ────────────────────
   let setupDiffId = 'standard';
   let setupSigDirty = false;
+  let setupSigStrokes = [];
 
   function initSignaturePad() {
     const canvas = $('#setup-sig-canvas');
@@ -2368,6 +2435,7 @@
     ctx.lineJoin = 'round';
     ctx.strokeStyle = '#ffffff';
     let drawing = false;
+    let curStroke = null;
 
     const getPos = (e) => {
       const rect = canvas.getBoundingClientRect();
@@ -2378,20 +2446,31 @@
       };
     };
 
+    const toLottiePt = (p) => [
+      Math.round(((p.x / canvas.width) - 0.5) * 110 * 10) / 10,
+      Math.round(((p.y / canvas.height) - 0.5) * 44 * 10) / 10
+    ];
+
     const start = (e) => {
       drawing = true;
       setupSigDirty = true;
       const p = getPos(e);
+      curStroke = [toLottiePt(p)];
+      setupSigStrokes.push(curStroke);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
     };
     const move = (e) => {
       if (!drawing) return;
       const p = getPos(e);
+      if (curStroke) curStroke.push(toLottiePt(p));
       ctx.lineTo(p.x, p.y);
       ctx.stroke();
     };
-    const end = () => { drawing = false; };
+    const end = () => {
+      drawing = false;
+      curStroke = null;
+    };
 
     canvas.addEventListener('pointerdown', start);
     canvas.addEventListener('pointermove', move);
@@ -2400,6 +2479,7 @@
     $('#setup-sig-clear').addEventListener('click', () => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       setupSigDirty = false;
+      setupSigStrokes = [];
     });
   }
 
@@ -2461,6 +2541,7 @@
       const sctx = sigCanvas.getContext('2d');
       sctx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
       setupSigDirty = false;
+      setupSigStrokes = Array.isArray(saved?.signatureStrokes) ? saved.signatureStrokes : [];
       if (saved?.signature) {
         const img = new Image();
         img.onload = () => {
@@ -2485,6 +2566,7 @@
         difficulty: setupDiffId,
         targetDays,
         signature,
+        signatureStrokes: setupSigDirty ? setupSigStrokes : [],
         started: true
       };
       saveProfile(profile);
