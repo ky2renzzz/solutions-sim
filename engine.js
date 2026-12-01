@@ -2197,8 +2197,8 @@
       });
     }
 
-    const tStart = opts.tStart ?? 12;
-    const tEnd = opts.tEnd ?? 48;
+    const tStart = opts.tStart ?? 68;
+    const tEnd = opts.tEnd ?? 108;
     shapes.push(makeTrimPath(tStart, tEnd));
 
     const cloned = JSON.parse(JSON.stringify(baseLayer));
@@ -2211,69 +2211,6 @@
     }
     cloned.shapes = shapes;
     return cloned;
-  }
-
-  function makeLottieSignaturePlate(accentRgb, foilRgb) {
-    return {
-      ddd: 0,
-      ind: 97,
-      ty: 4,
-      nm: 'SignaturePlate',
-      parent: 49,
-      sr: 1,
-      ks: {
-        o: makeFadeOpacity(18, 36),
-        r: { a: 0, k: 0 },
-        p: { a: 0, k: [-135, 86, 0] },
-        a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [100, 100, 100] }
-      },
-      ao: 0,
-      shapes: [
-        {
-          ty: 'gr',
-          nm: 'PlateRect',
-          it: [
-            {
-              ty: 'rc',
-              d: 1,
-              s: { a: 0, k: [88, 36] },
-              p: { a: 0, k: [0, 0] },
-              r: { a: 0, k: 8 },
-              nm: 'Rect'
-            },
-            {
-              ty: 'st',
-              c: { a: 0, k: [...accentRgb, 1] },
-              o: { a: 0, k: 65 },
-              w: { a: 0, k: 1.4 },
-              lc: 2,
-              lj: 2,
-              nm: 'Border'
-            },
-            {
-              ty: 'fl',
-              c: { a: 0, k: [...foilRgb, 1] },
-              o: { a: 0, k: 16 },
-              r: 1,
-              nm: 'Fill'
-            },
-            {
-              ty: 'tr',
-              p: { a: 0, k: [0, 0] },
-              a: { a: 0, k: [0, 0] },
-              s: { a: 0, k: [100, 100] },
-              r: { a: 0, k: 0 },
-              o: { a: 0, k: 100 }
-            }
-          ]
-        }
-      ],
-      ip: 0,
-      op: 240,
-      st: 0,
-      bm: 0
-    };
   }
 
   function makeLottieSignatureLayer(strokes, rgb) {
@@ -2301,7 +2238,7 @@
             ty: 'st',
             c: { a: 0, k: [...rgb, 1] },
             o: { a: 0, k: 100 },
-            w: { a: 0, k: 2.4 },
+            w: { a: 0, k: 2.6 },
             lc: 2,
             lj: 2,
             nm: 'Stroke'
@@ -2317,21 +2254,21 @@
         ]
       }));
 
-    shapes.push(makeTrimPath(28, 86));
+    shapes.push(makeTrimPath(76, 128));
 
     return {
       ddd: 0,
       ind: 99,
       ty: 4,
       nm: 'FounderSignature',
-      parent: 49,
+      parent: 17, // Inherit Shape Layer 1's exact t:81->103->130 pulse animation!
       sr: 1,
       ks: {
-        o: makeFadeOpacity(24, 38),
+        o: makeFadeOpacity(72, 86),
         r: { a: 0, k: 0 },
-        p: { a: 0, k: [-135, 86, 0] },
+        p: { a: 0, k: [-136.532, 109.861, 0] }, // Exact Shape Layer 1 anchor center
         a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [76, 76, 100] }
+        s: { a: 0, k: [95, 95, 100] }
       },
       ao: 0,
       shapes,
@@ -2349,9 +2286,9 @@
       const inkRgb = hexToLottieRgba('#141416').slice(0, 3);
       const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
       const accentRgb = hexToLottieRgba(theme.accent).slice(0, 3);
-      const foilRgb = hexToLottieRgba(theme.foil).slice(0, 3);
-      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 3', 'Shape Layer 4']);
-      const accentTintLayers = new Set(['border', 'Shape Layer 6', 'Shape Layer 7', 'Shape Layer 8', 'Shape Layer 9', 'Shape Layer 10']);
+      // Keep Shape Layer 2 (original signature box!) — hide only squiggle (Shape Layer 3, 4) & R/dash
+      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 3', 'Shape Layer 4']);
+      const accentTintLayers = new Set(['border', 'Shape Layer 2', 'Shape Layer 6', 'Shape Layer 7', 'Shape Layer 8', 'Shape Layer 9', 'Shape Layer 10']);
 
       let refLayer = null;
       comp0.layers = comp0.layers.map((layer) => {
@@ -2360,17 +2297,17 @@
           return layer;
         }
         if (layer.nm === 'SO1UT1ON5 Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.serial, 0.46, accentRgb, 1.25, { align: 'right', x: 174, y: -64, tStart: 10, tEnd: 40 });
+          return makeLottieVectorTextLayer(layer, payload.serial, 0.46, accentRgb, 1.25, { align: 'right', x: 174, y: -64, tStart: 64, tEnd: 96 });
         }
         if (layer.nm === 'SURNAME Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 18), 0.66, inkRgb, 1.65, { align: 'left', x: -58, y: -18, tStart: 18, tEnd: 54 });
+          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 18), 0.66, inkRgb, 1.65, { align: 'left', x: -58, y: -18, tStart: 70, tEnd: 106 });
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.56, accentRgb, 1.45, { align: 'left', x: -58, y: 12, tStart: 26, tEnd: 62 });
+          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.56, accentRgb, 1.45, { align: 'left', x: -58, y: 12, tStart: 78, tEnd: 114 });
         }
         if (layer.nm === 'CEO Outlines') {
           refLayer = layer;
-          return makeLottieVectorTextLayer(layer, `${payload.grade} · ${payload.shortDays} · ${payload.cashText}`, 0.46, mutedRgb, 1.2, { align: 'left', x: -58, y: 38, tStart: 34, tEnd: 70 });
+          return makeLottieVectorTextLayer(layer, `${payload.grade} · ${payload.shortDays} · ${payload.cashText}`, 0.46, mutedRgb, 1.2, { align: 'left', x: -58, y: 38, tStart: 86, tEnd: 122 });
         }
         if (accentTintLayers.has(layer.nm)) {
           recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
@@ -2387,7 +2324,7 @@
           0.40,
           mutedRgb,
           1.05,
-          { align: 'left', x: -58, y: 58, tStart: 42, tEnd: 78 }
+          { align: 'left', x: -58, y: 58, tStart: 94, tEnd: 130 }
         );
         statsLayer.ind = 98;
         statsLayer.nm = 'StatsVectorLine';
@@ -2395,12 +2332,10 @@
         statsLayer.op = 240;
         comp0.layers.unshift(statsLayer);
 
-        comp0.layers.unshift(makeLottieSignaturePlate(accentRgb, foilRgb));
-
         if (payload.signatureStrokes && payload.signatureStrokes.length > 0) {
           comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, inkRgb));
         } else {
-          const fallbackSig = makeLottieVectorTextLayer(refLayer, payload.nick.slice(0, 8), 0.50, inkRgb, 1.4, { align: 'center', x: -135, y: 86, tStart: 28, tEnd: 86 });
+          const fallbackSig = makeLottieVectorTextLayer(refLayer, payload.nick.slice(0, 8), 0.50, inkRgb, 1.4, { align: 'center', x: -135, y: 86, tStart: 76, tEnd: 128 });
           fallbackSig.ind = 99;
           fallbackSig.nm = 'FounderSignature';
           fallbackSig.ip = 0;
