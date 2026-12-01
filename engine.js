@@ -2104,16 +2104,19 @@
     '-': [[[2,7],[7,7]]],
     '.': [[[4,12.5],[5.2,12.5],[5.2,13.8],[4,13.8],[4,12.5]]],
     '·': [[[4,6.5],[5.2,6.5],[5.2,7.8],[4,7.8],[4,6.5]]],
+    ':': [[[4,4],[5.2,4],[5.2,5.2],[4,5.2],[4,4]], [[4,10],[5.2,10],[5.2,11.2],[4,11.2],[4,10]]],
+    '(': [[[6,0],[3,3],[3,11],[6,14]]],
+    ')': [[[3,0],[6,3],[6,11],[3,14]]],
     '/': [[[8,0],[1,14]]],
     '+': [[[4.5,3],[4.5,11]], [[1,7],[8,7]]],
     '₽': [[[1,14],[1,0],[6,0],[9,2],[9,5],[6,7],[1,7]], [[0,10],[7,10]]]
   };
 
-  function makeLottieVectorTextLayer(baseLayer, text, scaleFactor, rgb, strokeW = 1.6) {
+  function makeLottieVectorTextLayer(baseLayer, text, scaleFactor, rgb, strokeW = 1.6, opts = {}) {
     const str = String(text || '').toUpperCase();
-    const advance = 12.5;
+    const advance = 12.2;
     const totalW = Math.max(1, str.length * advance - 3);
-    const startX = -totalW / 2;
+    const startX = opts.align === 'right' ? -totalW : (opts.align === 'left' ? 0 : -totalW / 2);
     const startY = -7;
     const shapes = [];
 
@@ -2170,6 +2173,12 @@
     const cloned = JSON.parse(JSON.stringify(baseLayer));
     cloned.ty = 4;
     cloned.ks.s = { a: 0, k: [100, 100, 100] };
+    if (opts.offsetX && cloned.ks.p && Array.isArray(cloned.ks.p.k)) {
+      cloned.ks.p.k[0] += opts.offsetX;
+    }
+    if (opts.offsetY && cloned.ks.p && Array.isArray(cloned.ks.p.k)) {
+      cloned.ks.p.k[1] += opts.offsetY;
+    }
     cloned.shapes = shapes;
     return cloned;
   }
@@ -2199,7 +2208,7 @@
             ty: 'st',
             c: { a: 0, k: [...rgb, 1] },
             o: { a: 0, k: 100 },
-            w: { a: 0, k: 2.2 },
+            w: { a: 0, k: 2.6 },
             lc: 2,
             lj: 2,
             nm: 'Stroke'
@@ -2220,14 +2229,14 @@
       ind: 99,
       ty: 4,
       nm: 'FounderSignature',
-      parent: 16, // Shape Layer 3 (dark signature pill at bottom-left)
+      parent: 17, // Shape Layer 1 (bottom-left signature anchor at -132.5, 81.5)
       sr: 1,
       ks: {
         o: { a: 0, k: 100 },
         r: { a: 0, k: 0 },
-        p: { a: 0, k: [0, 0, 0] },
+        p: { a: 0, k: [48, 20, 0] },
         a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [82, 82, 100] }
+        s: { a: 0, k: [95, 95, 100] }
       },
       ao: 0,
       shapes,
@@ -2242,38 +2251,58 @@
     const cloned = JSON.parse(JSON.stringify(baseJson));
     const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
     if (comp0 && Array.isArray(comp0.layers)) {
-      const inkRgb = hexToLottieRgba('#18181b').slice(0, 3);
+      const inkRgb = hexToLottieRgba('#141416').slice(0, 3);
       const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
       const accentRgb = hexToLottieRgba(theme.accent).slice(0, 3);
-      const lightRgb = hexToLottieRgba('#F2F2F1').slice(0, 3);
-      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 4']);
+      // Hide static outlines & default squiggle (Shape Layer 2, 3, 4)
+      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 3', 'Shape Layer 4']);
+      const accentTintLayers = new Set(['border', 'Shape Layer 6', 'Shape Layer 7', 'Shape Layer 8', 'Shape Layer 9', 'Shape Layer 10']);
 
+      let ceoLayerRef = null;
       comp0.layers = comp0.layers.map((layer) => {
         if (hideLayers.has(layer.nm)) {
           layer.hd = true;
           return layer;
         }
         if (layer.nm === 'SO1UT1ON5 Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.serial, 0.72, mutedRgb, 1.35);
+          return makeLottieVectorTextLayer(layer, payload.serial, 0.56, accentRgb, 1.35, { align: 'right', offsetX: 34 });
         }
         if (layer.nm === 'SURNAME Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 20), 0.92, inkRgb, 1.75);
+          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 20), 0.78, inkRgb, 1.75, { offsetX: 8 });
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieVectorTextLayer(layer, `${payload.nick}·${payload.diffName}`, 0.84, accentRgb, 1.65);
+          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.68, accentRgb, 1.55, { offsetX: 28 });
         }
         if (layer.nm === 'CEO Outlines') {
-          return makeLottieVectorTextLayer(layer, `${payload.grade}·${payload.daysText}·${payload.cashText}`, 0.72, mutedRgb, 1.35);
+          ceoLayerRef = layer;
+          return makeLottieVectorTextLayer(layer, `${payload.grade} · ${payload.shortDays} · ${payload.cashText}`, 0.54, mutedRgb, 1.3, { offsetX: -12 });
         }
-        if (layer.nm === 'border') {
+        if (accentTintLayers.has(layer.nm)) {
           recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
+        } else if (layer.nm === 'Монтамисттжная область 1 Outlines' || layer.nm === 'Монтажная омиммимимитбласть 1 Outlines') {
+          recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.foil, accent: theme.accent, foil: theme.foil });
         }
         return layer;
       });
 
+      // Add stats + Brand DNA vector line cleanly below CEO line
+      if (ceoLayerRef) {
+        const statsLayer = makeLottieVectorTextLayer(
+          ceoLayerRef,
+          `H${payload.hype} Q${payload.quality} L${payload.loyalty} · ${payload.dnaShort}`,
+          0.46,
+          mutedRgb,
+          1.15,
+          { offsetX: -12, offsetY: 16 }
+        );
+        statsLayer.ind = 98;
+        statsLayer.nm = 'StatsVectorLine';
+        comp0.layers.unshift(statsLayer);
+      }
+
       if (payload.signatureStrokes && payload.signatureStrokes.length > 0) {
-        const pillLayer = comp0.layers.find((l) => l.ind === 16);
-        comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, pillLayer?.ip, pillLayer?.op, lightRgb));
+        const anchorLayer = comp0.layers.find((l) => l.ind === 17);
+        comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, anchorLayer?.ip, anchorLayer?.op, inkRgb));
       }
     }
     return cloned;
@@ -2372,11 +2401,13 @@
       grade,
       stamp: ending.stamp,
       daysText: `${state.day}/${targetDays} дн. (${timeStatus})`,
+      shortDays: `${state.day}/${targetDays} ДН`,
       cashText: fmtShort(state.cash),
       hype: state.hype,
       quality: state.quality,
       loyalty: state.loyalty,
       dna: getDominantDNA(state),
+      dnaShort: getDominantDNA(state).slice(0, 14),
       signature: state.profile?.signature || '',
       signatureStrokes: state.profile?.signatureStrokes || []
     });
