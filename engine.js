@@ -5,7 +5,8 @@
 (() => {
   const DATA = window.SOLUTIONS_DATA;
   const CFG = DATA.config;
-  const STORAGE_KEY = 'solutions_sim_v3';
+  const STORAGE_KEY = 'solutions_sim_v4';
+  const PROFILE_KEY = 'solutions_founder_profile_v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
   const playSfx = (name, opts) => {
@@ -157,6 +158,23 @@
   function getLogisticsCapacity(s = state) {
     const logis = DATA.logisticsChannels.find((l) => l.id === s.logisticsId) || DATA.logisticsChannels[0];
     return logis.baseCap + s.mopeds * logis.perMoped;
+  }
+
+  function saveProfile(profile) {
+    try {
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+    } catch (_) { }
+  }
+
+  function loadProfile() {
+    try {
+      const raw = localStorage.getItem(PROFILE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.nickname ? parsed : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   function saveState() {
@@ -2223,12 +2241,18 @@
     setSpeed(0);
     initSignaturePad();
 
+    const saved = loadProfile() || (state.profile && state.profile.started ? state.profile : null);
+    if (saved) {
+      if ($('#setup-nick')) $('#setup-nick').value = saved.nickname || '';
+      if (saved.difficulty) setupDiffId = saved.difficulty;
+    }
+
     const daysEl = $('#setup-days');
     const daysValEl = $('#setup-days-val');
     daysEl.min = CFG.deadlines.min;
     daysEl.max = CFG.deadlines.max;
     daysEl.step = CFG.deadlines.step;
-    daysEl.value = CFG.deadlines.defaultDays;
+    daysEl.value = saved?.targetDays || CFG.deadlines.defaultDays;
     daysValEl.textContent = `${daysEl.value} дней`;
 
     $('#setup-days-presets').innerHTML = CFG.deadlines.presets
@@ -2266,8 +2290,17 @@
 
     const sigCanvas = $('#setup-sig-canvas');
     if (sigCanvas) {
-      sigCanvas.getContext('2d').clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+      const sctx = sigCanvas.getContext('2d');
+      sctx.clearRect(0, 0, sigCanvas.width, sigCanvas.height);
       setupSigDirty = false;
+      if (saved?.signature) {
+        const img = new Image();
+        img.onload = () => {
+          sctx.drawImage(img, 0, 0, sigCanvas.width, sigCanvas.height);
+          setupSigDirty = true;
+        };
+        img.src = saved.signature;
+      }
     }
     modal.classList.remove('hidden');
   }
@@ -2279,13 +2312,15 @@
       const sigCanvas = $('#setup-sig-canvas');
       const signature = (sigCanvas && setupSigDirty) ? sigCanvas.toDataURL('image/png') : '';
 
-      state = createInitialState({
+      const profile = {
         nickname: nick,
         difficulty: setupDiffId,
         targetDays,
         signature,
         started: true
-      });
+      };
+      saveProfile(profile);
+      state = createInitialState(profile);
       saveState();
       $('#setup-modal').classList.add('hidden');
       closeDrawer();
