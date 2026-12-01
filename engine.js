@@ -2030,7 +2030,76 @@
     });
   }
 
-  async function mountPassportLottie(theme) {
+  function prepareAdaptivePassportJson(baseJson, theme) {
+    const cloned = JSON.parse(JSON.stringify(baseJson));
+    const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
+    if (comp0 && Array.isArray(comp0.layers)) {
+      const classMap = {
+        'NAME Outlines': 'pp-l-name',
+        'SURNAME Outlines': 'pp-l-surname',
+        'CEO Outlines': 'pp-l-ceo',
+        'SO1UT1ON5 Outlines': 'pp-l-serial',
+        'Shape Layer 2': 'pp-l-sig',
+        'Layer 8': 'pp-l-layer8'
+      };
+      const clearShapes = new Set(['NAME Outlines', 'SURNAME Outlines', 'CEO Outlines', 'SO1UT1ON5 Outlines']);
+      comp0.layers.forEach((layer) => {
+        if (classMap[layer.nm]) layer.cl = classMap[layer.nm];
+        if (clearShapes.has(layer.nm)) layer.shapes = [];
+      });
+    }
+    recolorLottieNode(cloned, theme);
+    return cloned;
+  }
+
+  function injectPassportStickerData(svgRoot, payload) {
+    if (!svgRoot) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const addText = (parentSel, txt, opts = {}) => {
+      const g = svgRoot.querySelector(parentSel);
+      if (!g) return;
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', String(opts.x ?? 0));
+      t.setAttribute('y', String(opts.y ?? 0));
+      t.setAttribute('fill', opts.fill || payload.theme.ink);
+      t.setAttribute('font-family', 'Inter, monospace, sans-serif');
+      t.setAttribute('font-weight', String(opts.weight || 800));
+      t.setAttribute('font-size', String(opts.size || 20));
+      t.setAttribute('letter-spacing', opts.tracking || '0.04em');
+      if (opts.anchor) t.setAttribute('text-anchor', opts.anchor);
+      if (opts.transform) t.setAttribute('transform', opts.transform);
+      t.textContent = txt;
+      g.appendChild(t);
+    };
+
+    // Inject user's actual data directly into the animated Lottie <g> layers!
+    addText('.pp-l-serial', payload.serial, { x: -45, y: 5, size: 16, fill: payload.theme.accent, tracking: '0.08em' });
+    addText('.pp-l-surname', payload.endingTitle.toUpperCase().slice(0, 22), { x: -18, y: 6, size: 18, fill: payload.theme.ink });
+    addText('.pp-l-name', `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, { x: 0, y: 6, size: 17, fill: payload.theme.accent });
+    addText('.pp-l-ceo', `${payload.rank} · ${payload.grade}`, { x: -35, y: 5, size: 16, fill: payload.theme.ink });
+
+    // Extra stats + stamp inside Layer 8 (moves with the whole card)
+    addText('.pp-l-layer8', `${payload.daysText} · ${payload.cashText}`, { x: -24, y: 86, size: 10.5, fill: payload.theme.muted || payload.theme.ink, weight: 700 });
+    addText('.pp-l-layer8', `H${payload.hype} Q${payload.quality} L${payload.loyalty} · ${payload.dna}`, { x: -24, y: 100, size: 9.5, fill: payload.theme.muted || payload.theme.ink, weight: 700 });
+    addText('.pp-l-layer8', `[${payload.stamp}]`, { x: 145, y: -88, size: 11, fill: payload.theme.accent, weight: 800, anchor: 'end', transform: 'rotate(8 145 -88)' });
+
+    // Inject user's drawn signature into the signature layer!
+    if (payload.signature) {
+      const sigG = svgRoot.querySelector('.pp-l-sig');
+      if (sigG) {
+        const img = document.createElementNS(NS, 'image');
+        img.setAttribute('href', payload.signature);
+        img.setAttribute('x', '-58');
+        img.setAttribute('y', '-18');
+        img.setAttribute('width', '116');
+        img.setAttribute('height', '34');
+        img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        sigG.appendChild(img);
+      }
+    }
+  }
+
+  async function mountPassportLottie(theme, payload) {
     const box = $('#pp-lottie');
     if (!box || !window.lottie) return;
     if (passportLottieAnim) {
@@ -2043,14 +2112,22 @@
         const res = await fetch('assets/lottie/passport.json');
         passportBaseJson = await res.json();
       }
-      const cloned = JSON.parse(JSON.stringify(passportBaseJson));
-      recolorLottieNode(cloned, theme);
+      const adapted = prepareAdaptivePassportJson(passportBaseJson, theme);
       passportLottieAnim = window.lottie.loadAnimation({
         container: box,
         renderer: 'svg',
         loop: true,
         autoplay: true,
-        animationData: cloned
+        animationData: adapted
+      });
+      passportLottieAnim.addEventListener('DOMLoaded', () => {
+        injectPassportStickerData(box.querySelector('svg'), payload);
+      });
+      requestAnimationFrame(() => {
+        const svg = box.querySelector('svg');
+        if (svg && !svg.querySelector('.pp-l-name text')) {
+          injectPassportStickerData(svg, payload);
+        }
       });
     } catch (_) {
       passportLottieAnim = window.lottie.loadAnimation({
@@ -2104,35 +2181,32 @@
     modal.style.setProperty('--pp-accent', t.accent);
     modal.style.setProperty('--pp-foil', t.foil);
 
-    $('#pp-serial').textContent = serial;
-    $('#pp-stamp').textContent = ending.stamp;
-    $('#pp-grade').textContent = grade;
-    $('#pp-code').textContent = ending.code;
-    $('#pp-rank').textContent = ending.rank;
-    $('#pp-ending-title').textContent = ending.title;
-    $('#pp-ending-desc').textContent = ending.desc;
-    $('#pp-nick').textContent = nick;
-    $('#pp-diff').textContent = diff.name;
-    $('#pp-days').textContent = `${state.day} / ${targetDays} дн. (${timeStatus})`;
-    $('#pp-cash').textContent = fmtMoney(state.cash);
-    $('#pp-stats').textContent = `${state.dropsCount} д. · H${state.hype} Q${state.quality} L${state.loyalty}`;
-    $('#pp-dna').textContent = getDominantDNA(state);
-    $('#pp-mrz').textContent = `P<RUS<SOLUTIONS<<${nick.toUpperCase().replace(/\s+/g, '<')}<<${ending.id.toUpperCase().slice(0, 10)}<<${grade}`;
-
-    const sigImg = $('#pp-sig-img');
-    if (sigImg) {
-      if (state.profile?.signature) {
-        sigImg.src = state.profile.signature;
-        sigImg.style.display = 'block';
-      } else {
-        sigImg.style.display = 'none';
-      }
-    }
+    if ($('#pp-grade')) $('#pp-grade').textContent = `GRADE ${grade}`;
+    if ($('#pp-code')) $('#pp-code').textContent = ending.code;
+    if ($('#pp-rank')) $('#pp-rank').textContent = ending.rank;
+    if ($('#pp-ending-title')) $('#pp-ending-title').textContent = ending.title;
+    if ($('#pp-ending-desc')) $('#pp-ending-desc').textContent = ending.desc;
 
     const contBtn = $('#pp-continue');
     if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
     modal.classList.remove('hidden');
-    mountPassportLottie(t);
+    mountPassportLottie(t, {
+      theme: t,
+      serial,
+      nick,
+      diffName: diff.name,
+      endingTitle: ending.title,
+      rank: ending.rank,
+      grade,
+      stamp: ending.stamp,
+      daysText: `${state.day}/${targetDays} дн. (${timeStatus})`,
+      cashText: fmtShort(state.cash),
+      hype: state.hype,
+      quality: state.quality,
+      loyalty: state.loyalty,
+      dna: getDominantDNA(state),
+      signature: state.profile?.signature || ''
+    });
     bindPassportHoloTilt();
   }
 

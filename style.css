@@ -958,141 +958,70 @@ body {
 .dna-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .dna-fill { height: 100%; border-radius: 999px; background: var(--accent, #fff); transition: width 0.3s ease; }
 
-/* Passport Modal (.solutions ID Card style + 3D Holo + Lottie) */
-.passport-wrap { max-width: 700px; background: var(--pp-bg, #121214); border-color: rgba(255,255,255,0.16); perspective: 1100px; }
-.passport-card {
+/* Passport Modal (FULL ADAPTIVE .TGS STICKER) */
+.passport-wrap {
+  max-width: 580px;
+  background: var(--pp-bg, #121214);
+  border-color: rgba(255,255,255,0.16);
+  perspective: 1100px;
+}
+.passport-sticker-stage {
   position: relative;
-  background: var(--pp-card, #f2f2f1);
-  color: var(--pp-ink, #111111);
+  width: 100%;
+  height: 390px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 14px;
-  border: 2px solid var(--pp-foil, #8c8b8c);
+  background: radial-gradient(circle at var(--foil-x, 50%) var(--foil-y, 50%), rgba(255,255,255,0.08), transparent 65%);
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.18), 0 18px 45px rgba(0,0,0,0.42);
-  font-family: 'Inter', monospace, sans-serif;
   transform-style: preserve-3d;
   transition: transform 0.16s ease-out;
   animation: ppCardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.passport-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
+.pp-lottie-full {
+  width: 500px;
+  height: 500px;
+  max-width: 100%;
   pointer-events: none;
-  background: radial-gradient(circle at var(--foil-x, 50%) var(--foil-y, 50%), rgba(255,255,255,0.22), transparent 55%),
-              linear-gradient(115deg, transparent 25%, rgba(255,255,255,0.12) 45%, rgba(180,220,255,0.14) 52%, transparent 72%);
-  mix-blend-mode: overlay;
-  opacity: 0.78;
+  filter: drop-shadow(0 18px 36px rgba(0,0,0,0.55));
 }
-.pp-topbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 8px 14px;
-  background: var(--pp-ink, #111111);
-  color: var(--pp-card, #f2f2f1);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+.pp-summary-bar {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.03);
+  color: var(--text);
 }
-.pp-body {
-  display: grid;
-  grid-template-columns: 168px 1fr;
-  gap: 16px;
-  padding: 16px;
-}
-.pp-left { display: flex; flex-direction: column; gap: 10px; }
-.pp-photo {
-  position: relative;
-  height: 176px;
-  border-radius: 10px;
-  border: 1.5px solid var(--pp-foil, #8c8b8c);
-  background: linear-gradient(160deg, rgba(128,128,128,0.16), rgba(128,128,128,0.04));
+.pp-summary-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  color: var(--pp-ink, #111111);
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
 }
-.pp-lottie {
-  width: 164px;
-  height: 164px;
-  pointer-events: none;
-}
-.pp-stamp {
-  position: absolute;
-  top: 10px;
-  right: -14px;
-  transform: rotate(14deg);
-  padding: 3px 18px;
-  border: 2px solid var(--pp-accent, #111111);
-  color: var(--pp-accent, #111111);
-  font-size: 9.5px;
+.pp-grade-pill {
+  margin-left: auto;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.1em;
-  background: rgba(255,255,255,0.16);
-  backdrop-filter: blur(2px);
-  animation: ppStampSlam 0.45s 0.35s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--pp-accent, #fff);
+  color: var(--pp-accent, #fff);
 }
-.pp-grade-box {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--pp-foil, #8c8b8c);
-}
-.pp-grade {
-  font-size: 22px;
-  font-weight: 800;
-  color: var(--pp-accent, #111111);
-  animation: ppGradePop 0.5s 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) both;
-}
-
-.pp-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.pp-id-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pp-code { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; color: var(--pp-muted, #5a5a5d); }
+.pp-code { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; opacity: 0.72; }
 .pp-rank {
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--pp-accent, #111111);
-  color: var(--pp-card, #f2f2f1);
+  background: var(--pp-accent, #fff);
+  color: var(--pp-card, #111);
 }
-.pp-title { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
-.pp-desc { margin: 0; font-size: 12px; line-height: 1.4; color: var(--pp-muted, #5a5a5d); }
-
-.pp-fields {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px 12px;
-  padding: 8px 0;
-  border-top: 1px dashed var(--pp-foil, #8c8b8c);
-  border-bottom: 1px dashed var(--pp-foil, #8c8b8c);
-}
-.pp-f { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.pp-k { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; color: var(--pp-muted, #5a5a5d); }
-.pp-v { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.pp-sig-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
-.pp-sig-img {
-  display: block;
-  height: 38px;
-  max-width: 170px;
-  object-fit: contain;
-  filter: contrast(1.4);
-  animation: ppSigDraw 0.8s 0.4s ease-out both;
-}
-.pp-mrz {
-  position: relative;
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--pp-muted, #5a5a5d);
-  word-break: break-all;
-  text-align: right;
-}
+.pp-title { margin: 0 0 4px; font-size: 17px; font-weight: 800; }
+.pp-desc { margin: 0; font-size: 12px; line-height: 1.4; opacity: 0.78; }
 
 @keyframes ppCardEnter {
   0% { opacity: 0; transform: translateY(18px) rotateX(12deg) scale(0.95); }

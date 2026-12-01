@@ -486,18 +486,18 @@ window.SOLUTIONS_DATA = {
       desc: 'Оверпрайсы, боты или продажа корпорациям отвернули ядро аудитории. Сцена закрыла двери.',
       theme: { bg: '#19141c', card: '#221b26', ink: '#f0ebf5', muted: '#a392ad', accent: '#c95bd6', foil: '#5d2366' },
       priority: 95,
-      match: (s) => s.gameOver
+      match: (s) => s.gameOver && s.loyalty <= 10
     },
     {
       id: 'burnout_collapse',
-      code: 'END-08 // ВЫГОРАНИЕ',
+      code: 'END-08 // ДЕДЛАЙН / ВЫГОРАНИЕ',
       title: 'Выжженный архив',
       rank: 'OVERLOADED',
-      stamp: 'BURNED OUT',
-      desc: 'Бренд выжил, но команда сгорела на финишной прямой: экстремальная усталость разрушила студию.',
+      stamp: 'TIME / BURNOUT',
+      desc: 'Сезон не уложился в дедлайн или команда выгорела на финишной прямой.',
       theme: { bg: '#1c1813', card: '#262018', ink: '#f5efe6', muted: '#b09e88', accent: '#e88b38', foil: '#734114' },
       priority: 85,
-      match: (s) => s.burnout >= 85 || (s.profile && s.day > s.profile.targetDays + 15 && !s.won)
+      match: (s) => s.burnout >= 85 || (s.gameOver && !s.won)
     },
     {
       id: 'speedrun_legend',
