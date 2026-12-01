@@ -2030,48 +2030,148 @@
     });
   }
 
-  function makeLottieTextLayer(baseLayer, text, fontSize, rgb, justify = 2, overrideX = null, offsetY = 0) {
-    const ks = JSON.parse(JSON.stringify(baseLayer.ks || {}));
-    ks.a = { a: 0, k: [0, 0, 0] };
-    ks.s = { a: 0, k: [100, 100, 100] };
-    if (ks.p && Array.isArray(ks.p.k)) {
-      if (overrideX !== null) ks.p.k[0] = overrideX;
-      if (typeof ks.p.k[1] === 'number') ks.p.k[1] += offsetY;
-    }
-    return {
-      ddd: 0,
-      ind: baseLayer.ind,
-      ty: 5,
-      nm: baseLayer.nm,
-      parent: baseLayer.parent,
-      sr: 1,
-      ks,
-      ao: 0,
-      t: {
-        d: {
-          k: [{
-            s: {
-              s: fontSize,
-              f: 'Inter-Bold',
-              t: text,
-              j: justify,
-              tr: 30,
-              lh: fontSize * 1.2,
-              ls: 0,
-              fc: rgb
+  // Pure Lottie ty:4 geometric vector glyphs (0-10 x 0-14 grid) — zero <text> overlays!
+  const VECTOR_GLYPHS = {
+    A: [[[0,14],[5,0],[10,14]], [[2,9],[8,9]]],
+    B: [[[0,14],[0,0],[6,0],[9,2],[9,5],[6,7],[0,7]], [[6,7],[9,9],[9,12],[6,14],[0,14]]],
+    C: [[[9,2],[6,0],[3,0],[0,3],[0,11],[3,14],[6,14],[9,12]]],
+    D: [[[0,14],[0,0],[6,0],[9,3],[9,11],[6,14],[0,14]]],
+    E: [[[9,0],[0,0],[0,14],[9,14]], [[0,7],[7,7]]],
+    F: [[[9,0],[0,0],[0,14]], [[0,7],[7,7]]],
+    G: [[[9,2],[6,0],[3,0],[0,3],[0,11],[3,14],[7,14],[9,11],[9,8],[5,8]]],
+    H: [[[0,0],[0,14]], [[9,0],[9,14]], [[0,7],[9,7]]],
+    I: [[[2,0],[7,0]], [[4.5,0],[4.5,14]], [[2,14],[7,14]]],
+    J: [[[8,0],[8,11],[5,14],[2,14],[0,11]]],
+    K: [[[0,0],[0,14]], [[9,0],[0,7],[9,14]]],
+    L: [[[0,0],[0,14],[9,14]]],
+    M: [[[0,14],[0,0],[5,8],[10,0],[10,14]]],
+    N: [[[0,14],[0,0],[9,14],[9,0]]],
+    O: [[[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[0,11],[0,3],[3,0]]],
+    P: [[[0,14],[0,0],[6,0],[9,2],[9,5],[6,7],[0,7]]],
+    Q: [[[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[0,11],[0,3],[3,0]], [[6,10],[10,14]]],
+    R: [[[0,14],[0,0],[6,0],[9,2],[9,5],[6,7],[0,7]], [[5,7],[9,14]]],
+    S: [[[9,2],[6,0],[3,0],[0,2],[0,5],[3,7],[6,7],[9,9],[9,12],[6,14],[3,14],[0,12]]],
+    T: [[[0,0],[9,0]], [[4.5,0],[4.5,14]]],
+    U: [[[0,0],[0,11],[3,14],[6,14],[9,11],[9,0]]],
+    V: [[[0,0],[4.5,14],[9,0]]],
+    W: [[[0,0],[2.5,14],[5,6],[7.5,14],[10,0]]],
+    X: [[[0,0],[9,14]], [[9,0],[0,14]]],
+    Y: [[[0,0],[4.5,7],[9,0]], [[4.5,7],[4.5,14]]],
+    Z: [[[0,0],[9,0],[0,14],[9,14]]],
+    '0': [[[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[0,11],[0,3],[3,0]], [[1,11],[8,3]]],
+    '1': [[[2,3],[5,0],[5,14]], [[2,14],[8,14]]],
+    '2': [[[0,3],[3,0],[6,0],[9,3],[9,6],[0,14],[9,14]]],
+    '3': [[[0,2],[3,0],[6,0],[9,2],[9,5],[6,7],[4,7]], [[6,7],[9,9],[9,12],[6,14],[3,14],[0,12]]],
+    '4': [[[7,14],[7,0],[0,9],[9,9]]],
+    '5': [[[9,0],[0,0],[0,6],[6,6],[9,8],[9,12],[6,14],[2,14],[0,12]]],
+    '6': [[[8,2],[6,0],[3,0],[0,3],[0,11],[3,14],[6,14],[9,11],[9,8],[6,6],[0,6]]],
+    '7': [[[0,0],[9,0],[3,14]]],
+    '8': [[[3,0],[6,0],[9,2],[9,5],[6,7],[3,7],[0,5],[0,2],[3,0]], [[3,7],[0,9],[0,12],[3,14],[6,14],[9,12],[9,9],[6,7]]],
+    '9': [[[9,8],[3,8],[0,5],[0,2],[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[1,12]]],
+    'А': [[[0,14],[5,0],[10,14]], [[2,9],[8,9]]],
+    'Б': [[[8,0],[0,0],[0,14],[6,14],[9,11],[9,8],[6,6],[0,6]]],
+    'В': [[[0,14],[0,0],[6,0],[9,2],[9,5],[6,7],[0,7]], [[6,7],[9,9],[9,12],[6,14],[0,14]]],
+    'Г': [[[0,14],[0,0],[9,0]]],
+    'Д': [[[1,11],[3,0],[8,0],[8,11]], [[0,14],[0,11],[9,11],[9,14]]],
+    'Е': [[[9,0],[0,0],[0,14],[9,14]], [[0,7],[7,7]]],
+    'Ё': [[[9,0],[0,0],[0,14],[9,14]], [[0,7],[7,7]], [[2,-2],[3,-2]], [[6,-2],[7,-2]]],
+    'Ж': [[[0,0],[9,14]], [[9,0],[0,14]], [[4.5,0],[4.5,14]]],
+    'З': [[[0,2],[3,0],[6,0],[9,2],[9,5],[6,7],[4,7]], [[6,7],[9,9],[9,12],[6,14],[3,14],[0,12]]],
+    'И': [[[0,0],[0,14],[9,0],[9,14]]],
+    'Й': [[[0,0],[0,14],[9,0],[9,14]], [[3,-2],[6,-2]]],
+    'К': [[[0,0],[0,14]], [[9,0],[0,7],[9,14]]],
+    'Л': [[[0,14],[2,0],[9,0],[9,14]]],
+    'М': [[[0,14],[0,0],[5,8],[10,0],[10,14]]],
+    'Н': [[[0,0],[0,14]], [[9,0],[9,14]], [[0,7],[9,7]]],
+    'О': [[[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[0,11],[0,3],[3,0]]],
+    'П': [[[0,14],[0,0],[9,0],[9,14]]],
+    'Р': [[[0,14],[0,0],[6,0],[9,2],[9,5],[6,7],[0,7]]],
+    'С': [[[9,2],[6,0],[3,0],[0,3],[0,11],[3,14],[6,14],[9,12]]],
+    'Т': [[[0,0],[9,0]], [[4.5,0],[4.5,14]]],
+    'У': [[[0,0],[4.5,7],[9,0]], [[4.5,7],[2,14]]],
+    'Ф': [[[4.5,0],[4.5,14]], [[3,3],[6,3],[9,5],[9,9],[6,11],[3,11],[0,9],[0,5],[3,3]]],
+    'Х': [[[0,0],[9,14]], [[9,0],[0,14]]],
+    'Ц': [[[0,0],[0,12],[8,12],[8,0]], [[8,12],[9.5,14]]],
+    'Ч': [[[0,0],[0,7],[9,7]], [[9,0],[9,14]]],
+    'Ш': [[[0,0],[0,14],[10,14],[10,0]], [[5,0],[5,14]]],
+    'Щ': [[[0,0],[0,12],[9,12],[9,0]], [[4.5,0],[4.5,12]], [[9,12],[10,14]]],
+    'Ъ': [[[0,0],[3,0],[3,14],[7,14],[9,12],[9,9],[7,7],[3,7]]],
+    'Ы': [[[0,0],[0,14],[4,14],[6,12],[6,9],[4,7],[0,7]], [[9,0],[9,14]]],
+    'Ь': [[[0,0],[0,14],[6,14],[9,12],[9,9],[6,7],[0,7]]],
+    'Э': [[[0,2],[3,0],[6,0],[9,3],[9,11],[6,14],[3,14],[0,12]], [[3,7],[9,7]]],
+    'Ю': [[[0,0],[0,14]], [[0,7],[3,7]], [[5,0],[8,0],[10,3],[10,11],[8,14],[5,14],[3,11],[3,3],[5,0]]],
+    'Я': [[[9,14],[9,0],[3,0],[0,2],[0,5],[3,7],[9,7]], [[5,7],[0,14]]],
+    '-': [[[2,7],[7,7]]],
+    '.': [[[4,12.5],[5.2,12.5],[5.2,13.8],[4,13.8],[4,12.5]]],
+    '·': [[[4,6.5],[5.2,6.5],[5.2,7.8],[4,7.8],[4,6.5]]],
+    '/': [[[8,0],[1,14]]],
+    '+': [[[4.5,3],[4.5,11]], [[1,7],[8,7]]],
+    '₽': [[[1,14],[1,0],[6,0],[9,2],[9,5],[6,7],[1,7]], [[0,10],[7,10]]]
+  };
+
+  function makeLottieVectorTextLayer(baseLayer, text, scaleFactor, rgb, strokeW = 1.6) {
+    const str = String(text || '').toUpperCase();
+    const advance = 12.5;
+    const totalW = Math.max(1, str.length * advance - 3);
+    const startX = -totalW / 2;
+    const startY = -7;
+    const shapes = [];
+
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      const strokes = VECTOR_GLYPHS[ch];
+      if (!strokes) continue;
+      const ox = startX + i * advance;
+      strokes.forEach((pts, sIdx) => {
+        const mapped = pts.map(([px, py]) => [
+          Math.round((ox + px) * scaleFactor * 10) / 10,
+          Math.round((startY + py) * scaleFactor * 10) / 10
+        ]);
+        shapes.push({
+          ty: 'gr',
+          nm: `G_${i}_${sIdx}`,
+          it: [
+            {
+              ind: 0,
+              ty: 'sh',
+              ix: 1,
+              ks: {
+                a: 0,
+                k: {
+                  i: mapped.map(() => [0, 0]),
+                  o: mapped.map(() => [0, 0]),
+                  v: mapped,
+                  c: false
+                }
+              }
             },
-            t: 0
-          }]
-        },
-        p: {},
-        m: { g: 1, a: { a: 0, k: [0, 0] } },
-        a: []
-      },
-      ip: baseLayer.ip ?? 0,
-      op: baseLayer.op ?? 240,
-      st: baseLayer.st ?? 0,
-      bm: 0
-    };
+            {
+              ty: 'st',
+              c: { a: 0, k: [...rgb, 1] },
+              o: { a: 0, k: 100 },
+              w: { a: 0, k: strokeW },
+              lc: 2,
+              lj: 2,
+              nm: 'Stroke'
+            },
+            {
+              ty: 'tr',
+              p: { a: 0, k: [0, 0] },
+              a: { a: 0, k: [0, 0] },
+              s: { a: 0, k: [100, 100] },
+              r: { a: 0, k: 0 },
+              o: { a: 0, k: 100 }
+            }
+          ]
+        });
+      });
+    }
+
+    const cloned = JSON.parse(JSON.stringify(baseLayer));
+    cloned.ty = 4;
+    cloned.ks.s = { a: 0, k: [100, 100, 100] };
+    cloned.shapes = shapes;
+    return cloned;
   }
 
   function makeLottieSignatureLayer(strokes, baseIp, baseOp, rgb) {
@@ -2099,7 +2199,7 @@
             ty: 'st',
             c: { a: 0, k: [...rgb, 1] },
             o: { a: 0, k: 100 },
-            w: { a: 0, k: 2.6 },
+            w: { a: 0, k: 2.2 },
             lc: 2,
             lj: 2,
             nm: 'Stroke'
@@ -2120,14 +2220,14 @@
       ind: 99,
       ty: 4,
       nm: 'FounderSignature',
-      parent: 50, // bg layer, placed directly at bottom-left signature slot
+      parent: 16, // Shape Layer 3 (dark signature pill at bottom-left)
       sr: 1,
       ks: {
         o: { a: 0, k: 100 },
         r: { a: 0, k: 0 },
-        p: { a: 0, k: [-132.5, 81.5, 0] },
+        p: { a: 0, k: [0, 0, 0] },
         a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [100, 100, 100] }
+        s: { a: 0, k: [82, 82, 100] }
       },
       ao: 0,
       shapes,
@@ -2140,15 +2240,13 @@
 
   function prepareAdaptivePassportJson(baseJson, theme, payload) {
     const cloned = JSON.parse(JSON.stringify(baseJson));
-    cloned.fonts = {
-      list: [{ fName: 'Inter-Bold', fFamily: 'Inter', fStyle: 'Bold', fWeight: '700', ascent: 75 }]
-    };
     const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
     if (comp0 && Array.isArray(comp0.layers)) {
       const inkRgb = hexToLottieRgba('#18181b').slice(0, 3);
       const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
       const accentRgb = hexToLottieRgba(theme.accent).slice(0, 3);
-      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 3', 'Shape Layer 4']);
+      const lightRgb = hexToLottieRgba('#F2F2F1').slice(0, 3);
+      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 2', 'Shape Layer 4']);
 
       comp0.layers = comp0.layers.map((layer) => {
         if (hideLayers.has(layer.nm)) {
@@ -2156,16 +2254,16 @@
           return layer;
         }
         if (layer.nm === 'SO1UT1ON5 Outlines') {
-          return makeLottieTextLayer(layer, payload.serial, 10, mutedRgb, 2, null, 6);
+          return makeLottieVectorTextLayer(layer, payload.serial, 0.72, mutedRgb, 1.35);
         }
         if (layer.nm === 'SURNAME Outlines') {
-          return makeLottieTextLayer(layer, payload.endingTitle.toUpperCase().slice(0, 22), 14, inkRgb, 2, 12, 8);
+          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 20), 0.92, inkRgb, 1.75);
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieTextLayer(layer, `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, 13, accentRgb, 2, 12, 6);
+          return makeLottieVectorTextLayer(layer, `${payload.nick}·${payload.diffName}`, 0.84, accentRgb, 1.65);
         }
         if (layer.nm === 'CEO Outlines') {
-          return makeLottieTextLayer(layer, `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, 11, mutedRgb, 2, 12, 4);
+          return makeLottieVectorTextLayer(layer, `${payload.grade}·${payload.daysText}·${payload.cashText}`, 0.72, mutedRgb, 1.35);
         }
         if (layer.nm === 'border') {
           recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
@@ -2174,8 +2272,8 @@
       });
 
       if (payload.signatureStrokes && payload.signatureStrokes.length > 0) {
-        const sigAnchor = comp0.layers.find((l) => l.ind === 17);
-        comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, sigAnchor?.ip, sigAnchor?.op, inkRgb));
+        const pillLayer = comp0.layers.find((l) => l.ind === 16);
+        comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, pillLayer?.ip, pillLayer?.op, lightRgb));
       }
     }
     return cloned;
