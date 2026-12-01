@@ -2039,16 +2039,28 @@
         'SURNAME Outlines': 'pp-l-surname',
         'CEO Outlines': 'pp-l-ceo',
         'SO1UT1ON5 Outlines': 'pp-l-serial',
-        'Shape Layer 2': 'pp-l-sig',
+        'Shape Layer 1': 'pp-l-sig',
+        'Shape Layer 2': 'pp-l-squiggle',
         'Layer 8': 'pp-l-layer8'
       };
-      const clearShapes = new Set(['NAME Outlines', 'SURNAME Outlines', 'CEO Outlines', 'SO1UT1ON5 Outlines']);
+      const clearShapes = new Set(['NAME Outlines', 'SURNAME Outlines', 'CEO Outlines', 'SO1UT1ON5 Outlines', 'Shape Layer 2']);
       comp0.layers.forEach((layer) => {
         if (classMap[layer.nm]) layer.cl = classMap[layer.nm];
         if (clearShapes.has(layer.nm)) layer.shapes = [];
       });
     }
-    recolorLottieNode(cloned, theme);
+    // Subtle accent tint only on border/foil glint — keep original clean silver/graphite card!
+    if (comp0 && Array.isArray(comp0.layers)) {
+      const accentRgba = hexToLottieRgba(theme.accent);
+      comp0.layers.forEach((layer) => {
+        if (layer.nm === 'border') {
+          recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
+        }
+        if (layer.nm === 'Shape Layer 3' || layer.nm === 'Shape Layer 4') {
+          recolorLottieNode(layer, { card: '#F2F2F1', ink: '#18181b', accent: '#18181b', foil: accentRgba ? theme.accent : '#393939' });
+        }
+      });
+    }
     return cloned;
   }
 
@@ -2061,38 +2073,32 @@
       const t = document.createElementNS(NS, 'text');
       t.setAttribute('x', String(opts.x ?? 0));
       t.setAttribute('y', String(opts.y ?? 0));
-      t.setAttribute('fill', opts.fill || payload.theme.ink);
+      t.setAttribute('fill', opts.fill || '#141416');
       t.setAttribute('font-family', 'Inter, monospace, sans-serif');
       t.setAttribute('font-weight', String(opts.weight || 800));
-      t.setAttribute('font-size', String(opts.size || 20));
-      t.setAttribute('letter-spacing', opts.tracking || '0.04em');
+      t.setAttribute('font-size', String(opts.size || 18));
+      t.setAttribute('letter-spacing', opts.tracking || '0.03em');
       if (opts.anchor) t.setAttribute('text-anchor', opts.anchor);
-      if (opts.transform) t.setAttribute('transform', opts.transform);
       t.textContent = txt;
       g.appendChild(t);
     };
 
-    // Inject user's actual data directly into the animated Lottie <g> layers!
-    addText('.pp-l-serial', payload.serial, { x: -45, y: 5, size: 16, fill: payload.theme.accent, tracking: '0.08em' });
-    addText('.pp-l-surname', payload.endingTitle.toUpperCase().slice(0, 22), { x: -18, y: 6, size: 18, fill: payload.theme.ink });
-    addText('.pp-l-name', `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, { x: 0, y: 6, size: 17, fill: payload.theme.accent });
-    addText('.pp-l-ceo', `${payload.rank} · ${payload.grade}`, { x: -35, y: 5, size: 16, fill: payload.theme.ink });
+    // Clean, non-overlapping text directly inside the sticker's 4 original text slots
+    addText('.pp-l-serial', payload.serial, { x: 0, y: 6, size: 17, fill: '#393939', anchor: 'middle', tracking: '0.08em' });
+    addText('.pp-l-surname', payload.endingTitle.toUpperCase().slice(0, 20), { x: 0, y: 6, size: 19, fill: '#141416', anchor: 'middle' });
+    addText('.pp-l-name', `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, { x: 0, y: 6, size: 18, fill: '#141416', anchor: 'middle' });
+    addText('.pp-l-ceo', `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, { x: 0, y: 6, size: 16, fill: '#2a2a2e', anchor: 'middle' });
 
-    // Extra stats + stamp inside Layer 8 (moves with the whole card)
-    addText('.pp-l-layer8', `${payload.daysText} · ${payload.cashText}`, { x: -24, y: 86, size: 10.5, fill: payload.theme.muted || payload.theme.ink, weight: 700 });
-    addText('.pp-l-layer8', `H${payload.hype} Q${payload.quality} L${payload.loyalty} · ${payload.dna}`, { x: -24, y: 100, size: 9.5, fill: payload.theme.muted || payload.theme.ink, weight: 700 });
-    addText('.pp-l-layer8', `[${payload.stamp}]`, { x: 145, y: -88, size: 11, fill: payload.theme.accent, weight: 800, anchor: 'end', transform: 'rotate(8 145 -88)' });
-
-    // Inject user's drawn signature into the signature layer!
+    // User's drawn signature cleanly centered inside the bottom-left signature pill (Shape Layer 1)
     if (payload.signature) {
       const sigG = svgRoot.querySelector('.pp-l-sig');
       if (sigG) {
         const img = document.createElementNS(NS, 'image');
         img.setAttribute('href', payload.signature);
-        img.setAttribute('x', '-58');
-        img.setAttribute('y', '-18');
-        img.setAttribute('width', '116');
-        img.setAttribute('height', '34');
+        img.setAttribute('x', '-62');
+        img.setAttribute('y', '4');
+        img.setAttribute('width', '124');
+        img.setAttribute('height', '44');
         img.setAttribute('preserveAspectRatio', 'xMidYMid meet');
         sigG.appendChild(img);
       }
@@ -2180,6 +2186,7 @@
     modal.style.setProperty('--pp-muted', t.muted);
     modal.style.setProperty('--pp-accent', t.accent);
     modal.style.setProperty('--pp-foil', t.foil);
+    modal.style.setProperty('--pp-foil-glow', `${t.accent}26`);
 
     if ($('#pp-grade')) $('#pp-grade').textContent = `GRADE ${grade}`;
     if ($('#pp-code')) $('#pp-code').textContent = ending.code;
