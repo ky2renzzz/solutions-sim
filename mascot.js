@@ -65,16 +65,21 @@
 
   const droplets = [];
   const envParticles = [];
+  let detSeq = 1;
+  function det(salt = 0) {
+    detSeq += 1;
+    return ((detSeq * 0.61803398875 + salt * 0.38196601125) % 1);
+  }
 
   const mascotState = {
     mood: 'idle', // idle | craft | drop | alert | burnout | gameover
-    meta: { burnout: 10, hype: 40, loyalty: 65, speed: 1, cash: 1100000 },
+    meta: { burnout: 10, hype: 40, loyalty: 65, speed: 1, cash: 1500000 },
     emotion: 'neutral',        // target emotion
     displayEmotion: 'neutral', // rendered emotion (fades out smoothly via emotionBlend)
     emotionUntil: 0,
     emotionBlend: 0,
     lastAutoEmotionAt: performance.now(),
-    nextAutoDelay: 13000 + Math.random() * 6000,
+    nextAutoDelay: 13000 + det() * 6000,
     lastInteractionAt: performance.now(),
     lastWaveAt: 0,
     lastDragAt: 0,
@@ -163,16 +168,16 @@
   function spawnDroplets(count, originX = 110, originY = 95, speedScale = 1) {
     for (let i = 0; i < count; i++) {
       if (droplets.length > 14) droplets.shift();
-      const angle = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
-      const spd = (35 + Math.random() * 65) * speedScale;
+      const angle = -Math.PI / 2 + (det(i) - 0.5) * 2.2;
+      const spd = (35 + det(i + 1) * 65) * speedScale;
       droplets.push({
-        x: originX + (Math.random() - 0.5) * 20,
-        y: originY + (Math.random() - 0.5) * 14,
+        x: originX + (det(i + 2) - 0.5) * 20,
+        y: originY + (det(i + 3) - 0.5) * 14,
         vx: Math.cos(angle) * spd,
         vy: Math.sin(angle) * spd - 15,
-        r: 2.0 + Math.random() * 3.0,
+        r: 2.0 + det(i + 4) * 3.0,
         life: 0,
-        maxLife: 0.7 + Math.random() * 0.55
+        maxLife: 0.7 + det(i + 5) * 0.55
       });
     }
   }
@@ -242,7 +247,7 @@
     } else if (mode === 'shock') {
       body.vsy -= 1.05 * strength;
       body.vsx += 1.05 * strength;
-      body.vtilt += (Math.random() - 0.5) * 0.9 * strength;
+      body.vtilt += (det() - 0.5) * 0.9 * strength;
       for (let i = 0; i < N; i++) {
         const ripple = (i % 2 === 0 ? 1 : -1) * 42 * strength;
         const dx = nodes[i].bx - 110;
@@ -579,25 +584,25 @@
       now - mascotState.lastAutoEmotionAt > mascotState.nextAutoDelay
     ) {
       mascotState.lastAutoEmotionAt = now;
-      mascotState.nextAutoDelay = 13000 + Math.random() * 9000;
+      mascotState.nextAutoDelay = 13000 + det() * 9000;
 
       const { burnout, loyalty, cash, speed } = mascotState.meta;
 
       if (burnout >= 70 || loyalty <= 30 || cash < 0) {
         setEmotion('sad', 3400);
-        if (mascotState.onComment && Math.random() < 0.45) mascotState.onComment('sad_auto');
+        if (mascotState.onComment && detSeq % 2 === 0) mascotState.onComment('sad_auto');
       } else if (speed === 0 || (mascotState.mood === 'idle' && idleTime > 12000)) {
         setEmotion('bored', 3600);
-        if (mascotState.onComment && Math.random() < 0.4) mascotState.onComment('bored_auto');
+        if (mascotState.onComment && detSeq % 2 === 0) mascotState.onComment('bored_auto');
       } else if (mascotState.mood === 'craft') {
         setEmotion('thinking', 3000);
       } else {
-        const roll = Math.random();
-        if (roll < 0.35) {
+        const phase = detSeq % 3;
+        if (phase === 0) {
           setEmotion('goofy', 2600);
           applyWave('bounce', 0.42);
-          if (mascotState.onComment && Math.random() < 0.35) mascotState.onComment('goofy_auto');
-        } else if (roll < 0.65) {
+          if (mascotState.onComment && detSeq % 6 === 0) mascotState.onComment('goofy_auto');
+        } else if (phase === 1) {
           setEmotion('thinking', 3000);
           mascotState.overrideLook = { x: 4.0, y: -3.5, until: now + 2200 };
         } else {
@@ -614,24 +619,24 @@
 
     if (emo === 'thinking' && envSpawnTimer > 0.62) {
       envSpawnTimer = 0;
-      spawnEnvParticle('thought', hx + 36 + Math.random() * 10, hy + 10, 6, -18, 3.5 + Math.random() * 2.5);
+      spawnEnvParticle('thought', hx + 36 + det() * 10, hy + 10, 6, -18, 3.5 + det(1) * 2.5);
     } else if (emo === 'angry' && envSpawnTimer > 0.55) {
       envSpawnTimer = 0;
-      const side = Math.random() < 0.5 ? -1 : 1;
-      spawnEnvParticle(Math.random() < 0.5 ? 'spark' : 'bolt', hx + side * 44, hy + 16, side * 14, -22, 4.5, '!');
+      const side = detSeq % 2 === 0 ? -1 : 1;
+      spawnEnvParticle(detSeq % 3 === 0 ? 'spark' : 'bolt', hx + side * 44, hy + 16, side * 14, -22, 4.5, '!');
     } else if (emo === 'sad' && envSpawnTimer > 0.85) {
       envSpawnTimer = 0;
-      const eye = Math.random() < 0.5 ? mascotState.eyeL : mascotState.eyeR;
+      const eye = detSeq % 2 === 0 ? mascotState.eyeL : mascotState.eyeR;
       spawnEnvParticle('tear', eye.x, eye.y + 10, (eye.x - hx) * 0.08, 32, 3.0);
     } else if (emo === 'bored' && envSpawnTimer > 1.05) {
       envSpawnTimer = 0;
-      spawnEnvParticle('bubble', hx + 22 + Math.sin(t * 1.15) * 6, hy + 56, 5 + Math.sin(t) * 4, -22, 4.5 + Math.random() * 2.5);
+      spawnEnvParticle('bubble', hx + 22 + Math.sin(t * 1.15) * 6, hy + 56, 5 + Math.sin(t) * 4, -22, 4.5 + det() * 2.5);
     } else if (emo === 'goofy' && envSpawnTimer > 0.68) {
       envSpawnTimer = 0;
-      spawnEnvParticle('star', hx + (Math.random() - 0.5) * 76, hy + 8, (Math.random() - 0.5) * 18, -22, 5.5);
+      spawnEnvParticle('star', hx + (det() - 0.5) * 76, hy + 8, (det(1) - 0.5) * 18, -22, 5.5);
     } else if (emo === 'happy' && envSpawnTimer > 0.58) {
       envSpawnTimer = 0;
-      spawnEnvParticle('star', hx + (Math.random() - 0.5) * 86, hy + 10, (Math.random() - 0.5) * 20, -26, 6.5);
+      spawnEnvParticle('star', hx + (det() - 0.5) * 86, hy + 10, (det(1) - 0.5) * 20, -26, 6.5);
     } else if (emo === 'roast' && envSpawnTimer > 0.8) {
       envSpawnTimer = 0;
       spawnEnvParticle('spark', hx + 40, hy + 12, 10, -18, 6, '?!');
@@ -1032,7 +1037,7 @@
         blinkScale = Math.max(0.06, Math.abs(Math.cos(b * Math.PI)));
       } else {
         mascotState.blinkTimer = 0;
-        mascotState.nextBlink = 2.8 + Math.random() * 2.8;
+        mascotState.nextBlink = 2.8 + det() * 2.8;
       }
     }
 

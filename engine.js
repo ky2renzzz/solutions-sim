@@ -4,6 +4,7 @@
 
 (() => {
   const DATA = window.SOLUTIONS_DATA;
+  const CFG = DATA.config;
   const STORAGE_KEY = 'solutions_sim_v3';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
@@ -60,28 +61,30 @@
   ];
 
   function createInitialState() {
+    const init = CFG.initial;
     return {
       day: 1,
       speed: 1,
-      cash: 1500000,
-      hype: 40,
-      quality: 72,
-      loyalty: 65,
-      burnout: 10,
-      designers: 1,
-      mopeds: 1,
-      factoryId: 'ru_outsource',
-      logisticsId: 'moped',
+      cash: init.cash,
+      hype: init.hype,
+      quality: init.quality,
+      loyalty: init.loyalty,
+      burnout: init.burnout,
+      designers: init.designers,
+      mopeds: init.mopeds,
+      factoryId: init.factoryId,
+      logisticsId: init.logisticsId,
       dropsCount: 0,
       b2bCount: 0,
       b2bCooldownUntilDay: 0,
+      lastBotAttackDay: 0,
       stageIdx: 0,
       won: false,
       lastProdId: null,
-      selectedProdId: 'abc_bomber',
-      selectedFormatId: 'instock',
-      draftQty: 150,
-      draftPrice: 28000,
+      selectedProdId: init.selectedProdId,
+      selectedFormatId: init.selectedFormatId,
+      draftQty: init.draftQty,
+      draftPrice: init.draftPrice,
       crafting: false,
       craftProgress: 0,
       craftTarget: null,
@@ -110,6 +113,15 @@
       activeEvent: null,
       gameOver: false
     };
+  }
+
+  function calcDailyCost(s = state) {
+    return CFG.dailyCost.base + s.designers * CFG.dailyCost.perDesigner + s.mopeds * CFG.dailyCost.perMoped;
+  }
+
+  function getLogisticsCapacity(s = state) {
+    const logis = DATA.logisticsChannels.find((l) => l.id === s.logisticsId) || DATA.logisticsChannels[0];
+    return logis.baseCap + s.mopeds * logis.perMoped;
   }
 
   function saveState() {
@@ -154,12 +166,11 @@
     const ach = DATA.achievements.find((a) => a.id === id);
     if (!ach) return;
     state.achievements.push(id);
-    if (id === 'ach_first_soldout') state.hype = clamp(state.hype + 3);
-    if (id === 'ach_bot_hunter') state.loyalty = clamp(state.loyalty + 3);
-    if (id === 'ach_cult_price') state.hype = clamp(state.hype + 4);
-    if (id === 'ach_multi_factory') state.cash += 50000;
-    if (id === 'ach_moped_cult') state.hype = clamp(state.hype + 5);
-    if (id === 'ach_clean_rep') state.cash += 100000;
+    const fx = ach.fx || {};
+    if (fx.cash) state.cash += fx.cash;
+    if (fx.hype) state.hype = clamp(state.hype + fx.hype);
+    if (fx.loyalty) state.loyalty = clamp(state.loyalty + fx.loyalty);
+    if (fx.quality) state.quality = clamp(state.quality + fx.quality);
     addNews('Награда', `Открыто достижение «${ach.title}» (${ach.reward})!`);
     spawnFX(`Награда: ${ach.title}`);
     playSfx('achievement');
@@ -277,12 +288,6 @@
     state.crafting = false;
     state.craftProgress = 0;
 
-    // Списать остаток 70% по предзаказу при выходе с фабрики
-    if (target.remainingCost > 0) {
-      state.cash -= target.remainingCost;
-      addNews('ПРЕДЗАКАЗ', `Оплачен остаток фабрике за ${target.name}: -${fmtShort(target.remainingCost)}.`);
-    }
-
     state.activeDrop = { ...target, daysActive: 0 };
     state.lastProdId = state.activeDrop.id;
     state.craftTarget = null;
@@ -302,7 +307,7 @@
       state.quality = clamp(state.quality - qLoss);
       if (qLoss > 1) addNews('Цех', `Китай OEM снизил среднее качество бренда (-${qLoss}% Качество).`);
     }
-    if (state.burnout >= 75) {
+    if (state.burnout >= CFG.threats.burnout) {
       state.quality = clamp(state.quality - 4);
       addNews('Студия', 'Выгорание команды привело к ошибкам в лекалах (-4% Качество).');
     }
@@ -320,6 +325,10 @@
       addNews('Провал', `Аудитория возмущена оверпрайсом на ${state.activeDrop.name}!`);
       setBubble('Провал', `Цена на ${state.activeDrop.name} не оправдана. Комьюнити хейтит дроп.`);
       if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('overpriceFail');
+    } else if (state.activeDrop.isDumping) {
+      state.hype = clamp(state.hype - 4);
+      addNews('Демпинг', `Слишком низкая цена на ${state.activeDrop.name} снизила статус бренда (-4% Хайп).`);
+      setBubble('Дроп в эфире', `Релиз ${state.activeDrop.name} открыт, но демпинг цены ударил по престижу.`);
     } else {
       addNews('Релиз', `Дроп ${state.activeDrop.name} (${target.format.name}) вышел в продажу!`);
       setBubble('Дроп в эфире', `Релиз ${state.activeDrop.name} открыт! Формат: ${target.format.name}.`);
@@ -336,92 +345,182 @@
     if (state.activeDrawer === 'drops') renderDrawer();
   }
 
+  function banBots() {
+    if (state.gameOver || state.botAttackTicks <= 0) return;
+    state.botAttackTicks = 0;
+    if (state.sys) state.sys.botsBanned += 1;
+    state.loyalty = clamp(state.loyalty + CFG.bots.banLoyalty);
+    state.hype = clamp(state.hype + CFG.bots.banHype);
+    addNews('Защита', 'Боты-реселлеры заблокированы вручную.');
+    setBubble('Защита', 'Боты заблокированы, заказы достались живым людям.', '', true);
+    spawnFX('Бот забанен');
+    playSfx('banBots');
+    if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('banBots');
+  }
+
+  function performAction(actionId) {
+    if (state.gameOver) return false;
+    const act = CFG.actions[actionId];
+    if (!act) return false;
+    const cost = act.cost || 0;
+    if (cost > 0 && state.cash < cost) {
+      spawnFX('МАЛО БЮДЖЕТА');
+      return false;
+    }
+
+    if (actionId === 'hire') {
+      state.cash -= act.cost;
+      state.designers += 1;
+      state.burnout = clamp(state.burnout + act.burnout);
+      addNews('Студия', `Нанят новый дизайнер (в команде ${state.designers}).`);
+      setBubble('Студия', `Взяли ещё одного дизайнера (${state.designers}). Лекала пойдут быстрее.`);
+      spawnFX('+1 дизайнер');
+      playSfx('action');
+    } else if (actionId === 'qc') {
+      state.cash -= act.cost;
+      state.quality = clamp(state.quality + act.quality);
+      addNews('Цех', `Технолог усилил контроль качества: ${state.quality}%.`);
+      setBubble('Технолог', `Контроль на фабрике усилен. Качество: ${state.quality}%.`);
+      spawnFX(`+${act.quality}% качество`);
+      playSfx('action');
+    } else if (actionId === 'rest') {
+      if (state.burnout < act.minBurnout) return false;
+      state.cash -= act.cost;
+      state.burnout = clamp(state.burnout + act.burnout);
+      addNews('Студия', 'Дизайнеры перезагрузились. Усталость снижена.');
+      setBubble('Студия', `Усталость упала до ${state.burnout}%. Готовы к новым дропам.`);
+      spawnFX(`${act.burnout}% усталость`);
+      playSfx('rest');
+    } else if (actionId === 'b2b') {
+      if (state.crafting || state.day < state.b2bCooldownUntilDay) return false;
+      const b2bPay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
+      const b2bShort = fmtShort(b2bPay);
+      state.cash += b2bPay;
+      state.burnout = clamp(state.burnout + act.burnout);
+      state.b2bCount += 1;
+      state.b2bCooldownUntilDay = state.day + act.cooldownDays;
+      if (state.b2bCount >= 2) {
+        state.loyalty = clamp(state.loyalty + act.loyaltyPenalty);
+        addNews('ihavefabrics', `Комьюнити ворчит из-за частых B2B-заказов (${act.loyaltyPenalty}% Комьюнити).`);
+      } else {
+        addNews('ihavefabrics', `Выполнен коммерческий дизайн-заказ (+${b2bShort}).`);
+      }
+      setBubble('ihavefabrics', `Сдали коммерческий проект: +${b2bShort} в кассу. Следующий заказ через ${act.cooldownDays} дней.`);
+      spawnFX(`+${b2bShort}`);
+      playSfx('action');
+    } else if (actionId === 'moped') {
+      state.cash -= act.cost;
+      state.mopeds += 1;
+      state.hype = clamp(state.hype + act.hype);
+      addNews('Логистика', `На линию вышел ещё один мопед (всего ${state.mopeds}).`);
+      setBubble('Логистика', `Выпустили на линию ещё один мопед (${state.mopeds}).`);
+      spawnFX('+1 мопед');
+      playSfx('turbo');
+    } else if (actionId === 'turbo') {
+      if (state.deliveryQueue <= 0) return false;
+      state.cash -= act.cost;
+      const sent = Math.min(state.deliveryQueue, act.clearQty);
+      state.deliveryQueue -= sent;
+      state.overloadDays = 0;
+      state.loyalty = clamp(state.loyalty + act.loyalty);
+      addNews('Логистика', `Экспресс-разгрузка: доставлено ${sent} заказов.`);
+      setBubble('Логистика', `Срочно развезли ${sent} коробок. Очередь разгружена.`);
+      spawnFX(`-${sent} шт.`);
+      playSfx('turbo');
+    } else if (actionId === 'hunt') {
+      state.cash -= act.cost;
+      state.hype = clamp(state.hype + act.hype);
+      state.loyalty = clamp(state.loyalty + act.loyalty);
+      addNews('Telegram', 'Проведена уличная охота по координатам из канала.');
+      setBubble('Telegram', 'Скинули координаты в канал. Живой ажиотаж!');
+      spawnFX(`+${act.hype}% хайп`);
+      playSfx('action');
+    } else if (actionId === 'shield') {
+      if (state.botShield) return false;
+      state.cash -= act.cost;
+      state.botShield = true;
+      state.botAttackTicks = 0;
+      state.loyalty = clamp(state.loyalty + act.loyalty);
+      addNews('Защита', 'Установлена постоянная защита от ботов-реселлеров.');
+      setBubble('Защита', 'Боты больше не смогут скупать наши дропы.');
+      spawnFX('Щит активен');
+      playSfx('banBots');
+    } else if (actionId === 'collab') {
+      state.cash -= act.cost;
+      state.hype = clamp(state.hype + act.hype);
+      state.quality = clamp(state.quality + act.quality);
+      addNews('Коллаб', `Запущена арт-коллаборация (+${act.hype}% Хайп).`);
+      setBubble('Коллаб', 'Запустили совместный арт-проект. Охваты выросли!');
+      spawnFX(`+${act.hype}% хайп`);
+      playSfx('action');
+    } else if (actionId === 'teaser') {
+      state.cash -= act.cost;
+      state.hype = clamp(state.hype + act.hype);
+      addNews('Медиа', 'Выпущен загадочный тизер в Telegram.');
+      spawnFX(`+${act.hype}% хайп`);
+      playSfx('action');
+    } else if (actionId === 'audit') {
+      state.cash -= act.cost;
+      state.quality = clamp(state.quality + act.quality);
+      addNews('Цех', 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
+      spawnFX(`+${act.quality}% качество`);
+      playSfx('action');
+    }
+    return true;
+  }
+
   function getActiveThreats() {
     const list = [];
+    const th = CFG.threats;
+    const acts = CFG.actions;
     if (state.botAttackTicks > 0) {
       list.push({
         id: 't_bots',
         title: 'Атака ботов-реселлеров на сайт',
         desc: 'Высокий хайп без анти-бот защиты привлёк перекупщиков. Забаньте их!',
         btn: 'Забанить ботов',
-        action: () => {
-          if (state.gameOver) return;
-          state.botAttackTicks = 0;
-          if (state.sys) state.sys.botsBanned += 1;
-          state.loyalty = clamp(state.loyalty + 5);
-          state.hype = clamp(state.hype + 3);
-          addNews('Защита', 'Боты-реселлеры заблокированы вручную.');
-          setBubble('Защита', 'Боты заблокированы.', '', true);
-          spawnFX('Бот забанен');
-          playSfx('banBots');
-        }
+        canAfford: true,
+        action: banBots
       });
     }
-    if (state.burnout >= 75) {
+    if (state.burnout >= th.burnout) {
       list.push({
         id: 't_burnout',
         title: `Творческое выгорание студии (${state.burnout}%)`,
         desc: 'Дизайнеры выдохлись: разработка концептов и лекал замедлилась вдвое.',
-        btn: 'Отпуск студии (65k ₽)',
-        action: () => {
-          if (state.gameOver || state.cash < 65000) return;
-          state.cash -= 65000;
-          state.burnout = clamp(state.burnout - 35);
-          addNews('Команда', 'Дизайнеры отдохнули: усталость снижена.');
-          spawnFX('-35% усталость');
-          playSfx('rest');
-        }
+        btn: `Отпуск студии (${fmtShort(acts.rest.cost)})`,
+        canAfford: state.cash >= acts.rest.cost,
+        action: () => performAction('rest')
       });
     }
-    if (state.deliveryQueue > 80) {
+    if (state.deliveryQueue > th.queue) {
       list.push({
         id: 't_queue',
         title: `Коллапс доставки (${state.deliveryQueue} шт.)`,
-        desc: 'После 3 дней задержки начнутся возвраты денег (-45k ₽/день) и падение комьюнити.',
-        btn: 'Экспресс-вывоз (35k ₽)',
-        action: () => {
-          if (state.gameOver || state.cash < 35000) return;
-          state.cash -= 35000;
-          const sent = Math.min(state.deliveryQueue, 55);
-          state.deliveryQueue -= sent;
-          state.overloadDays = 0;
-          state.loyalty = clamp(state.loyalty + 4);
-          addNews('Логистика', `Срочно доставлено ${sent} зависших заказов.`);
-          spawnFX(`-${sent} шт.`);
-          playSfx('turbo');
-        }
+        desc: `После ${CFG.limits.overloadGraceDays} дней задержки начнутся возвраты (-${fmtShort(CFG.limits.overloadFine)}/день) и падение комьюнити.`,
+        btn: `Экспресс-вывоз (${fmtShort(acts.turbo.cost)})`,
+        canAfford: state.cash >= acts.turbo.cost,
+        action: () => performAction('turbo')
       });
     }
-    if (state.hype < 35) {
+    if (state.hype < th.hypeLow) {
       list.push({
         id: 't_hype',
-        title: 'Опасное падение интереса (Хайп < 35%)',
+        title: `Опасное падение интереса (Хайп < ${th.hypeLow}%)`,
         desc: 'Аудитория забывает о бренде. Следующий дроп может не окупиться.',
-        btn: 'Тизер в Telegram (25k ₽)',
-        action: () => {
-          if (state.gameOver || state.cash < 25000) return;
-          state.cash -= 25000;
-          state.hype = clamp(state.hype + 10);
-          addNews('Медиа', 'Выпущен загадочный тизер в Telegram.');
-          spawnFX('+10% хайп');
-          playSfx('action');
-        }
+        btn: `Тизер в Telegram (${fmtShort(acts.teaser.cost)})`,
+        canAfford: state.cash >= acts.teaser.cost,
+        action: () => performAction('teaser')
       });
     }
-    if (state.quality < 65) {
+    if (state.quality < th.qualityLow) {
       list.push({
         id: 't_qc',
-        title: 'Критический уровень брака на фабрике (< 65%)',
+        title: `Критический уровень брака на фабрике (< ${th.qualityLow}%)`,
         desc: 'Покупатели недовольны пошивом. Необходим аудит производства.',
-        btn: 'Аудит фабрики (60k ₽)',
-        action: () => {
-          if (state.gameOver || state.cash < 60000) return;
-          state.cash -= 60000;
-          state.quality = clamp(state.quality + 12);
-          addNews('Цех', 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
-          spawnFX('+12% качество');
-          playSfx('action');
-        }
+        btn: `Аудит фабрики (${fmtShort(acts.audit.cost)})`,
+        canAfford: state.cash >= acts.audit.cost,
+        action: () => performAction('audit')
       });
     }
     return list;
@@ -584,24 +683,27 @@
           ? `Отшив (${Math.round(state.craftProgress)}%)`
           : `Заказать отшив (${fmtShort(upfrontCost)})`;
     } else if (state.activeDrawer === 'team') {
-      if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < 120000;
-      if ($('#d-qc')) $('#d-qc').disabled = state.gameOver || state.cash < 90000;
-      if ($('#d-rest')) $('#d-rest').disabled = state.gameOver || state.cash < 65000 || state.burnout < 10;
+      const acts = CFG.actions;
+      if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < acts.hire.cost;
+      if ($('#d-qc')) $('#d-qc').disabled = state.gameOver || state.cash < acts.qc.cost;
+      if ($('#d-rest')) $('#d-rest').disabled = state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout;
       const b2b = $('#d-b2b');
       if (b2b) {
         const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
         b2b.disabled = state.gameOver || state.crafting || cd > 0;
         b2b.querySelector('span:first-child').textContent = cd > 0
           ? `Контракт ihavefabrics (ждать ${cd} дн.)`
-          : 'Дизайн-контракт ihavefabrics';
+          : acts.b2b.label;
       }
     } else if (state.activeDrawer === 'logistics') {
-      if ($('#d-moped')) $('#d-moped').disabled = state.gameOver || state.cash < 75000;
-      if ($('#d-turbo')) $('#d-turbo').disabled = state.gameOver || state.deliveryQueue === 0 || state.cash < 35000;
+      const acts = CFG.actions;
+      if ($('#d-moped')) $('#d-moped').disabled = state.gameOver || state.cash < acts.moped.cost;
+      if ($('#d-turbo')) $('#d-turbo').disabled = state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost;
     } else if (state.activeDrawer === 'community') {
-      if ($('#d-hunt')) $('#d-hunt').disabled = state.gameOver || state.cash < 40000;
-      if ($('#d-shield')) $('#d-shield').disabled = state.gameOver || state.botShield || state.cash < 110000;
-      if ($('#d-collab')) $('#d-collab').disabled = state.gameOver || state.cash < 150000;
+      const acts = CFG.actions;
+      if ($('#d-hunt')) $('#d-hunt').disabled = state.gameOver || state.cash < acts.hunt.cost;
+      if ($('#d-shield')) $('#d-shield').disabled = state.gameOver || state.botShield || state.cash < acts.shield.cost;
+      if ($('#d-collab')) $('#d-collab').disabled = state.gameOver || state.cash < acts.collab.cost;
     } else if (state.activeDrawer === 'hub' && state.hubDirty) {
       state.hubDirty = false;
       renderHubDrawer($('#drawer-body'));
@@ -697,15 +799,19 @@
       const effQuality = clamp(state.quality + fac.qualityMod + ndaBonus);
 
       const calcDropMetrics = () => {
+        const pr = CFG.pricing;
+        const logis = getLogistics();
         const qty = state.draftQty;
         const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
         const totalCost = unitCost * qty;
         const upfrontCost = Math.round(totalCost * fmt.upfrontMult);
-        const remainingCost = totalCost - upfrontCost;
+        const remainingUnitCost = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
 
-        const isHighPrice = state.draftPrice > prod.recPrice * 1.3;
-        const isArchiveLuxury = isHighPrice && qty <= 150 && effQuality >= 75 && state.hype >= 55;
-        const isCultException = isHighPrice && ((state.loyalty >= 82 && state.hype >= 75) || state.flags.includes('cult_phantom') || state.flags.includes('museum_collab'));
+        const isHighPrice = state.draftPrice > prod.recPrice * pr.highMult;
+        const isDumping = state.draftPrice < prod.recPrice * pr.dumpingMult;
+        const isBelowCost = state.draftPrice <= unitCost + logis.costPerOrder;
+        const isArchiveLuxury = isHighPrice && qty <= pr.archiveMaxQty && effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype;
+        const isCultException = isHighPrice && ((state.loyalty >= pr.cultMinLoyalty && state.hype >= pr.cultMinHype) || state.flags.includes('cult_phantom') || state.flags.includes('museum_collab'));
         const isCultPrice = isArchiveLuxury || isCultException;
         const isBadOverprice = isHighPrice && !isCultPrice;
         const isRepeat = state.lastProdId === prod.id;
@@ -717,15 +823,21 @@
         } else if (isArchiveLuxury) {
           statusNote = `${uiIcon('spark')}Архивный люкс: малый тираж, качество и хайп оправдывают высокую цену.`;
         } else if (isBadOverprice) {
-          statusNote = `${uiIcon('warn')}Риск оверпрайса: нужен тираж ≤150 и качество 75%+ (либо культовый статус 82%+ комьюнити).`;
+          statusNote = `${uiIcon('warn')}Риск оверпрайса: нужен тираж ≤${pr.archiveMaxQty} и качество ${pr.archiveMinQual}%+ (либо культовый статус ${pr.cultMinLoyalty}%+ комьюнити).`;
+        }
+        if (isDumping) {
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Демпинг цены: слишком дёшево для бренда (-4% Хайп при запуске).`;
+        }
+        if (isBelowCost) {
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Работа в минус: цена не покрывает себестоимость (${fmtMoney(unitCost)}) и доставку (${fmtMoney(logis.costPerOrder)}).`;
         }
         if (isRepeat) {
           statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Повтор вещи подряд (-35% спроса).`;
         }
-        if (remainingCost > 0) {
-          statusNote += (statusNote ? '<br>' : '') + `Остаток 70% после отшива: ${fmtShort(remainingCost)}.`;
+        if (remainingUnitCost > 0) {
+          statusNote += (statusNote ? '<br>' : '') + `Предзаказ: с каждой продажи фабрике уйдёт ${fmtMoney(remainingUnitCost)}/шт. (70% себестоимости).`;
         }
-        return { qty, upfrontCost, remainingCost, isCultPrice, isBadOverprice, isRepeat, disabled, statusNote };
+        return { qty, unitCost, upfrontCost, remainingUnitCost, isCultPrice, isBadOverprice, isDumping, isRepeat, disabled, statusNote };
       };
 
       const m = calcDropMetrics();
@@ -748,7 +860,7 @@
         </div>
         <div class="range-row">
           <span class="muted">Цена: <strong id="d-price-val">${fmtMoney(state.draftPrice)}</strong> (рек. ${fmtShort(prod.recPrice)})</span>
-          <input id="d-price" type="range" min="8000" max="52000" step="1000" value="${state.draftPrice}" />
+          <input id="d-price" type="range" min="${CFG.pricing.min}" max="${CFG.pricing.max}" step="${CFG.pricing.step}" value="${state.draftPrice}" />
         </div>
         <div id="d-note" class="hub-desc ${m.statusNote ? '' : 'hidden'}" style="color:var(--text); border-left:2px solid var(--accent); padding-left:8px;">${m.statusNote}</div>
         <button id="d-launch" class="btn-primary full-w" ${m.disabled ? 'disabled' : ''}>
@@ -817,11 +929,12 @@
           left: cur.qty,
           price: state.draftPrice,
           recPrice: prod.recPrice,
-          remainingCost: cur.remainingCost,
+          remainingUnitCost: cur.remainingUnitCost,
           format: fmt,
           effQuality,
           isCultPrice: cur.isCultPrice,
           isBadOverprice: cur.isBadOverprice,
+          isDumping: cur.isDumping,
           isRepeat: cur.isRepeat
         };
 
@@ -837,8 +950,9 @@
 
     if (state.activeDrawer === 'team') {
       $('#drawer-title').textContent = 'Студия и фабрика';
+      const acts = CFG.actions;
       const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
-      const b2bPay = state.flags.includes('took_bank_b2b') ? 220000 : 180000;
+      const b2bPay = state.flags.includes('took_bank_b2b') ? acts.b2b.payBank : acts.b2b.payBase;
       const b2bShort = fmtShort(b2bPay);
       body.innerHTML = `
         <div class="hub-desc"><strong>Фабрика (кто шьёт тираж):</strong></div>
@@ -848,21 +962,21 @@
           `).join('')}
         </div>
         <div class="hub-desc">${fac.desc}</div>
-        <button id="d-hire" class="act-btn" ${state.gameOver || state.cash < 120000 ? 'disabled' : ''}>
-          <span>Нанять дизайнера (120k ₽)</span>
-          <span class="muted">Ускоряет разработку концептов и лекал</span>
+        <button id="d-hire" class="act-btn" ${state.gameOver || state.cash < acts.hire.cost ? 'disabled' : ''}>
+          <span>${acts.hire.label} (${fmtShort(acts.hire.cost)})</span>
+          <span class="muted">${acts.hire.desc}</span>
         </button>
-        <button id="d-qc" class="act-btn" ${state.gameOver || state.cash < 90000 ? 'disabled' : ''}>
-          <span>Технолог и контроль качества (90k ₽)</span>
-          <span class="muted">Качество бренда +10%</span>
+        <button id="d-qc" class="act-btn" ${state.gameOver || state.cash < acts.qc.cost ? 'disabled' : ''}>
+          <span>${acts.qc.label} (${fmtShort(acts.qc.cost)})</span>
+          <span class="muted">${acts.qc.desc}</span>
         </button>
-        <button id="d-rest" class="act-btn" ${state.gameOver || state.cash < 65000 || state.burnout < 10 ? 'disabled' : ''}>
-          <span>Отпуск для дизайнеров (65k ₽)</span>
-          <span class="muted">Снимает 35% усталости студии</span>
+        <button id="d-rest" class="act-btn" ${state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout ? 'disabled' : ''}>
+          <span>${acts.rest.label} (${fmtShort(acts.rest.cost)})</span>
+          <span class="muted">${acts.rest.desc}</span>
         </button>
         <button id="d-b2b" class="act-btn" ${state.gameOver || state.crafting || cd > 0 ? 'disabled' : ''}>
-          <span>${cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : 'Дизайн-контракт ihavefabrics'}</span>
-          <span class="muted">+${b2bShort}, +12% Усталость, кулдаун 10 дней</span>
+          <span>${cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : acts.b2b.label}</span>
+          <span class="muted">+${b2bShort}, +${acts.b2b.burnout}% Усталость, кулдаун ${acts.b2b.cooldownDays} дней</span>
         </button>
       `;
 
@@ -878,62 +992,23 @@
         });
       });
 
-      $('#d-hire').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 120000) return;
-        state.cash -= 120000;
-        state.designers += 1;
-        state.burnout = clamp(state.burnout - 10);
-        addNews('Студия', `Нанят новый дизайнер (в команде ${state.designers}).`);
-        setBubble('Студия', `Взяли ещё одного дизайнера (${state.designers}). Лекала пойдут быстрее.`);
-        spawnFX('+1 дизайнер');
-        playSfx('action');
-        renderHUD();
-        renderDrawer();
-      });
-      $('#d-qc').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 90000) return;
-        state.cash -= 90000;
-        state.quality = clamp(state.quality + 10);
-        addNews('Цех', `Технолог усилил контроль качества: ${state.quality}%.`);
-        setBubble('Технолог', `Контроль на фабрике усилен. Качество: ${state.quality}%.`);
-        spawnFX('+10% качество');
-        playSfx('action');
-        renderHUD();
-        renderDrawer();
-      });
-      $('#d-rest').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 65000) return;
-        state.cash -= 65000;
-        state.burnout = clamp(state.burnout - 35);
-        addNews('Студия', 'Дизайнеры перезагрузились. Усталость снижена.');
-        setBubble('Студия', `Усталость упала до ${state.burnout}%. Готовы к новым дропам.`);
-        spawnFX('-35% усталость');
-        playSfx('rest');
-        renderHUD();
-        renderDrawer();
-      });
-      $('#d-b2b').addEventListener('click', () => {
-        if (state.gameOver || state.crafting || state.day < state.b2bCooldownUntilDay) return;
-        state.cash += b2bPay;
-        state.burnout = clamp(state.burnout + 12);
-        state.b2bCount += 1;
-        state.b2bCooldownUntilDay = state.day + 7;
-        if (state.b2bCount >= 2) {
-          state.loyalty = clamp(state.loyalty - 6);
-          addNews('ihavefabrics', 'Комьюнити ворчит из-за частых B2B-заказов (-6% Комьюнити).');
-        } else {
-          addNews('ihavefabrics', `Выполнен коммерческий дизайн-заказ (+${b2bShort}).`);
-        }
-        setBubble('ihavefabrics', `Сдали коммерческий проект: +${b2bShort} в кассу. Следующий заказ через 10 дней.`);
-        spawnFX(`+${b2bShort}`);
-        playSfx('action');
-        renderHUD();
-        renderDrawer();
-      });
+      const bindTeamAct = (sel, actId) => {
+        $(sel).addEventListener('click', () => {
+          if (performAction(actId)) {
+            renderHUD();
+            renderDrawer();
+          }
+        });
+      };
+      bindTeamAct('#d-hire', 'hire');
+      bindTeamAct('#d-qc', 'qc');
+      bindTeamAct('#d-rest', 'rest');
+      bindTeamAct('#d-b2b', 'b2b');
     }
 
     if (state.activeDrawer === 'logistics') {
       $('#drawer-title').textContent = 'Доставка и каналы';
+      const acts = CFG.actions;
       const logis = getLogistics();
       body.innerHTML = `
         <div class="hub-desc"><strong>Канал доставки:</strong></div>
@@ -943,13 +1018,13 @@
           `).join('')}
         </div>
         <div class="hub-desc">${logis.desc} (${logis.costPerOrder} ₽/шт.)</div>
-        <button id="d-moped" class="act-btn" ${state.gameOver || state.cash < 75000 ? 'disabled' : ''}>
-          <span>Добавить курьера на мопеде (75k ₽)</span>
-          <span class="muted">Ускоряет доставку и даёт +4% Хайп</span>
+        <button id="d-moped" class="act-btn" ${state.gameOver || state.cash < acts.moped.cost ? 'disabled' : ''}>
+          <span>${acts.moped.label} (${fmtShort(acts.moped.cost)})</span>
+          <span class="muted">${acts.moped.desc}</span>
         </button>
-        <button id="d-turbo" class="act-btn" ${state.gameOver || state.deliveryQueue === 0 || state.cash < 35000 ? 'disabled' : ''}>
-          <span>Экспресс-разгрузка (35k ₽)</span>
-          <span class="muted">Мгновенно доставить до 55 заказов</span>
+        <button id="d-turbo" class="act-btn" ${state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost ? 'disabled' : ''}>
+          <span>${acts.turbo.label} (${fmtShort(acts.turbo.cost)})</span>
+          <span class="muted">${acts.turbo.desc}</span>
         </button>
       `;
 
@@ -964,86 +1039,39 @@
       });
 
       $('#d-moped').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 75000) return;
-        state.cash -= 75000;
-        state.mopeds += 1;
-        state.hype = clamp(state.hype + 4);
-        addNews('Логистика', `На линию вышел ещё один мопед (всего ${state.mopeds}).`);
-        setBubble('Логистика', `Выпустили на линию ещё один мопед (${state.mopeds}).`);
-        spawnFX('+1 мопед');
-        playSfx('turbo');
-        renderHUD();
-        renderDrawer();
+        if (performAction('moped')) { renderHUD(); renderDrawer(); }
       });
       $('#d-turbo').addEventListener('click', () => {
-        if (state.gameOver || state.deliveryQueue === 0 || state.cash < 35000) return;
-        state.cash -= 35000;
-        const sent = Math.min(state.deliveryQueue, 55);
-        state.deliveryQueue -= sent;
-        state.overloadDays = 0;
-        state.loyalty = clamp(state.loyalty + 3);
-        addNews('Логистика', `Экспресс-разгрузка: доставлено ${sent} заказов.`);
-        setBubble('Логистика', `Срочно развезли ${sent} коробок. Очередь разгружена.`);
-        spawnFX(`-${sent} шт.`);
-        playSfx('turbo');
-        renderHUD();
-        renderDrawer();
+        if (performAction('turbo')) { renderHUD(); renderDrawer(); }
       });
     }
 
     if (state.activeDrawer === 'community') {
       $('#drawer-title').textContent = 'Комьюнити и Telegram';
+      const acts = CFG.actions;
       body.innerHTML = `
-        <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < 40000 ? 'disabled' : ''}>
-          <span>Охота / квест в Telegram (40k ₽)</span>
-          <span class="muted">+12% Хайп, +8% Комьюнити</span>
+        <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < acts.hunt.cost ? 'disabled' : ''}>
+          <span>${acts.hunt.label} (${fmtShort(acts.hunt.cost)})</span>
+          <span class="muted">${acts.hunt.desc}</span>
         </button>
-        <button id="d-shield" class="act-btn" ${state.gameOver || state.botShield || state.cash < 110000 ? 'disabled' : ''}>
-          <span>${state.botShield ? 'Анти-бот защита активна' : 'Купить анти-бот защиту (110k ₽)'}</span>
-          <span class="muted">Блокирует атаки реселлеров навсегда</span>
+        <button id="d-shield" class="act-btn" ${state.gameOver || state.botShield || state.cash < acts.shield.cost ? 'disabled' : ''}>
+          <span>${state.botShield ? 'Анти-бот защита активна' : `${acts.shield.label} (${fmtShort(acts.shield.cost)})`}</span>
+          <span class="muted">${acts.shield.desc}</span>
         </button>
-        <button id="d-collab" class="act-btn" ${state.gameOver || state.cash < 150000 ? 'disabled' : ''}>
-          <span>Арт-коллаборация (150k ₽)</span>
-          <span class="muted">+15% Хайп, +4% Качество</span>
+        <button id="d-collab" class="act-btn" ${state.gameOver || state.cash < acts.collab.cost ? 'disabled' : ''}>
+          <span>${acts.collab.label} (${fmtShort(acts.collab.cost)})</span>
+          <span class="muted">${acts.collab.desc}</span>
         </button>
       `;
 
       $('#d-hunt').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 40000) return;
-        state.cash -= 40000;
-        state.hype = clamp(state.hype + 12);
-        state.loyalty = clamp(state.loyalty + 8);
-        addNews('Telegram', 'Проведена уличная охота по координатам из канала.');
-        setBubble('Telegram', 'Скинули координаты в канал. Живой ажиотаж!');
-        spawnFX('+12% хайп');
-        playSfx('action');
-        renderHUD();
-        renderDrawer();
+        if (performAction('hunt')) { renderHUD(); renderDrawer(); }
       });
       $('#d-shield').addEventListener('click', () => {
-        if (state.gameOver || state.botShield || state.cash < 110000) return;
-        state.cash -= 110000;
-        state.botShield = true;
-        state.botAttackTicks = 0;
-        state.loyalty = clamp(state.loyalty + 6);
-        addNews('Защита', 'Установлена постоянная защита от ботов-реселлеров.');
-        setBubble('Защита', 'Боты больше не смогут скупать наши дропы.');
-        spawnFX('Щит активен');
-        playSfx('banBots');
-        renderHUD();
-        renderDrawer();
+        if (performAction('shield')) { renderHUD(); renderDrawer(); }
       });
       $('#d-collab').addEventListener('click', () => {
-        if (state.gameOver || state.cash < 150000) return;
-        state.cash -= 150000;
-        state.hype = clamp(state.hype + 15);
-        state.quality = clamp(state.quality + 4);
-        addNews('Коллаб', 'Запущена арт-коллаборация (+15% Хайп).');
-        setBubble('Коллаб', 'Запустили совместный арт-проект. Охваты выросли!');
-        spawnFX('+15% хайп');
-        playSfx('action');
-        renderHUD();
-        renderDrawer();
+        if (performAction('collab')) { renderHUD(); renderDrawer(); }
       });
     }
 
@@ -1107,7 +1135,7 @@
             <div class="hub-meta"><span>Угроза</span><span>Требует реакции</span></div>
             <div class="hub-title">${t.title}</div>
             <div class="hub-desc">${t.desc}</div>
-            <div class="hub-actions"><button class="btn-mini" data-threat="${t.id}" ${state.gameOver ? 'disabled' : ''}>${t.btn}</button></div>
+            <div class="hub-actions"><button class="btn-mini" data-threat="${t.id}" ${state.gameOver || !t.canAfford ? 'disabled' : ''}>${t.btn}</button></div>
           </div>
         `).join('');
       }
@@ -1218,7 +1246,7 @@
     if (state.speed === 0 || state.gameOver) return;
     state.day += 1;
 
-    const dailyCost = 3500 + state.designers * 2600 + state.mopeds * 1200;
+    const dailyCost = calcDailyCost(state);
     state.cash -= dailyCost;
 
     if (!state.crafting && !state.activeDrop && state.day % 2 === 0) {
@@ -1229,8 +1257,9 @@
 
     if (state.crafting && state.craftTarget) {
       const fac = getFactory();
-      const burnoutMult = state.burnout >= 75 ? 0.5 : 1;
-      state.craftProgress += (5 + state.designers * 3) * fac.speed * burnoutMult;
+      const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
+      const qtyFactor = 110 / (60 + state.craftTarget.total * 0.35);
+      state.craftProgress += (5 + state.designers * 3) * fac.speed * burnoutMult * qtyFactor;
       if (state.craftProgress >= 100) {
         launchDropFromCraft();
       }
@@ -1254,53 +1283,58 @@
       );
 
       const sold = Math.min(state.activeDrop.left, demand);
+      const remPerUnit = state.activeDrop.remainingUnitCost || 0;
       if (sold > 0) {
-        const rev = sold * state.activeDrop.price;
+        const netRev = sold * (state.activeDrop.price - remPerUnit);
         state.activeDrop.left -= sold;
-        state.cash += rev;
+        state.cash += netRev;
         state.deliveryQueue += sold;
-        spawnFX(`+${fmtShort(rev)}`);
+        spawnFX(`${netRev >= 0 ? '+' : ''}${fmtShort(netRev)}`);
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('sale');
       }
 
       // Охота защищена от ботов
       const isHunt = state.activeDrop.format && state.activeDrop.format.id === 'hunt';
+      const botCfg = CFG.bots;
       let botSnipedOut = false;
       if (state.botAttackTicks > 0) {
         state.botAttackTicks -= 1;
         if (state.botAttackTicks === 0) {
-          const sniped = Math.min(state.activeDrop.left, 20);
-          state.activeDrop.left -= sniped;
-          state.loyalty = clamp(state.loyalty - 9);
-          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа. Комьюнити в ярости (-9%).`);
+          const sniped = Math.min(state.activeDrop.left, botCfg.snipeMax);
+          if (sniped > 0) {
+            state.activeDrop.left -= sniped;
+            state.cash += sniped * (state.activeDrop.price - remPerUnit);
+            state.deliveryQueue += sniped;
+          }
+          state.loyalty = clamp(state.loyalty + botCfg.loyaltyPenalty);
+          state.hype = clamp(state.hype + botCfg.hypePenalty);
+          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа. Комьюнити в ярости (${botCfg.loyaltyPenalty}%).`);
           setBubble('Тревога', 'Боты-реселлеры скупили часть дропа. Лояльность упала.', '', true);
           if (state.activeDrop.left <= 0) botSnipedOut = true;
         }
-      } else if (!isHunt && !state.botShield && state.hype >= 72 && state.loyalty < 70 && state.activeDrop.left > 25) {
-        state.botAttackTicks = 4;
+      } else if (
+        !isHunt &&
+        !state.botShield &&
+        state.hype >= botCfg.minHype &&
+        state.activeDrop.left > botCfg.minLeft &&
+        state.activeDrop.daysActive >= 1 &&
+        (state.day - (state.lastBotAttackDay || 0)) >= botCfg.cooldownDays
+      ) {
+        state.botAttackTicks = botCfg.attackTicks;
+        state.lastBotAttackDay = state.day;
         playSfx('botAttack');
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('botAttack');
         addNews('Угроза', 'Высокий хайп без защиты привлёк ботов-реселлеров!');
         setBubble(
           'Атака ботов',
-          'Боты скупают дроп! Заблокируй их за 4 тика.',
+          `Боты скупают дроп! Заблокируй их за ${botCfg.attackTicks} тика.`,
           `<button class="btn-mini" id="bubble-ban-btn">Забанить ботов</button>`,
           true
         );
-        // Слушатель добавляем только один раз — innerHTML уже заменил элемент
         const banBtn = $('#bubble-ban-btn');
         if (banBtn) {
           banBtn.addEventListener('click', () => {
-            if (state.gameOver) return;
-            state.botAttackTicks = 0;
-            if (state.sys) state.sys.botsBanned += 1;
-            state.loyalty = clamp(state.loyalty + 5);
-            state.hype = clamp(state.hype + 3);
-            addNews('Защита', 'Боты заблокированы вручную.');
-            setBubble('Защита', 'Боты заблокированы, заказы достались живым людям.', '', true);
-            spawnFX('Бот забанен');
-            playSfx('banBots');
-            if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('banBots');
+            banBots();
             renderHUD();
             syncDrawerInPlace();
           });
@@ -1314,10 +1348,11 @@
           playSfx('fail');
           if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('badMove');
         } else {
-          state.hype = clamp(state.hype + 8);
+          const soldOutHype = Math.max(3, Math.min(10, Math.round(state.activeDrop.total / 25)));
+          state.hype = clamp(state.hype + soldOutHype);
           unlockAchievement('ach_first_soldout');
-          addNews('Sold Out', `Полный солдаут ${state.activeDrop.name}!`);
-          setBubble('Sold Out', `Полный солдаут ${state.activeDrop.name}! Хайп вырос.`);
+          addNews('Sold Out', `Полный солдаут ${state.activeDrop.name} (+${soldOutHype}% Хайп)!`);
+          setBubble('Sold Out', `Полный солдаут ${state.activeDrop.name}! Хайп вырос на +${soldOutHype}%.`);
           playSfx('soldOut');
           playArenaLottie('celebrate', 3600);
           if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('dropLaunch');
@@ -1326,7 +1361,7 @@
         state.botAttackTicks = 0;
         dropEndedThisTick = true;
         if (state.activeDrawer === 'drops') renderDrawer();
-      } else if (state.activeDrop.daysActive >= 35) {
+      } else if (state.activeDrop.daysActive >= CFG.limits.maxDropDays) {
         const unsold = state.activeDrop.left;
         addNews('Неликвид', `Дроп ${state.activeDrop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
         setBubble('Неликвид', `Срок дропа ${state.activeDrop.name} вышел. ${unsold} шт. остались нераспроданными.`);
@@ -1341,22 +1376,27 @@
 
     if (state.deliveryQueue > 0) {
       const logis = getLogistics();
-      const cap = logis.baseCap + state.mopeds * logis.perMoped;
+      const cap = getLogisticsCapacity(state);
       const delivered = Math.min(state.deliveryQueue, cap);
       state.deliveryQueue -= delivered;
       state.cash -= delivered * logis.costPerOrder;
       if (logis.id === 'moped' && state.sys) state.sys.mopedDelivered += delivered;
-      if (delivered > 0 && logis.hypeBonus > 0 && state.day % 3 === 0) {
-        state.hype = clamp(state.hype + Math.ceil(logis.hypeBonus / 2));
+      if (delivered > 0 && state.day % 3 === 0) {
+        if (logis.hypeBonus > 0) state.hype = clamp(state.hype + Math.ceil(logis.hypeBonus / 2));
+        if (logis.loyaltyBonus > 0) state.loyalty = clamp(state.loyalty + logis.loyaltyBonus);
+      }
+      if (logis.crowdThreshold && state.deliveryQueue > logis.crowdThreshold) {
+        state.loyalty = clamp(state.loyalty - 1);
       }
     }
 
-    if (state.deliveryQueue > 80) {
+    const lim = CFG.limits;
+    if (state.deliveryQueue > lim.overloadQueue) {
       state.overloadDays += 1;
-      if (state.overloadDays >= 3) {
-        state.cash -= 45000;
-        state.loyalty = clamp(state.loyalty - 4);
-        addNews('ВОЗВРАТЫ', 'Покупатели оформляют возвраты из-за задержки доставки (-45k ₽).');
+      if (state.overloadDays >= lim.overloadGraceDays) {
+        state.cash -= lim.overloadFine;
+        state.loyalty = clamp(state.loyalty - lim.overloadLoyaltyLoss);
+        addNews('ВОЗВРАТЫ', `Покупатели оформляют возвраты из-за задержки доставки (-${fmtShort(lim.overloadFine)}).`);
       }
     } else {
       state.overloadDays = 0;
@@ -1375,11 +1415,13 @@
       if (ev) triggerSemanticEvent(ev);
     }
 
-    if (state.cash < -150000 || state.loyalty <= 10) {
+    if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty) {
       state.gameOver = true;
       setSpeed(0);
       playSfx('gameOver');
-      const reason = state.cash < -150000 ? 'Кассовый разрыв: долги превысили -150k ₽.' : 'Комьюнити отвернулось от бренда (Лояльность <= 10%).';
+      const reason = state.cash < lim.bankruptCash
+        ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
+        : `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`;
       addNews('Крах', reason);
       setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, '', true);
     }
@@ -1400,7 +1442,10 @@
     setBubble(
       ev.tag,
       `${ev.title}. ${ev.desc}`,
-      ev.choices.map((c, i) => `<button class="btn-mini" data-bev="${i}">${c.title}</button>`).join(''),
+      ev.choices.map((c, i) => {
+        const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
+        return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}</button>`;
+      }).join(''),
       true
     );
 
@@ -1455,7 +1500,8 @@
   function buildSemanticRemark(kind) {
     const fac = getFactory();
     const logis = getLogistics();
-    const dailyCost = 3500 + state.designers * 2600 + state.mopeds * 1200;
+    const dailyCost = calcDailyCost(state);
+    const cap = getLogisticsCapacity(state);
     const cashDays = dailyCost > 0 ? Math.max(0, Math.floor(state.cash / dailyCost)) : 99;
     const isPoke = kind === 'angry_poke' || kind === 'roast_poke';
     const isAuto = kind === 'tick_auto' || kind === 'bored_auto' || kind === 'sad_auto' || kind === 'goofy_auto';
@@ -1583,7 +1629,7 @@
       });
     }
 
-    if (state.burnout >= 75) {
+    if (state.burnout >= CFG.threats.burnout) {
       issues.push({
         key: 'burnout',
         sev: 82,
@@ -1606,13 +1652,13 @@
       });
     }
 
-    if (state.deliveryQueue >= 18 && state.mopeds === 0) {
+    if (state.deliveryQueue >= Math.max(25, cap * 2)) {
       issues.push({
         key: 'delivery_backlog',
         sev: 72,
         facts: [
-          `в очереди ${state.deliveryQueue} заказов пылятся, а мопедов 0`,
-          `${state.deliveryQueue} посылок висят на «${logis.name}» без единого курьера`
+          `в очереди ${state.deliveryQueue} заказов при мощности ${cap}/день`,
+          `${state.deliveryQueue} посылок висят на «${logis.name}»${state.overloadDays > 0 ? ` (просрочка ${state.overloadDays} дн.)` : ''}`
         ]
       });
     }
@@ -1628,7 +1674,7 @@
       });
     }
 
-    if (state.hype >= 72 && !state.botShield) {
+    if (state.hype >= CFG.bots.minHype && !state.botShield) {
       issues.push({
         key: 'no_shield',
         sev: 60,
@@ -1674,7 +1720,7 @@
       text = `${opener} ${fact} — ${closer}`;
     } else if (state.crafting && isPoke) {
       key = 'crafting_poke';
-      const pName = state.craftTarget?.prod?.name || 'дроп';
+      const pName = state.craftTarget?.name || 'дроп';
       const opener = pick(OPENERS.poke_mid, 1);
       text = `${opener} я тут «${pName}» на ${Math.round(state.craftProgress)}% дошиваю, не заёбывай.`;
     } else if (state.activeDrop) {
@@ -1796,7 +1842,9 @@
   renderHUD();
   if (state.gameOver) {
     setSpeed(0);
-    const reason = state.cash < -150000 ? 'Кассовый разрыв: долги превысили -150k ₽.' : 'Комьюнити отвернулось от бренда (Лояльность <= 10%).';
+    const reason = state.cash < CFG.limits.bankruptCash
+      ? `Кассовый разрыв: долги превысили ${fmtShort(CFG.limits.bankruptCash)}.`
+      : `Комьюнити отвернулось от бренда (Лояльность <= ${CFG.limits.minLoyalty}%).`;
     setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, '', true);
   } else if (state.activeEvent) {
     // Восстановить живой объект события по id — JSON не сохраняет функции

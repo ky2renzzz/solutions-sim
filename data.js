@@ -1,8 +1,82 @@
 /* ==========================================================================
-   .solutions // BRANCHING STREETWEAR SIMULATOR DATA
+   .solutions // BRANCHING STREETWEAR SIMULATOR DATA & CONFIG
    ========================================================================== */
 
 window.SOLUTIONS_DATA = {
+  config: {
+    initial: {
+      cash: 1500000,
+      hype: 40,
+      quality: 72,
+      loyalty: 65,
+      burnout: 10,
+      designers: 1,
+      mopeds: 1,
+      factoryId: 'ru_outsource',
+      logisticsId: 'moped',
+      selectedProdId: 'abc_bomber',
+      selectedFormatId: 'instock',
+      draftQty: 150,
+      draftPrice: 28000
+    },
+    dailyCost: {
+      base: 3500,
+      perDesigner: 2600,
+      perMoped: 1200
+    },
+    limits: {
+      bankruptCash: -150000,
+      minLoyalty: 10,
+      maxDropDays: 35,
+      overloadQueue: 80,
+      overloadGraceDays: 3,
+      overloadFine: 45000,
+      overloadLoyaltyLoss: 4
+    },
+    pricing: {
+      min: 8000,
+      max: 52000,
+      step: 1000,
+      highMult: 1.3,
+      dumpingMult: 0.65,
+      archiveMaxQty: 150,
+      archiveMinQual: 75,
+      archiveMinHype: 55,
+      cultMinLoyalty: 82,
+      cultMinHype: 75
+    },
+    threats: {
+      burnout: 75,
+      queue: 80,
+      hypeLow: 35,
+      qualityLow: 65
+    },
+    bots: {
+      minHype: 68,
+      minLeft: 20,
+      attackTicks: 4,
+      cooldownDays: 6,
+      snipeMax: 20,
+      loyaltyPenalty: -9,
+      hypePenalty: -4,
+      banLoyalty: 5,
+      banHype: 3
+    },
+    actions: {
+      hire: { cost: 120000, burnout: -10, label: 'Нанять дизайнера', desc: 'Ускоряет разработку концептов и лекал' },
+      qc: { cost: 90000, quality: 10, label: 'Технолог и контроль качества', desc: 'Качество бренда +10%' },
+      rest: { cost: 65000, burnout: -35, minBurnout: 10, label: 'Отпуск для дизайнеров', desc: 'Снимает 35% усталости студии' },
+      b2b: { payBase: 180000, payBank: 220000, burnout: 12, cooldownDays: 10, loyaltyPenalty: -6, label: 'Дизайн-контракт ihavefabrics', desc: 'Коммерческий заказ с кулдауном 10 дней' },
+      moped: { cost: 75000, hype: 4, label: 'Добавить курьера на мопеде', desc: 'Ускоряет доставку и даёт +4% Хайп' },
+      turbo: { cost: 35000, clearQty: 55, loyalty: 4, label: 'Экспресс-разгрузка', desc: 'Мгновенно доставить до 55 заказов' },
+      hunt: { cost: 40000, hype: 12, loyalty: 8, label: 'Охота / квест в Telegram', desc: '+12% Хайп, +8% Комьюнити' },
+      shield: { cost: 110000, loyalty: 6, label: 'Купить анти-бот защиту', desc: 'Блокирует атаки реселлеров навсегда' },
+      collab: { cost: 150000, hype: 15, quality: 4, label: 'Арт-коллаборация', desc: '+15% Хайп, +4% Качество' },
+      teaser: { cost: 25000, hype: 10, label: 'Тизер в Telegram', desc: 'Быстрый прогрев аудитории (+10% Хайп)' },
+      audit: { cost: 60000, quality: 12, label: 'Аудит фабрики', desc: 'Экстренная проверка лекал и фурнитуры (+12% Качество)' }
+    }
+  },
+
   products: [
     { id: 'abc_bomber', name: 'ABC BOMBER', unitCost: 9500, recPrice: 28000 },
     { id: 'vorot_parka', name: 'VOROT PUFFER', unitCost: 11500, recPrice: 32000 },
@@ -12,7 +86,7 @@ window.SOLUTIONS_DATA = {
 
   dropFormats: [
     { id: 'instock', name: 'Instock', upfrontMult: 1.0, costMult: 1.0, hypeBonus: 2, loyaltyMod: 2, desc: '100% оплата сразу, быстрая отгрузка.' },
-    { id: 'preorder', name: 'Предзаказ', upfrontMult: 0.3, costMult: 0.9, hypeBonus: 0, loyaltyMod: -3, desc: '30% на старте, 70% при отгрузке. Экономит кэш.' },
+    { id: 'preorder', name: 'Предзаказ', upfrontMult: 0.3, costMult: 0.9, hypeBonus: 0, loyaltyMod: -3, desc: '30% на старте, 70% с каждой продажи. Не морозит весь кэш.' },
     { id: 'hunt', name: 'Охота', upfrontMult: 1.0, costMult: 1.08, hypeBonus: 10, loyaltyMod: 5, desc: 'Квест в Telegram: +10% Хайп, защита от ботов.' }
   ],
 
@@ -23,9 +97,9 @@ window.SOLUTIONS_DATA = {
   ],
 
   logisticsChannels: [
-    { id: 'moped', name: 'Мопеды', costPerOrder: 550, baseCap: 12, perMoped: 16, hypeBonus: 2, desc: 'Фирменная доставка: дорого, но держит хайп и растёт от курьеров.' },
-    { id: 'cdek', name: 'ПВЗ / СДЭК', costPerOrder: 300, baseCap: 38, perMoped: 0, hypeBonus: 0, desc: 'Высокая пропускная способность без хайпа, низкая цена.' },
-    { id: 'somewhere', name: '.somewhere', costPerOrder: 100, baseCap: 24, perMoped: 0, hypeBonus: 3, desc: 'Самовывоз и очереди у точки: дёшево и вирусно, но фиксированный лимит.' }
+    { id: 'moped', name: 'Мопеды', costPerOrder: 500, baseCap: 14, perMoped: 18, hypeBonus: 2, loyaltyBonus: 1, desc: 'Фирменная доставка: держит хайп и лояльность, растёт от курьеров.' },
+    { id: 'cdek', name: 'ПВЗ / СДЭК', costPerOrder: 300, baseCap: 45, perMoped: 0, hypeBonus: 0, loyaltyBonus: 0, desc: 'Высокая пропускная способность без хайпа, стабильная цена.' },
+    { id: 'somewhere', name: '.somewhere', costPerOrder: 120, baseCap: 22, perMoped: 0, hypeBonus: 2, loyaltyBonus: 0, crowdThreshold: 30, desc: 'Самовывоз у точки: дёшево и вирусно, но при очереди >30 падает лояльность.' }
   ],
 
   stageProposals: {
@@ -127,7 +201,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_forbes',
-      condition: (s) => s.stageIdx >= 2 && s.day >= 30,
+      condition: (s) => s.stageIdx >= 2 && (s.day >= 26 || s.dropsCount >= 5),
       tag: 'Forbes и ТОП50',
       title: 'Номинация в рейтинг Forbes «30 до 30» и «ТОП50»',
       desc: 'Медиа хотят вывести бренд в мейнстрим. Как вы используете момент?',
@@ -187,13 +261,13 @@ window.SOLUTIONS_DATA = {
   ],
 
   achievements: [
-    { id: 'ach_first_soldout', title: 'Первый солдаут', desc: 'Продать 100% тиража дропа без остатка.', reward: '+3% Хайп' },
-    { id: 'ach_bot_hunter', title: 'Охотник на ботов', desc: 'Отбить атаку ботов-реселлеров вручную.', reward: '+3% Комьюнити' },
-    { id: 'ach_cult_price', title: 'Архивный люкс', desc: 'Успешно продать дорогой дроп как люкс или культ.', reward: '+4% Хайп' },
-    { id: 'ach_multi_factory', title: 'Без своей фабрики', desc: 'Отшить дропы минимум на 2 разных фабриках.', reward: '+50k ₽ грант' },
-    { id: 'ach_moped_cult', title: 'Мопедный культ', desc: 'Доставить 250+ заказов фирменными мопедами.', reward: '+5% Хайп' },
-    { id: 'ach_forbes', title: 'Номинант Forbes и ТОП50', desc: 'Пройти медиа-кульминацию бренда.', reward: 'Статус индустрии' },
-    { id: 'ach_clean_rep', title: 'Чистая репутация', desc: 'Удержать Качество ≥85% и Комьюнити ≥85%.', reward: '+100k ₽' },
-    { id: 'ach_icon', title: 'Икона .somewhere', desc: 'Пройти все 4 этапа развития .solutions.', reward: 'Легенда сцены' }
+    { id: 'ach_first_soldout', title: 'Первый солдаут', desc: 'Продать 100% тиража дропа без остатка.', reward: '+3% Хайп', fx: { hype: 3 } },
+    { id: 'ach_bot_hunter', title: 'Охотник на ботов', desc: 'Отбить атаку ботов-реселлеров вручную.', reward: '+3% Комьюнити', fx: { loyalty: 3 } },
+    { id: 'ach_cult_price', title: 'Архивный люкс', desc: 'Успешно продать дорогой дроп как люкс или культ.', reward: '+4% Хайп', fx: { hype: 4 } },
+    { id: 'ach_multi_factory', title: 'Без своей фабрики', desc: 'Отшить дропы минимум на 2 разных фабриках.', reward: '+50k ₽ грант', fx: { cash: 50000 } },
+    { id: 'ach_moped_cult', title: 'Мопедный культ', desc: 'Доставить 250+ заказов фирменными мопедами.', reward: '+5% Хайп', fx: { hype: 5 } },
+    { id: 'ach_forbes', title: 'Номинант Forbes и ТОП50', desc: 'Пройти медиа-кульминацию бренда.', reward: 'Статус индустрии', fx: {} },
+    { id: 'ach_clean_rep', title: 'Чистая репутация', desc: 'Удержать Качество ≥85% и Комьюнити ≥85%.', reward: '+100k ₽', fx: { cash: 100000 } },
+    { id: 'ach_icon', title: 'Икона .somewhere', desc: 'Пройти все 4 этапа развития .solutions.', reward: 'Легенда сцены', fx: {} }
   ]
 };

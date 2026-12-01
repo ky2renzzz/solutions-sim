@@ -127,8 +127,10 @@
   window.addEventListener('pointerdown', unlockHandler, true);
   window.addEventListener('keydown', unlockHandler, true);
 
+  let noteSeq = 0;
   function rndNote(notes) {
-    return notes[Math.floor(Math.random() * notes.length)];
+    noteSeq += 1;
+    return notes[(noteSeq * 3) % notes.length];
   }
 
   const API = {
