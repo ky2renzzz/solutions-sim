@@ -2285,10 +2285,8 @@
     if (comp0 && Array.isArray(comp0.layers)) {
       const inkRgb = hexToLottieRgba('#141416').slice(0, 3);
       const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
-      const accentRgb = hexToLottieRgba(theme.accent).slice(0, 3);
-      // Keep Shape Layer 2 (original signature box!) — hide only squiggle (Shape Layer 3, 4) & R/dash
+      const lightRgb = hexToLottieRgba('#F2F2F1').slice(0, 3);
       const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 3', 'Shape Layer 4']);
-      const accentTintLayers = new Set(['border', 'Shape Layer 2', 'Shape Layer 6', 'Shape Layer 7', 'Shape Layer 8', 'Shape Layer 9', 'Shape Layer 10']);
 
       let refLayer = null;
       comp0.layers = comp0.layers.map((layer) => {
@@ -2297,22 +2295,17 @@
           return layer;
         }
         if (layer.nm === 'SO1UT1ON5 Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.serial, 0.46, accentRgb, 1.25, { align: 'right', x: 174, y: -64, tStart: 64, tEnd: 96 });
+          return makeLottieVectorTextLayer(layer, payload.serial, 0.46, mutedRgb, 1.25, { align: 'right', x: 174, y: -64, tStart: 64, tEnd: 96 });
         }
         if (layer.nm === 'SURNAME Outlines') {
           return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 18), 0.66, inkRgb, 1.65, { align: 'left', x: -58, y: -18, tStart: 70, tEnd: 106 });
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.56, accentRgb, 1.45, { align: 'left', x: -58, y: 12, tStart: 78, tEnd: 114 });
+          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.56, inkRgb, 1.45, { align: 'left', x: -58, y: 12, tStart: 78, tEnd: 114 });
         }
         if (layer.nm === 'CEO Outlines') {
           refLayer = layer;
           return makeLottieVectorTextLayer(layer, `${payload.grade} · ${payload.shortDays} · ${payload.cashText}`, 0.46, mutedRgb, 1.2, { align: 'left', x: -58, y: 38, tStart: 86, tEnd: 122 });
-        }
-        if (accentTintLayers.has(layer.nm)) {
-          recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
-        } else if (layer.nm === 'Монтамисттжная область 1 Outlines' || layer.nm === 'Монтажная омиммимимитбласть 1 Outlines') {
-          recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.foil, accent: theme.accent, foil: theme.foil });
         }
         return layer;
       });
@@ -2333,9 +2326,9 @@
         comp0.layers.unshift(statsLayer);
 
         if (payload.signatureStrokes && payload.signatureStrokes.length > 0) {
-          comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, inkRgb));
+          comp0.layers.unshift(makeLottieSignatureLayer(payload.signatureStrokes, lightRgb));
         } else {
-          const fallbackSig = makeLottieVectorTextLayer(refLayer, payload.nick.slice(0, 8), 0.50, inkRgb, 1.4, { align: 'center', x: -135, y: 86, tStart: 76, tEnd: 128 });
+          const fallbackSig = makeLottieVectorTextLayer(refLayer, payload.nick.slice(0, 8), 0.50, lightRgb, 1.4, { align: 'center', x: -135, y: 86, tStart: 76, tEnd: 128 });
           fallbackSig.ind = 99;
           fallbackSig.nm = 'FounderSignature';
           fallbackSig.ip = 0;
