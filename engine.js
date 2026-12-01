@@ -60,15 +60,23 @@
     }
   ];
 
-  function createInitialState() {
+  function createInitialState(profileOverride = null) {
     const init = CFG.initial;
+    const profile = profileOverride || {
+      nickname: 'ANON',
+      difficulty: 'standard',
+      targetDays: CFG.deadlines.defaultDays,
+      signature: '',
+      started: false
+    };
+    const diff = DATA.config.difficulties.find((d) => d.id === profile.difficulty) || DATA.config.difficulties[1];
     return {
       day: 1,
-      speed: 1,
-      cash: init.cash,
+      speed: profile.started ? 1 : 0,
+      cash: diff.startCash,
       hype: init.hype,
       quality: init.quality,
-      loyalty: init.loyalty,
+      loyalty: diff.startLoyalty,
       burnout: init.burnout,
       designers: init.designers,
       mopeds: init.mopeds,
@@ -80,6 +88,12 @@
       lastBotAttackDay: 0,
       stageIdx: 0,
       won: false,
+      passportShown: false,
+      profile,
+      brand: {
+        strategyId: init.brandStrategyId,
+        dna: { underground: 52, craft: 50, avantgarde: 50, media: 48 }
+      },
       lastProdId: null,
       selectedProdId: init.selectedProdId,
       selectedFormatId: init.selectedFormatId,
@@ -109,14 +123,35 @@
       hubFilter: 'all',
       hubDirty: false,
       proposals: DATA.stageProposals[0].map((p) => ({ ...p })),
-      news: [{ day: 1, tag: 'СТАРТ', text: 'Операционный цикл .solutions запущен. Прогресс сохраняется автоматически.' }],
+      news: [{ day: 1, tag: 'СТАРТ', text: `Операционный цикл .solutions запущен (${profile.nickname} · ${diff.name} · цель ${profile.targetDays} дн.).` }],
       activeEvent: null,
       gameOver: false
     };
   }
 
+  function getDifficulty(s = state) {
+    const id = s.profile?.difficulty || 'standard';
+    return CFG.difficulties.find((d) => d.id === id) || CFG.difficulties[1];
+  }
+
+  function getBrandStrategy(s = state) {
+    const id = s.brand?.strategyId || CFG.initial.brandStrategyId;
+    return DATA.brandStrategies.find((b) => b.id === id) || DATA.brandStrategies[0];
+  }
+
+  function shiftDNA(delta) {
+    if (!delta) return;
+    if (!state.brand) state.brand = { strategyId: CFG.initial.brandStrategyId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
+    const dna = state.brand.dna;
+    ['underground', 'craft', 'avantgarde', 'media'].forEach((k) => {
+      if (delta[k]) dna[k] = clamp(dna[k] + delta[k]);
+    });
+  }
+
   function calcDailyCost(s = state) {
-    return CFG.dailyCost.base + s.designers * CFG.dailyCost.perDesigner + s.mopeds * CFG.dailyCost.perMoped;
+    const diff = getDifficulty(s);
+    const raw = CFG.dailyCost.base + s.designers * CFG.dailyCost.perDesigner + s.mopeds * CFG.dailyCost.perMoped;
+    return Math.round(raw * diff.dailyCostMult);
   }
 
   function getLogisticsCapacity(s = state) {
@@ -295,6 +330,13 @@
 
     state.hype = clamp(state.hype + target.format.hypeBonus);
     state.loyalty = clamp(state.loyalty + target.format.loyaltyMod);
+
+    const strat = getBrandStrategy(state);
+    if (strat.loyaltyPerDrop) state.loyalty = clamp(state.loyalty + strat.loyaltyPerDrop);
+    if (strat.hypePerDrop) state.hype = clamp(state.hype + strat.hypePerDrop);
+    shiftDNA(strat.dnaBias);
+    if (target.isCultPrice) shiftDNA({ craft: 5, underground: 3 });
+    if (target.format.id === 'hunt') shiftDNA({ underground: 4, avantgarde: 3 });
 
     // Скрытые системные флаги и износ качества от дешёвого цеха / выгорания
     if (!state.sys) state.sys = { overpriceFails: 0, qualityStreak: 0, factoriesUsed: [], mopedDelivered: 0, botsBanned: 0 };
@@ -573,7 +615,14 @@
         else if (hasBank) styleSummary = 'Путь: Коммерческий дизайн-дом ihavefabrics';
 
         addNews('Финал', `Все этапы пройдены! ${styleSummary}.`);
-        setBubble('Культовый статус', `Все 4 этапа пройдены! (${styleSummary}). Можно продолжать свободный режим.`);
+        setBubble(
+          'Культовый статус',
+          `Все 4 этапа пройдены! (${styleSummary}). Зафиксируйте финал и получите паспорт .solutions или продолжайте игру.`,
+          `<button class="btn-mini" id="bubble-passport-btn">Получить паспорт</button>`,
+          true
+        );
+        const ppBtn = $('#bubble-passport-btn');
+        if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
         spawnFX('Культ .solutions');
         playSfx('win');
         playArenaLottie('celebrate', 4500);
@@ -599,7 +648,8 @@
 
     const fac = getFactory();
     const logis = getLogistics();
-    $('#hud-day').textContent = `День ${String(state.day).padStart(2, '0')}`;
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    $('#hud-day').textContent = `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
     setStatText('#hud-cash', fmtShort(state.cash));
     setStatText('#hud-hype', `${state.hype}%`);
     setStatText('#hud-quality', `${state.quality}%`);
@@ -611,7 +661,7 @@
       : (state.crafting ? `Производство ${Math.round(state.craftProgress)}%` : `Дропов: ${state.dropsCount}`);
     $('#sub-team').textContent = `${fac.name} · Дизайнеры: ${state.designers}`;
     $('#sub-logistics').textContent = `${logis.name} · Очередь: ${state.deliveryQueue}`;
-    $('#sub-community').textContent = `Лояльность: ${state.loyalty}%`;
+    $('#sub-community').textContent = `${getBrandStrategy(state).name} · ${state.loyalty}%`;
 
     const threats = getActiveThreats();
     const threatsSig = threats.map((t) => `${t.id}:${t.title}`).join('|');
@@ -807,7 +857,7 @@
         const upfrontCost = Math.round(totalCost * fmt.upfrontMult);
         const remainingUnitCost = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
 
-        const isHighPrice = state.draftPrice > prod.recPrice * pr.highMult;
+        const isHighPrice = state.draftPrice > prod.recPrice * (pr.highMult + getBrandStrategy(state).priceTolBonus);
         const isDumping = state.draftPrice < prod.recPrice * pr.dumpingMult;
         const isBelowCost = state.draftPrice <= unitCost + logis.costPerOrder;
         const isArchiveLuxury = isHighPrice && qty <= pr.archiveMaxQty && effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype;
@@ -1047,9 +1097,34 @@
     }
 
     if (state.activeDrawer === 'community') {
-      $('#drawer-title').textContent = 'Комьюнити и Telegram';
+      $('#drawer-title').textContent = 'Управление брендом и комьюнити';
       const acts = CFG.actions;
+      const strat = getBrandStrategy(state);
+      const dna = state.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+      const dnaLabels = [
+        { k: 'underground', label: 'Андеграунд' },
+        { k: 'craft', label: 'Крафт и люкс' },
+        { k: 'avantgarde', label: 'Авангард' },
+        { k: 'media', label: 'Медиа-шум' }
+      ];
       body.innerHTML = `
+        <div class="hub-desc"><strong>Позиционирование бренда:</strong></div>
+        <div class="pill-list">
+          ${DATA.brandStrategies.map((s) => `
+            <button class="opt-pill ${s.id === strat.id ? 'active' : ''}" data-strat="${s.id}" ${state.gameOver ? 'disabled' : ''}>${s.name}</button>
+          `).join('')}
+        </div>
+        <div class="hub-desc">${strat.desc}</div>
+        <div class="dna-card">
+          <div class="hub-meta"><span>ДНК бренда</span><span>${state.profile?.nickname || 'ANON'}</span></div>
+          ${dnaLabels.map((d) => `
+            <div class="dna-row">
+              <span class="muted">${d.label}</span>
+              <div class="dna-track"><div class="dna-fill" style="width:${dna[d.k]}%"></div></div>
+              <strong>${dna[d.k]}%</strong>
+            </div>
+          `).join('')}
+        </div>
         <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < acts.hunt.cost ? 'disabled' : ''}>
           <span>${acts.hunt.label} (${fmtShort(acts.hunt.cost)})</span>
           <span class="muted">${acts.hunt.desc}</span>
@@ -1064,14 +1139,27 @@
         </button>
       `;
 
+      body.querySelectorAll('[data-strat]').forEach((b) => {
+        b.addEventListener('click', () => {
+          if (state.gameOver) return;
+          if (!state.brand) state.brand = { strategyId: b.dataset.strat, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
+          state.brand.strategyId = b.dataset.strat;
+          const ns = getBrandStrategy(state);
+          addNews('Бренд', `Стратегия бренда изменена на «${ns.name}».`);
+          setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}.`);
+          renderHUD();
+          renderDrawer();
+        });
+      });
+
       $('#d-hunt').addEventListener('click', () => {
-        if (performAction('hunt')) { renderHUD(); renderDrawer(); }
+        if (performAction('hunt')) { shiftDNA({ underground: 3, media: 3 }); renderHUD(); renderDrawer(); }
       });
       $('#d-shield').addEventListener('click', () => {
         if (performAction('shield')) { renderHUD(); renderDrawer(); }
       });
       $('#d-collab').addEventListener('click', () => {
-        if (performAction('collab')) { renderHUD(); renderDrawer(); }
+        if (performAction('collab')) { shiftDNA({ avantgarde: 5, media: 4 }); renderHUD(); renderDrawer(); }
       });
     }
 
@@ -1089,6 +1177,7 @@
       if (state.botShield) visTags.push('<span class="flag-tag">Анти-бот защита</span>');
 
       body.innerHTML = `
+        ${(state.won || state.gameOver) ? `<button id="d-open-passport" class="btn-primary full-w" style="margin-bottom:10px;">Открыть паспорт .solutions</button>` : ''}
         <div class="hub-card">
           <div class="hub-meta"><span>Статусы бренда</span><span>${visTags.length} активно</span></div>
           <div class="flags-strip" style="border-top:none; padding-top:2px;">
@@ -1106,6 +1195,8 @@
           `;
       }).join('')}
       `;
+      const ppOpenBtn = $('#d-open-passport');
+      if (ppOpenBtn) ppOpenBtn.addEventListener('click', () => openPassportModal());
     }
 
     if (state.activeDrawer && state.activeDrawer !== 'hub') {
@@ -1178,6 +1269,8 @@
           <div class="hub-desc">• Решения в событиях открывают уникальные сюжетные ветки (Музей «Гараж», Forbes, конфликт сцены).</div>
         </div>
       `;
+      const ppOpenBtn = $('#d-open-passport');
+      if (ppOpenBtn) ppOpenBtn.addEventListener('click', () => openPassportModal());
     }
 
     body.innerHTML = `
@@ -1220,6 +1313,8 @@
         if (p.loyalty) state.loyalty = clamp(state.loyalty + p.loyalty);
         if (p.quality) state.quality = clamp(state.quality + p.quality);
         if (p.burnout) state.burnout = clamp(state.burnout + p.burnout);
+        if (p.dna) shiftDNA(p.dna);
+        if (p.setFlag && !state.flags.includes(p.setFlag)) state.flags.push(p.setFlag);
         state.proposals = state.proposals.filter((x) => x.id !== p.id);
         addNews('СДЕЛКА', `Принято предложение: ${p.title}.`);
         spawnFX('СДЕЛКА ПРИНЯТА');
@@ -1277,9 +1372,11 @@
         * (state.flags.includes('mainstream_icon') ? 1.15 : 1)
         * (state.flags.includes('refused_bank') && state.activeDrop.format && state.activeDrop.format.id === 'hunt' ? 1.08 : 1);
 
+      const diff = getDifficulty(state);
+      const strat = getBrandStrategy(state);
       const demand = Math.max(
         2,
-        Math.round((4 + state.hype * 0.14 + state.loyalty * 0.08) * priceFactor * repeatMult * priceTierMult * qualityMult * hiddenRepMult * branchMult)
+        Math.round((4 + state.hype * 0.14 + state.loyalty * 0.08) * priceFactor * repeatMult * priceTierMult * qualityMult * hiddenRepMult * branchMult * diff.demandMult * strat.demandMult)
       );
 
       const sold = Math.min(state.activeDrop.left, demand);
@@ -1315,7 +1412,7 @@
       } else if (
         !isHunt &&
         !state.botShield &&
-        state.hype >= botCfg.minHype &&
+        state.hype >= (getDifficulty(state).botMinHype || botCfg.minHype) &&
         state.activeDrop.left > botCfg.minLeft &&
         state.activeDrop.daysActive >= 1 &&
         (state.day - (state.lastBotAttackDay || 0)) >= botCfg.cooldownDays
@@ -1423,7 +1520,13 @@
         ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
         : `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`;
       addNews('Крах', reason);
-      setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, '', true);
+      setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+      const goBtn = $('#bubble-gameover-pp');
+      if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
+      if (!state.passportShown) {
+        state.passportShown = true;
+        setTimeout(() => openPassportModal(), 650);
+      }
     }
 
     renderHUD();
@@ -1431,17 +1534,25 @@
     saveState();
   }
 
+  function formatEventText(str) {
+    const nick = state.profile?.nickname || 'ANON';
+    const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    return String(str || '').replace(/\{nickname\}/g, nick).replace(/\{targetDays\}/g, String(td));
+  }
+
   function triggerSemanticEvent(ev, isRestore = false) {
     setSpeed(0);
+    const evTitle = formatEventText(ev.title);
+    const evDesc = formatEventText(ev.desc);
     if (!isRestore) {
       if (!state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
       state.activeEvent = ev;
-      addNews('СОБЫТИЕ', ev.title);
+      addNews('СОБЫТИЕ', evTitle);
       playSfx('event');
     }
     setBubble(
       ev.tag,
-      `${ev.title}. ${ev.desc}`,
+      `${evTitle}. ${evDesc}`,
       ev.choices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
         return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}</button>`;
@@ -1459,6 +1570,7 @@
         if (ch.fx.loyalty) state.loyalty = clamp(state.loyalty + ch.fx.loyalty);
         if (ch.fx.burnout) state.burnout = clamp(state.burnout + ch.fx.burnout);
         if (ch.fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - ch.fx.clearQueue);
+        if (ch.fx.dna) shiftDNA(ch.fx.dna);
         if (ch.setFlag && !state.flags.includes(ch.setFlag)) state.flags.push(ch.setFlag);
         state.activeEvent = null;
         playSfx('action');
@@ -1829,23 +1941,376 @@
     h.setAttribute('data-theme', h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
+  // ── 10 ENDINGS + DYNAMIC .SOLUTIONS PASSPORT ──────────────────────────
+  function resolveEnding(s = state) {
+    const sorted = [...DATA.endings].sort((a, b) => b.priority - a.priority);
+    return sorted.find((e) => e.match(s)) || DATA.endings[DATA.endings.length - 1];
+  }
+
+  function calcPassportGrade(s, ending) {
+    if (ending.id === 'bankrupt_shadow' || ending.id === 'community_exile') return 'F';
+    if (ending.id === 'burnout_collapse') return 'C';
+    const diff = getDifficulty(s);
+    const targetDays = s.profile?.targetDays || CFG.deadlines.defaultDays;
+    const timeBonus = s.day <= targetDays ? 14 : -Math.min(18, Math.round((s.day - targetDays) * 0.8));
+    const raw = (s.hype * 0.25 + s.quality * 0.28 + s.loyalty * 0.28 + Math.min(30, s.cash / 200000) + timeBonus) * diff.scoreMult;
+    if (raw >= 105 && s.day <= targetDays) return 'S+';
+    if (raw >= 88) return 'S';
+    if (raw >= 72) return 'A';
+    if (raw >= 56) return 'B';
+    return 'C';
+  }
+
+  function buildSerial(s, ending) {
+    const nick = (s.profile?.nickname || 'ANON').toUpperCase().replace(/[^A-Z0-9А-Я]/g, '').slice(0, 6) || 'ANON';
+    let hash = 0;
+    const seed = `${nick}:${ending.id}:${s.day}:${s.dropsCount}:${s.profile?.difficulty || 'std'}`;
+    for (let i = 0; i < seed.length; i += 1) {
+      hash = (hash * 31 + seed.charCodeAt(i)) % 9999;
+    }
+    return `SO1UT1ON5-${String(hash).padStart(4, '0')}`;
+  }
+
+  function getDominantDNA(s = state) {
+    const dna = s.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+    const labels = { underground: 'Андеграунд', craft: 'Крафт', avantgarde: 'Авангард', media: 'Медиа' };
+    let bestK = 'underground';
+    Object.keys(labels).forEach((k) => {
+      if ((dna[k] || 0) > (dna[bestK] || 0)) bestK = k;
+    });
+    return `${labels[bestK]} ${dna[bestK] || 50}%`;
+  }
+
+  function openPassportModal() {
+    const modal = $('#passport-modal');
+    if (!modal) return;
+    setSpeed(0);
+    const ending = resolveEnding(state);
+    const diff = getDifficulty(state);
+    const grade = calcPassportGrade(state, ending);
+    const serial = buildSerial(state, ending);
+    const nick = state.profile?.nickname || 'ANON';
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const timeStatus = state.day <= targetDays ? 'В СРОК' : `ПРОСРОЧКА +${state.day - targetDays}`;
+
+    const t = ending.theme;
+    modal.style.setProperty('--pp-bg', t.bg);
+    modal.style.setProperty('--pp-card', t.card);
+    modal.style.setProperty('--pp-ink', t.ink);
+    modal.style.setProperty('--pp-muted', t.muted);
+    modal.style.setProperty('--pp-accent', t.accent);
+    modal.style.setProperty('--pp-foil', t.foil);
+
+    $('#pp-serial').textContent = serial;
+    $('#pp-stamp').textContent = ending.stamp;
+    $('#pp-grade').textContent = grade;
+    $('#pp-code').textContent = ending.code;
+    $('#pp-rank').textContent = ending.rank;
+    $('#pp-ending-title').textContent = ending.title;
+    $('#pp-ending-desc').textContent = ending.desc;
+    $('#pp-nick').textContent = nick;
+    $('#pp-diff').textContent = diff.name;
+    $('#pp-days').textContent = `${state.day} / ${targetDays} дн. (${timeStatus})`;
+    $('#pp-cash').textContent = fmtMoney(state.cash);
+    $('#pp-stats').textContent = `${state.dropsCount} д. · H${state.hype} Q${state.quality} L${state.loyalty}`;
+    $('#pp-dna').textContent = getDominantDNA(state);
+    $('#pp-mrz').textContent = `P<RUS<SOLUTIONS<<${nick.toUpperCase().replace(/\s+/g, '<')}<<${ending.id.toUpperCase().slice(0, 10)}<<${grade}`;
+
+    const sigImg = $('#pp-sig-img');
+    if (sigImg) {
+      if (state.profile?.signature) {
+        sigImg.src = state.profile.signature;
+        sigImg.style.display = 'block';
+      } else {
+        sigImg.style.display = 'none';
+      }
+    }
+
+    const contBtn = $('#pp-continue');
+    if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
+    modal.classList.remove('hidden');
+  }
+
+  function downloadPassportPNG() {
+    const ending = resolveEnding(state);
+    const diff = getDifficulty(state);
+    const grade = calcPassportGrade(state, ending);
+    const serial = buildSerial(state, ending);
+    const nick = state.profile?.nickname || 'ANON';
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const t = ending.theme;
+
+    const c = document.createElement('canvas');
+    c.width = 800;
+    c.height = 460;
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = t.card;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.strokeStyle = t.foil;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, c.width - 6, c.height - 6);
+
+    ctx.fillStyle = t.ink;
+    ctx.fillRect(0, 0, c.width, 44);
+    ctx.fillStyle = t.card;
+    ctx.font = 'bold 14px Inter, sans-serif';
+    ctx.fillText('.SOLUTIONS .РЕШЕНИЯ .SOLUTIONS', 24, 27);
+    ctx.textAlign = 'right';
+    ctx.fillText(serial, c.width - 24, 27);
+    ctx.textAlign = 'left';
+
+    ctx.strokeStyle = t.foil;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 68, 175, 215);
+    ctx.fillStyle = t.ink;
+    ctx.globalAlpha = 0.72;
+    ctx.beginPath();
+    ctx.arc(111, 145, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(111, 278, 56, Math.PI, 0);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.save();
+    ctx.translate(150, 92);
+    ctx.rotate(0.22);
+    ctx.strokeStyle = t.accent;
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-55, -14, 110, 26);
+    ctx.fillStyle = t.accent;
+    ctx.font = 'bold 11px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ending.stamp, 0, 4);
+    ctx.restore();
+
+    ctx.strokeStyle = t.foil;
+    ctx.strokeRect(24, 298, 175, 50);
+    ctx.fillStyle = t.muted;
+    ctx.font = 'bold 11px Inter, sans-serif';
+    ctx.fillText('GRADE', 38, 328);
+    ctx.fillStyle = t.accent;
+    ctx.font = 'bold 28px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(grade, 185, 333);
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = t.muted;
+    ctx.font = 'bold 12px Inter, sans-serif';
+    ctx.fillText(`${ending.code}  ·  ${ending.rank}`, 224, 86);
+    ctx.fillStyle = t.ink;
+    ctx.font = 'bold 24px Inter, sans-serif';
+    ctx.fillText(ending.title, 224, 118);
+
+    ctx.fillStyle = t.muted;
+    ctx.font = '13px Inter, sans-serif';
+    ctx.fillText(ending.desc.slice(0, 74), 224, 144);
+    if (ending.desc.length > 74) ctx.fillText(ending.desc.slice(74, 148), 224, 162);
+
+    const fields = [
+      ['FOUNDER', nick],
+      ['DIFFICULTY', diff.name],
+      ['TIMELINE', `${state.day} / ${targetDays} дн.`],
+      ['NET CASH', fmtMoney(state.cash)],
+      ['STATS', `${state.dropsCount} д. · H${state.hype} Q${state.quality} L${state.loyalty}`],
+      ['BRAND DNA', getDominantDNA(state)]
+    ];
+    fields.forEach(([k, v], i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const fx = 224 + col * 275;
+      const fy = 200 + row * 48;
+      ctx.fillStyle = t.muted;
+      ctx.font = 'bold 10px Inter, sans-serif';
+      ctx.fillText(k, fx, fy);
+      ctx.fillStyle = t.ink;
+      ctx.font = 'bold 15px Inter, sans-serif';
+      ctx.fillText(String(v), fx, fy + 20);
+    });
+
+    ctx.fillStyle = t.muted;
+    ctx.font = 'bold 10px Inter, sans-serif';
+    ctx.fillText(`P<RUS<SOLUTIONS<<${nick.toUpperCase()}<<${ending.id.toUpperCase()}<<${grade}`, 24, 434);
+
+    const finalizeDownload = () => {
+      const a = document.createElement('a');
+      a.download = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.png`;
+      a.href = c.toDataURL('image/png');
+      a.click();
+    };
+
+    if (state.profile?.signature) {
+      const img = new Image();
+      img.onload = () => {
+        ctx.drawImage(img, 224, 354, 170, 44);
+        finalizeDownload();
+      };
+      img.src = state.profile.signature;
+    } else {
+      finalizeDownload();
+    }
+  }
+
+  if ($('#pp-continue')) {
+    $('#pp-continue').addEventListener('click', () => {
+      $('#passport-modal').classList.add('hidden');
+      setSpeed(1);
+    });
+  }
+  if ($('#pp-download')) {
+    $('#pp-download').addEventListener('click', downloadPassportPNG);
+  }
+  if ($('#pp-restart')) {
+    $('#pp-restart').addEventListener('click', () => {
+      $('#passport-modal').classList.add('hidden');
+      openSetupModal();
+    });
+  }
+
+  // ── STARTUP CONTRACT / SETUP MODAL + SIGNATURE PAD ────────────────────
+  let setupDiffId = 'standard';
+  let setupSigDirty = false;
+
+  function initSignaturePad() {
+    const canvas = $('#setup-sig-canvas');
+    if (!canvas || canvas.dataset.bound) return;
+    canvas.dataset.bound = '1';
+    const ctx = canvas.getContext('2d');
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#ffffff';
+    let drawing = false;
+
+    const getPos = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const pt = e.touches ? e.touches[0] : e;
+      return {
+        x: ((pt.clientX - rect.left) / rect.width) * canvas.width,
+        y: ((pt.clientY - rect.top) / rect.height) * canvas.height
+      };
+    };
+
+    const start = (e) => {
+      drawing = true;
+      setupSigDirty = true;
+      const p = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+    };
+    const move = (e) => {
+      if (!drawing) return;
+      const p = getPos(e);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+    };
+    const end = () => { drawing = false; };
+
+    canvas.addEventListener('pointerdown', start);
+    canvas.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+
+    $('#setup-sig-clear').addEventListener('click', () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      setupSigDirty = false;
+    });
+  }
+
+  function openSetupModal() {
+    const modal = $('#setup-modal');
+    if (!modal) return;
+    setSpeed(0);
+    initSignaturePad();
+
+    const daysEl = $('#setup-days');
+    const daysValEl = $('#setup-days-val');
+    daysEl.min = CFG.deadlines.min;
+    daysEl.max = CFG.deadlines.max;
+    daysEl.step = CFG.deadlines.step;
+    daysEl.value = CFG.deadlines.defaultDays;
+    daysValEl.textContent = `${daysEl.value} дней`;
+
+    $('#setup-days-presets').innerHTML = CFG.deadlines.presets
+      .map((d) => `<button type="button" class="opt-pill ${d === Number(daysEl.value) ? 'active' : ''}" data-preset-d="${d}">${d} дн.</button>`)
+      .join('');
+
+    daysEl.oninput = () => {
+      daysValEl.textContent = `${daysEl.value} дней`;
+      $('#setup-days-presets').querySelectorAll('[data-preset-d]').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.presetD) === Number(daysEl.value));
+      });
+    };
+    $('#setup-days-presets').querySelectorAll('[data-preset-d]').forEach((b) => {
+      b.addEventListener('click', () => {
+        daysEl.value = b.dataset.presetD;
+        daysEl.oninput();
+      });
+    });
+
+    const renderDiffs = () => {
+      $('#setup-diff').innerHTML = CFG.difficulties.map((d) => `
+        <button type="button" class="diff-card ${d.id === setupDiffId ? 'active' : ''}" data-diff="${d.id}">
+          <span class="d-name">${d.name}</span>
+          <span class="d-desc">${d.desc}</span>
+        </button>
+      `).join('');
+      $('#setup-diff').querySelectorAll('[data-diff]').forEach((b) => {
+        b.addEventListener('click', () => {
+          setupDiffId = b.dataset.diff;
+          renderDiffs();
+        });
+      });
+    };
+    renderDiffs();
+
+    const sigCanvas = $('#setup-sig-canvas');
+    if (sigCanvas) {
+      sigCanvas.getContext('2d').clearRect(0, 0, sigCanvas.width, sigCanvas.height);
+      setupSigDirty = false;
+    }
+    modal.classList.remove('hidden');
+  }
+
+  if ($('#setup-start')) {
+    $('#setup-start').addEventListener('click', () => {
+      const nick = ($('#setup-nick').value || '').trim() || 'ANON';
+      const targetDays = Number($('#setup-days').value) || CFG.deadlines.defaultDays;
+      const sigCanvas = $('#setup-sig-canvas');
+      const signature = (sigCanvas && setupSigDirty) ? sigCanvas.toDataURL('image/png') : '';
+
+      state = createInitialState({
+        nickname: nick,
+        difficulty: setupDiffId,
+        targetDays,
+        signature,
+        started: true
+      });
+      saveState();
+      $('#setup-modal').classList.add('hidden');
+      closeDrawer();
+      setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
+      renderHUD();
+      setSpeed(1);
+      playSfx('reset');
+    });
+  }
+
   $('#btn-reset').addEventListener('click', () => {
-    state = createInitialState();
-    saveState();
-    closeDrawer();
-    setBubble('.solutions', 'Новый цикл запущен. Выбери фабрику и формат первого дропа.', '', true);
-    renderHUD();
-    setSpeed(1);
-    playSfx('reset');
+    openSetupModal();
   });
 
   renderHUD();
-  if (state.gameOver) {
+  if (!state.profile || !state.profile.started) {
+    openSetupModal();
+  } else if (state.gameOver) {
     setSpeed(0);
     const reason = state.cash < CFG.limits.bankruptCash
       ? `Кассовый разрыв: долги превысили ${fmtShort(CFG.limits.bankruptCash)}.`
       : `Комьюнити отвернулось от бренда (Лояльность <= ${CFG.limits.minLoyalty}%).`;
-    setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, '', true);
+    setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+    const goBtn = $('#bubble-gameover-pp');
+    if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
   } else if (state.activeEvent) {
     // Восстановить живой объект события по id — JSON не сохраняет функции
     const liveEv = DATA.semanticEvents.find((e) => e.id === state.activeEvent.id);

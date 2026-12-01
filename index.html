@@ -115,10 +115,10 @@
       </section>
 
       <!-- RIGHT WING: 3 CLEAN NODES -->
-      <nav class="wing wing-right" aria-label="Комьюнити, сводка и награды">
+      <nav class="wing wing-right" aria-label="Бренд, сводка и награды">
         <button class="menu-btn node-right" data-panel="community">
-          <span class="m-title">Комьюнити</span>
-          <span class="m-sub" id="sub-community">Telegram и защита</span>
+          <span class="m-title">Бренд</span>
+          <span class="m-sub" id="sub-community">ДНК и Telegram</span>
         </button>
         <button class="menu-btn node-right" data-panel="hub">
           <span class="m-title">Сводка</span>
@@ -144,6 +144,105 @@
     </div>
     <div id="drawer-body" class="drawer-body"></div>
   </aside>
+
+  <!-- SETUP CONTRACT MODAL (START OF RUN) -->
+  <div id="setup-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+    <div class="sim-modal-card setup-card">
+      <div class="setup-head">
+        <span class="setup-logo">.SOLUTIONS // КОНТРАКТ ОСНОВАТЕЛЯ</span>
+        <h2 id="setup-title">Настройка сезона бренда</h2>
+        <p class="muted">Задайте параметры старта. Никнейм, сложность, срок и подпись определят ваш путь и финальный паспорт.</p>
+      </div>
+
+      <div class="setup-grid">
+        <label class="setup-field">
+          <span class="setup-label">Никнейм основателя</span>
+          <input id="setup-nick" type="text" maxlength="18" placeholder="Например: KAI или ANON" autocomplete="off" />
+        </label>
+
+        <div class="setup-field">
+          <span class="setup-label">Целевой срок прохождения: <strong id="setup-days-val">40 дней</strong></span>
+          <input id="setup-days" type="range" min="20" max="70" step="5" value="40" />
+          <div id="setup-days-presets" class="pill-list"></div>
+        </div>
+      </div>
+
+      <div class="setup-field">
+        <span class="setup-label">Сложность рынка</span>
+        <div id="setup-diff" class="diff-grid"></div>
+      </div>
+
+      <div class="setup-field">
+        <div class="sig-head">
+          <span class="setup-label">Личная подпись (попадёт в паспорт)</span>
+          <button type="button" id="setup-sig-clear" class="opt-pill">Очистить</button>
+        </div>
+        <canvas id="setup-sig-canvas" class="sig-canvas" width="460" height="100"></canvas>
+      </div>
+
+      <button type="button" id="setup-start" class="btn-primary full-w">Подписать и запустить .solutions</button>
+    </div>
+  </div>
+
+  <!-- PASSPORT ENDING MODAL (.solutions ID CARD STYLE) -->
+  <div id="passport-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-labelledby="pp-ending-title">
+    <div class="sim-modal-card passport-wrap">
+      <div id="passport-card" class="passport-card">
+        <div class="pp-topbar">
+          <span>.SOLUTIONS .РЕШЕНИЯ .SOLUTIONS</span>
+          <span id="pp-serial">SO1UT1ON5-001</span>
+        </div>
+
+        <div class="pp-body">
+          <div class="pp-left">
+            <div class="pp-photo">
+              <svg class="pp-bust" viewBox="0 0 120 140" aria-hidden="true">
+                <circle cx="60" cy="46" r="24" fill="currentColor" opacity="0.88"/>
+                <path d="M18 134c2-30 22-46 42-46s40 16 42 46H18z" fill="currentColor" opacity="0.88"/>
+              </svg>
+              <div id="pp-stamp" class="pp-stamp">PURE CULT</div>
+            </div>
+            <div class="pp-grade-box">
+              <span class="pp-k">GRADE</span>
+              <span id="pp-grade" class="pp-grade">S</span>
+            </div>
+          </div>
+
+          <div class="pp-right">
+            <div class="pp-id-row">
+              <span id="pp-code" class="pp-code">END-01 // КУЛЬТ</span>
+              <span id="pp-rank" class="pp-rank">CULT PHANTOM</span>
+            </div>
+            <h3 id="pp-ending-title" class="pp-title">Абсолютный культ .somewhere</h3>
+            <p id="pp-ending-desc" class="pp-desc"></p>
+
+            <div class="pp-fields">
+              <div class="pp-f"><span class="pp-k">NAME / FOUNDER</span><span id="pp-nick" class="pp-v">ANON</span></div>
+              <div class="pp-f"><span class="pp-k">DIFFICULTY</span><span id="pp-diff" class="pp-v">Индустрия</span></div>
+              <div class="pp-f"><span class="pp-k">TIMELINE</span><span id="pp-days" class="pp-v">32 / 40 дн.</span></div>
+              <div class="pp-f"><span class="pp-k">NET CASH</span><span id="pp-cash" class="pp-v">5.20M ₽</span></div>
+              <div class="pp-f"><span class="pp-k">DROPS / STATS</span><span id="pp-stats" class="pp-v">8 д. · H92 Q88 L85</span></div>
+              <div class="pp-f"><span class="pp-k">BRAND DNA</span><span id="pp-dna" class="pp-v">Андеграунд 80%</span></div>
+            </div>
+
+            <div class="pp-sig-row">
+              <div>
+                <span class="pp-k">SIGNATURE</span>
+                <img id="pp-sig-img" class="pp-sig-img" alt="Подпись основателя" />
+              </div>
+              <div class="pp-mrz" id="pp-mrz">P&lt;RUS&lt;SOLUTIONS&lt;&lt;ANON&lt;&lt;&lt;&lt;&lt;&lt;&lt;&lt;</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pp-actions">
+        <button type="button" id="pp-download" class="btn-primary">Скачать паспорт (PNG)</button>
+        <button type="button" id="pp-continue" class="opt-pill">Продолжить игру</button>
+        <button type="button" id="pp-restart" class="opt-pill">Новый цикл</button>
+      </div>
+    </div>
+  </div>
 
   <script src="vendor/lottie.min.js"></script>
   <script src="vendor/tone.min.js"></script>

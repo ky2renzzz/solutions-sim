@@ -1,5 +1,5 @@
 /* ==========================================================================
-   .solutions // BRANCHING STREETWEAR SIMULATOR DATA & CONFIG
+   .solutions // BRANCHING STREETWEAR SIMULATOR DATA & CONFIG (v4)
    ========================================================================== */
 
 window.SOLUTIONS_DATA = {
@@ -16,8 +16,54 @@ window.SOLUTIONS_DATA = {
       logisticsId: 'moped',
       selectedProdId: 'abc_bomber',
       selectedFormatId: 'instock',
+      brandStrategyId: 'underground_cult',
       draftQty: 150,
       draftPrice: 28000
+    },
+    difficulties: [
+      {
+        id: 'indie',
+        name: 'Андеграунд',
+        desc: 'Стартовый кэш 1.80M ₽, мягкие расходы (-15%), лояльная сцена.',
+        startCash: 1800000,
+        startLoyalty: 72,
+        dailyCostMult: 0.85,
+        demandMult: 1.12,
+        burnoutMult: 0.85,
+        botMinHype: 74,
+        scoreMult: 0.9
+      },
+      {
+        id: 'standard',
+        name: 'Индустрия',
+        desc: 'Стартовый кэш 1.50M ₽, честный баланс рынка, ботов и дедлайнов.',
+        startCash: 1500000,
+        startLoyalty: 65,
+        dailyCostMult: 1.0,
+        demandMult: 1.0,
+        burnoutMult: 1.0,
+        botMinHype: 68,
+        scoreMult: 1.15
+      },
+      {
+        id: 'hardcore',
+        name: 'Выживание',
+        desc: 'Кэш 1.15M ₽, расходы +25%, жёсткий спрос и быстрое выгорание.',
+        startCash: 1150000,
+        startLoyalty: 58,
+        dailyCostMult: 1.25,
+        demandMult: 0.88,
+        burnoutMult: 1.25,
+        botMinHype: 60,
+        scoreMult: 1.5
+      }
+    ],
+    deadlines: {
+      min: 20,
+      max: 70,
+      step: 5,
+      defaultDays: 40,
+      presets: [25, 35, 45, 60]
     },
     dailyCost: {
       base: 3500,
@@ -77,6 +123,49 @@ window.SOLUTIONS_DATA = {
     }
   },
 
+  brandStrategies: [
+    {
+      id: 'underground_cult',
+      name: 'Андеграунд-культ',
+      desc: 'Закрытое ядро, +12% лояльность от дропов, но слабее массовый спрос (-8%) и ненависть к B2B.',
+      demandMult: 0.92,
+      priceTolBonus: 0.05,
+      loyaltyPerDrop: 3,
+      hypePerDrop: 1,
+      dnaBias: { underground: 4, craft: 1, avantgarde: 2, media: -2 }
+    },
+    {
+      id: 'archive_luxury',
+      name: 'Архивный люкс',
+      desc: 'Ставка на крой и высокий чек: +18% порог дорогой цены, требуется качество, -10% спрос на дешёвое.',
+      demandMult: 0.95,
+      priceTolBonus: 0.18,
+      loyaltyPerDrop: 1,
+      hypePerDrop: 2,
+      dnaBias: { underground: 1, craft: 5, avantgarde: 1, media: 0 }
+    },
+    {
+      id: 'digital_avantgarde',
+      name: 'Диджитал-авангард',
+      desc: '3D, квесты и вирусность: +4% Хайп за дроп, +10% спрос на «Охоту», но быстрее выгорание.',
+      demandMult: 1.04,
+      priceTolBonus: 0.08,
+      loyaltyPerDrop: 0,
+      hypePerDrop: 4,
+      dnaBias: { underground: 0, craft: 0, avantgarde: 5, media: 3 }
+    },
+    {
+      id: 'mass_streetwear',
+      name: 'Массовый стритвир',
+      desc: 'Обороты и масштаб: +18% к спросу, но -3% лояльность при каждом дропе и строгий предел цены.',
+      demandMult: 1.18,
+      priceTolBonus: -0.08,
+      loyaltyPerDrop: -3,
+      hypePerDrop: 2,
+      dnaBias: { underground: -4, craft: -2, avantgarde: -1, media: 4 }
+    }
+  ],
+
   products: [
     { id: 'abc_bomber', name: 'ABC BOMBER', unitCost: 9500, recPrice: 28000 },
     { id: 'vorot_parka', name: 'VOROT PUFFER', unitCost: 11500, recPrice: 32000 },
@@ -104,20 +193,41 @@ window.SOLUTIONS_DATA = {
 
   stageProposals: {
     0: [
-      { id: 'p1', title: 'ihavefabrics: Капсула для IT-форума', desc: 'Коммерческий дизайн-заказ (+220k ₽), но ядро комьюнити ворчит (-5% Комьюнити, +12% Усталость).', cash: 220000, hype: -2, loyalty: -5, burnout: 12 },
-      { id: 'p2', title: 'Закрытый поп-ап в .somewhere', desc: 'Ночная презентация семплов (-50k ₽): +10% Хайп и +8% Комьюнити.', cash: -50000, hype: 10, loyalty: 8, burnout: 6 }
+      { id: 'p1', title: 'ihavefabrics: Капсула для IT-форума', desc: 'Коммерческий дизайн-заказ (+220k ₽), но ядро комьюнити ворчит (-5% Комьюнити, +12% Усталость).', cash: 220000, hype: -2, loyalty: -5, burnout: 12, dna: { underground: -6, media: 3 } },
+      { id: 'p2', title: 'Закрытый поп-ап в .somewhere', desc: 'Ночная презентация семплов (-50k ₽): +10% Хайп и +8% Комьюнити.', cash: -50000, hype: 10, loyalty: 8, burnout: 6, dna: { underground: 8, avantgarde: 4 } }
     ],
     1: [
-      { id: 'p3', title: 'Диджитал-дроп с 3D-художником', desc: 'Визуальный эксперимент (-80k ₽): +14% Хайп, +4% Качество восприятия.', cash: -80000, hype: 14, quality: 4, burnout: 5 },
-      { id: 'p4', title: 'Коллаб-кейсы с киберспортом (AMKAL)', desc: 'Массовый вирал (+310k ₽, +14% Хайп), но падает элитарность (-6% Комьюнити).', cash: 310000, hype: 14, loyalty: -6, burnout: 10 }
+      { id: 'p3', title: 'Диджитал-дроп с 3D-художником', desc: 'Визуальный эксперимент (-80k ₽): +14% Хайп, +4% Качество восприятия.', cash: -80000, hype: 14, quality: 4, burnout: 5, dna: { avantgarde: 12, media: 5 }, setFlag: 'digital_3d_collab' },
+      { id: 'p4', title: 'Коллаб-кейсы с киберспортом (AMKAL)', desc: 'Массовый вирал (+310k ₽, +14% Хайп), но падает элитарность (-6% Комьюнити).', cash: 310000, hype: 14, loyalty: -6, burnout: 10, dna: { underground: -10, media: 10 } }
     ],
     2: [
-      { id: 'p5', title: 'Технологичный проект с Cloud.ru', desc: 'Крупный B2B+арт контракт (+380k ₽, +8% Хайп, +10% Усталость).', cash: 380000, hype: 8, burnout: 10 },
-      { id: 'p6', title: 'Архивная выставка «Богема → .solutions»', desc: 'Имиджевая ретроспектива (-120k ₽): +15% Комьюнити, +10% Качество.', cash: -120000, loyalty: 15, quality: 10, hype: 8 }
+      { id: 'p5', title: 'Технологичный проект с Cloud.ru', desc: 'Крупный B2B+арт контракт (+380k ₽, +8% Хайп, +10% Усталость).', cash: 380000, hype: 8, burnout: 10, dna: { underground: -6, avantgarde: 4 } },
+      { id: 'p6', title: 'Архивная выставка «Богема → .solutions»', desc: 'Имиджевая ретроспектива (-120k ₽): +15% Комьюнити, +10% Качество.', cash: -120000, loyalty: 15, quality: 10, hype: 8, dna: { craft: 12, underground: 6 } }
     ]
   },
 
   semanticEvents: [
+    {
+      id: 'ev_manifesto',
+      condition: (s) => s.day >= 4,
+      tag: 'Манифест',
+      title: '{nickname}, какой тон задаёт .solutions на старте?',
+      desc: 'Первые подписчики в Telegram спрашивают, чем бренд отличается от десятков локальных марок.',
+      choices: [
+        {
+          title: '«Только свой код и нулевая попса»',
+          hint: 'Андеграунд +10, Комьюнити +6%, Хайп +3%',
+          fx: { loyalty: 6, hype: 3, dna: { underground: 10, avantgarde: 4 } },
+          setFlag: 'manifesto_cult'
+        },
+        {
+          title: '«Инженерный дизайн для большого города»',
+          hint: 'Крафт +8, Качество +5%, Бюджет -30k ₽ на съёмку',
+          fx: { cash: -30000, quality: 5, hype: 5, dna: { craft: 8, media: 4 } },
+          setFlag: 'manifesto_tech'
+        }
+      ]
+    },
     {
       id: 'ev_leak',
       condition: (s) => s.day >= 8,
@@ -128,14 +238,52 @@ window.SOLUTIONS_DATA = {
         {
           title: 'Иронично подтвердить и назвать это «офисным прототипом»',
           hint: 'Хайп +8%, Комьюнити +4%, +10% к спросу на дропы (МЕМ_ОФИСА)',
-          fx: { hype: 8, loyalty: 4 },
+          fx: { hype: 8, loyalty: 4, dna: { media: 8, underground: 3 } },
           setFlag: 'office_meme'
         },
         {
           title: 'Потребовать от цеха строгий NDA и сменить лекала (-80k ₽)',
           hint: 'Качество +6%, Бюджет -80k ₽, Хайп -3%, защита качества цеха',
-          fx: { cash: -80000, quality: 6, hype: -3 },
+          fx: { cash: -80000, quality: 6, hype: -3, dna: { craft: 8 } },
           setFlag: 'strict_nda'
+        }
+      ]
+    },
+    {
+      id: 'ev_china_audit',
+      condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 1 && s.day >= 10,
+      tag: 'Шэньчжэнь',
+      title: 'Фабрика в Китае предлагает удешевить фурнитуру на 25%',
+      desc: 'Можно сэкономить на замках YKK и ткани, но риск брака вырастет.',
+      choices: [
+        {
+          title: 'Согласиться ради маржи (+110k ₽ кэшбэк)',
+          hint: 'Бюджет +110k ₽, Качество -9%, Крафт -10',
+          fx: { cash: 110000, quality: -9, dna: { craft: -10 } }
+        },
+        {
+          title: 'Доплатить за японскую фурнитуру (-60k ₽)',
+          hint: 'Качество +8%, Крафт +10, Комьюнити +4%',
+          fx: { cash: -60000, quality: 8, loyalty: 4, dna: { craft: 10 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_spb_craft',
+      condition: (s) => s.factoryId === 'spb_atelier' && s.dropsCount >= 1 && s.day >= 11,
+      tag: 'Цех СПб',
+      title: 'Старый закройщик в Питере предлагает ручную пронумерованную серию',
+      desc: 'Трудоёмко, но коллекционеры ценят номерные бирки.',
+      choices: [
+        {
+          title: 'Внедрить номерные бирки (-45k ₽)',
+          hint: 'Качество +7%, Комьюнити +6%, Крафт +10',
+          fx: { cash: -45000, quality: 7, loyalty: 6, dna: { craft: 10, underground: 4 } }
+        },
+        {
+          title: 'Не усложнять поток — важнее скорость',
+          hint: 'Усталость -5%, Хайп +3%',
+          fx: { burnout: -5, hype: 3 }
         }
       ]
     },
@@ -144,25 +292,63 @@ window.SOLUTIONS_DATA = {
       condition: (s) => s.dropsCount >= 1 && s.day >= 14,
       tag: 'Развилка',
       title: 'Крупный финтех-банк просит сшить им мерч-капсулу',
-      desc: 'Платят щедро (+280k ₽), но этот выбор определит, кто вы для сцены: бизнес или андеграунд.',
+      desc: 'Платят щедро (+280k ₽), но этот выбор определит, кто вы для сцены, {nickname}: бизнес или андеграунд.',
       choices: [
         {
           title: 'Взять контракт (+280k ₽, Усталость +15%, Комьюнити -8%)',
           hint: 'Откроет ветку корпоративных заказов, но вызовет скепсис фанатов',
-          fx: { cash: 280000, burnout: 15, loyalty: -8 },
+          fx: { cash: 280000, burnout: 15, loyalty: -8, dna: { underground: -15, media: 6 } },
           setFlag: 'took_bank_b2b'
         },
         {
           title: 'Отказать публично: «Мы не шьём для банков»',
           hint: 'Комьюнити +10%, Хайп +6%, Качество +4%. Откроет путь к арт-институциям',
-          fx: { loyalty: 10, hype: 6, quality: 4 },
+          fx: { loyalty: 10, hype: 6, quality: 4, dna: { underground: 15, craft: 6 } },
           setFlag: 'refused_bank'
         }
       ]
     },
     {
+      id: 'ev_copycat',
+      condition: (s) => s.hype >= 58 && s.day >= 16,
+      tag: 'Плагиат',
+      title: 'Маркетплейс-бренд скопировал ваш силуэт один в один',
+      desc: 'Подделки продаются в 4 раза дешевле. Как реагирует .solutions?',
+      choices: [
+        {
+          title: 'Выпустить ироничный дисс-принт «ORIGINAL ERROR» (-35k ₽)',
+          hint: 'Хайп +10%, Комьюнити +7%, Авангард +8',
+          fx: { cash: -35000, hype: 10, loyalty: 7, dna: { avantgarde: 8, media: 6 } }
+        },
+        {
+          title: 'Подать досудебную претензию с юристами (-90k ₽)',
+          hint: 'Качество восприятия +6%, Комьюнити +3%, Бюджет -90k ₽',
+          fx: { cash: -90000, quality: 6, loyalty: 3, dna: { craft: 5 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_resell_boom',
+      condition: (s) => s.loyalty >= 70 && s.hype >= 62 && s.day >= 18,
+      tag: 'Вторичка',
+      title: 'На Grailed и Авито ваши вещи уходят в 2.5 раза дороже ритейла',
+      desc: 'Спекулянты греют рынок. Подписчики злятся, но бренд становится статусом.',
+      choices: [
+        {
+          title: 'Сделать закрытый дроп только для холдеров старых заказов (-50k ₽)',
+          hint: 'Комьюнити +12%, Андеграунд +10',
+          fx: { cash: -50000, loyalty: 12, dna: { underground: 10, craft: 4 } }
+        },
+        {
+          title: 'Поддержать ажиотаж и выпустить архивную капсулу дороже',
+          hint: 'Хайп +10%, Комьюнити -4%, Медиа +8',
+          fx: { hype: 10, loyalty: -4, dna: { media: 8, craft: 5 } }
+        }
+      ]
+    },
+    {
       id: 'ev_garage_museum',
-      condition: (s) => s.flags.includes('refused_bank') && s.day >= 22,
+      condition: (s) => s.flags.includes('refused_bank') && s.day >= 20,
       tag: 'Музей «Гараж»',
       title: 'После отказа банку вас заметил Музей «Гараж»',
       desc: 'Кураторы предлагают сделать лимитированную капсулу арт-объектов и униформы.',
@@ -170,19 +356,19 @@ window.SOLUTIONS_DATA = {
         {
           title: 'Согласиться на музейную капсулу (-70k ₽ на материалы)',
           hint: 'Качество +12%, Комьюнити +12%, Хайп +10%',
-          fx: { cash: -70000, quality: 12, loyalty: 12, hype: 10 },
+          fx: { cash: -70000, quality: 12, loyalty: 12, hype: 10, dna: { craft: 12, avantgarde: 10, underground: 6 } },
           setFlag: 'museum_collab'
         },
         {
           title: 'Сфокусироваться на уличной анонимности без институций',
           hint: 'Комьюнити +6%, Хайп +5%. Независимость сохранена',
-          fx: { loyalty: 6, hype: 5 }
+          fx: { loyalty: 6, hype: 5, dna: { underground: 12 } }
         }
       ]
     },
     {
       id: 'ev_underground_clash',
-      condition: (s) => s.flags.includes('took_bank_b2b') && s.day >= 22,
+      condition: (s) => s.flags.includes('took_bank_b2b') && s.day >= 20,
       tag: 'Реакция сцены',
       title: 'Старые фанаты обвиняют .solutions в «продаже корпорациям»',
       desc: 'После банковского мерча в Telegram-чатах пошла волна критики.',
@@ -190,32 +376,51 @@ window.SOLUTIONS_DATA = {
         {
           title: 'Сделать бесплатный закрытый квест с подарками (-90k ₽)',
           hint: 'Комьюнити +14%, Хайп +6%, Бюджет -90k ₽',
-          fx: { cash: -90000, loyalty: 14, hype: 6 }
+          fx: { cash: -90000, loyalty: 14, hype: 6, dna: { underground: 8 } }
         },
         {
           title: 'Ответить жёстко: деньги идут на качество и масштаб',
           hint: 'Бюджет +150k ₽ (доп. B2B), Комьюнити -8%, Качество +6%',
-          fx: { cash: 150000, loyalty: -8, quality: 6 }
+          fx: { cash: 150000, loyalty: -8, quality: 6, dna: { underground: -8, media: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_deadline_pressure',
+      condition: (s) => s.profile && s.day >= Math.floor(s.profile.targetDays * 0.72) && s.stageIdx < 3,
+      tag: 'Дедлайн',
+      title: 'До обещанного срока ({targetDays} дн.) остаётся совсем немного, {nickname}',
+      desc: 'Команда чувствует давление календаря. Нужно решить, как дожимать финал сезона.',
+      choices: [
+        {
+          title: 'Мобилизовать студию в авральный режим (+15% Хайп, +18% Усталость)',
+          hint: 'Рывок на финишной прямой, но риск выгорания',
+          fx: { hype: 15, burnout: 18, dna: { media: 6 } }
+        },
+        {
+          title: 'Сбросить лишний хайп и сфокусироваться на качестве (+10% Качество, -5% Хайп)',
+          hint: 'Спокойная доводка продукта без истерики',
+          fx: { quality: 10, hype: -5, burnout: -6, dna: { craft: 8 } }
         }
       ]
     },
     {
       id: 'ev_forbes',
-      condition: (s) => s.stageIdx >= 2 && (s.day >= 26 || s.dropsCount >= 5),
+      condition: (s) => s.stageIdx >= 2 && (s.day >= 24 || s.dropsCount >= 5),
       tag: 'Forbes и ТОП50',
       title: 'Номинация в рейтинг Forbes «30 до 30» и «ТОП50»',
-      desc: 'Медиа хотят вывести бренд в мейнстрим. Как вы используете момент?',
+      desc: 'Медиа хотят вывести {nickname} и бренд в мейнстрим. Как вы используете момент?',
       choices: [
         {
           title: 'Выйти в мейнстрим и поднять чек (+250k ₽ от спонсоров)',
           hint: 'Бюджет +250k ₽, Хайп +12%, Комьюнити -5%. +15% к спросу на дропы',
-          fx: { cash: 250000, hype: 12, loyalty: -5 },
+          fx: { cash: 250000, hype: 12, loyalty: -5, dna: { media: 15, underground: -10 } },
           setFlag: 'mainstream_icon'
         },
         {
           title: 'Отправить на премию курьера на мопеде вместо себя',
           hint: 'Хайп +16%, Комьюнити +12%. Культ и фантом-статус',
-          fx: { hype: 16, loyalty: 12 },
+          fx: { hype: 16, loyalty: 12, dna: { underground: 12, avantgarde: 10 } },
           setFlag: 'cult_phantom'
         }
       ]
@@ -257,6 +462,119 @@ window.SOLUTIONS_DATA = {
           fx: { loyalty: -14, quality: -5 }
         }
       ]
+    }
+  ],
+
+  endings: [
+    {
+      id: 'bankrupt_shadow',
+      code: 'END-10 // КРАХ',
+      title: 'Кассовый разрыв',
+      rank: 'LIQUIDATED',
+      stamp: 'BANKRUPT',
+      desc: 'Долги перед цехами и логистикой перевесили выручку. Бренд закрыт, лекала ушли в архив.',
+      theme: { bg: '#1b1414', card: '#241a1a', ink: '#f2e8e8', muted: '#a88c8c', accent: '#e05252', foil: '#7a2222' },
+      priority: 100,
+      match: (s) => s.gameOver && s.cash < -150000
+    },
+    {
+      id: 'community_exile',
+      code: 'END-09 // БОЙКОТ',
+      title: 'Изгнанник комьюнити',
+      rank: 'EXILED FOUNDER',
+      stamp: 'CANCELLED',
+      desc: 'Оверпрайсы, боты или продажа корпорациям отвернули ядро аудитории. Сцена закрыла двери.',
+      theme: { bg: '#19141c', card: '#221b26', ink: '#f0ebf5', muted: '#a392ad', accent: '#c95bd6', foil: '#5d2366' },
+      priority: 95,
+      match: (s) => s.gameOver
+    },
+    {
+      id: 'burnout_collapse',
+      code: 'END-08 // ВЫГОРАНИЕ',
+      title: 'Выжженный архив',
+      rank: 'OVERLOADED',
+      stamp: 'BURNED OUT',
+      desc: 'Бренд выжил, но команда сгорела на финишной прямой: экстремальная усталость разрушила студию.',
+      theme: { bg: '#1c1813', card: '#262018', ink: '#f5efe6', muted: '#b09e88', accent: '#e88b38', foil: '#734114' },
+      priority: 85,
+      match: (s) => s.burnout >= 85 || (s.profile && s.day > s.profile.targetDays + 15 && !s.won)
+    },
+    {
+      id: 'speedrun_legend',
+      code: 'END-07 // СПИДРАН',
+      title: 'Молниеносный прорыв',
+      rank: 'BLITZ ARCHITECT',
+      stamp: 'AHEAD OF TIME',
+      desc: 'Все 4 этапа пройдены с огромным запасом по времени — индустрия не успела моргнуть.',
+      theme: { bg: '#101b1e', card: '#162428', ink: '#e6f6f8', muted: '#85adb5', accent: '#39d0e0', foil: '#145863' },
+      priority: 80,
+      match: (s) => s.won && s.profile && s.day <= Math.floor(s.profile.targetDays * 0.72) && s.profile.difficulty !== 'indie'
+    },
+    {
+      id: 'cult_icon',
+      code: 'END-01 // КУЛЬТ',
+      title: 'Абсолютный культ .somewhere',
+      rank: 'CULT PHANTOM',
+      stamp: 'PURE CULT',
+      desc: 'Отказ банкам, коллаб с «Гаражом» и верность ядра сделали .solutions неприкасаемым культом.',
+      theme: { bg: '#121214', card: '#f2f2f1', ink: '#111111', muted: '#5a5a5d', accent: '#111111', foil: '#8c8b8c' },
+      priority: 75,
+      match: (s) => s.won && s.flags.includes('refused_bank') && (s.flags.includes('museum_collab') || s.flags.includes('cult_phantom')) && s.loyalty >= 78
+    },
+    {
+      id: 'forbes_empire',
+      code: 'END-02 // ИМПЕРИЯ',
+      title: 'Империя Forbes «30 до 30»',
+      rank: 'MEDIA CEO',
+      stamp: 'FORBES 30',
+      desc: 'Выход в мейнстрим, миллионные обороты и тотальное доминирование в медиаповестке.',
+      theme: { bg: '#1a1811', card: '#f5f1e4', ink: '#1c1910', muted: '#6b634b', accent: '#b58d28', foil: '#d9b54a' },
+      priority: 70,
+      match: (s) => s.won && s.flags.includes('mainstream_icon') && s.cash >= 4500000
+    },
+    {
+      id: 'double_agent',
+      code: 'END-03 // ДВОЙНАЯ ИГРА',
+      title: 'Двойной агент сцены',
+      rank: 'SHADOW BROKER',
+      stamp: 'DUAL AGENT',
+      desc: 'Корпоративные бюджеты и уличный фантом-статус одновременно. Никто не понял, как вы это провернули.',
+      theme: { bg: '#14151a', card: '#1e2029', ink: '#f2f3f7', muted: '#8c91a6', accent: '#7c8cff', foil: '#39427a' },
+      priority: 65,
+      match: (s) => s.won && s.flags.includes('took_bank_b2b') && s.flags.includes('cult_phantom')
+    },
+    {
+      id: 'archive_architect',
+      code: 'END-04 // ЛЮКС',
+      title: 'Архитектор люкса',
+      rank: 'ATELIER MASTER',
+      stamp: 'ARCHIVE QUALITY',
+      desc: 'Безупречное качество кроя, малые тиражи и высокий чек без единого провала.',
+      theme: { bg: '#18191b', card: '#e8e8e6', ink: '#18191b', muted: '#63656b', accent: '#3d5a80', foil: '#98c1d9' },
+      priority: 60,
+      match: (s) => s.won && s.quality >= 86 && (s.brand?.strategyId === 'archive_luxury' || s.brand?.dna?.craft >= 65)
+    },
+    {
+      id: 'digital_avantgarde',
+      code: 'END-05 // АВАНГАРД',
+      title: 'Диджитал-авангард',
+      rank: '3D VISIONARY',
+      stamp: 'AVANT-GARDE',
+      desc: '3D-эксперименты, квесты в Telegram и смелые силуэты превратили бренд в арт-лабораторию.',
+      theme: { bg: '#111915', card: '#17241e', ink: '#e7f7ee', muted: '#81ab95', accent: '#35d488', foil: '#1b6e46' },
+      priority: 55,
+      match: (s) => s.won && (s.flags.includes('digital_3d_collab') || s.brand?.strategyId === 'digital_avantgarde' || s.brand?.dna?.avantgarde >= 65)
+    },
+    {
+      id: 'factory_mogul',
+      code: 'END-06 // МАГНАТ',
+      title: 'Магнат цехов',
+      rank: 'INDUSTRY MOGUL',
+      stamp: 'B2B TITAN',
+      desc: 'Сбалансированная машина производства: контракты ihavefabrics, отлаженные фабрики и стабильный кэш.',
+      theme: { bg: '#161618', card: '#222226', ink: '#f2f2f4', muted: '#94949e', accent: '#c9a265', foil: '#6e5732' },
+      priority: 10,
+      match: () => true
     }
   ],
 
