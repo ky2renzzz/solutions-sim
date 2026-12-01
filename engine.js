@@ -2030,11 +2030,13 @@
     });
   }
 
-  function makeLottieTextLayer(baseLayer, text, fontSize, rgb, justify = 2, offsetY = 0) {
+  function makeLottieTextLayer(baseLayer, text, fontSize, rgb, justify = 2, overrideX = null, offsetY = 0) {
     const ks = JSON.parse(JSON.stringify(baseLayer.ks || {}));
+    ks.a = { a: 0, k: [0, 0, 0] };
     ks.s = { a: 0, k: [100, 100, 100] };
-    if (ks.p && Array.isArray(ks.p.k) && typeof ks.p.k[1] === 'number') {
-      ks.p.k[1] += offsetY;
+    if (ks.p && Array.isArray(ks.p.k)) {
+      if (overrideX !== null) ks.p.k[0] = overrideX;
+      if (typeof ks.p.k[1] === 'number') ks.p.k[1] += offsetY;
     }
     return {
       ddd: 0,
@@ -2118,12 +2120,12 @@
       ind: 99,
       ty: 4,
       nm: 'FounderSignature',
-      parent: 17, // Shape Layer 1 (bottom-left signature anchor)
+      parent: 50, // bg layer, placed directly at bottom-left signature slot
       sr: 1,
       ks: {
         o: { a: 0, k: 100 },
         r: { a: 0, k: 0 },
-        p: { a: 0, k: [0, 18, 0] },
+        p: { a: 0, k: [-132.5, 81.5, 0] },
         a: { a: 0, k: [0, 0, 0] },
         s: { a: 0, k: [100, 100, 100] }
       },
@@ -2154,16 +2156,16 @@
           return layer;
         }
         if (layer.nm === 'SO1UT1ON5 Outlines') {
-          return makeLottieTextLayer(layer, payload.serial, 11, mutedRgb, 2, 4);
+          return makeLottieTextLayer(layer, payload.serial, 10, mutedRgb, 2, null, 6);
         }
         if (layer.nm === 'SURNAME Outlines') {
-          return makeLottieTextLayer(layer, payload.endingTitle.toUpperCase().slice(0, 22), 14, inkRgb, 2, 4);
+          return makeLottieTextLayer(layer, payload.endingTitle.toUpperCase().slice(0, 22), 14, inkRgb, 2, 12, 8);
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieTextLayer(layer, `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, 13, accentRgb, 2, 4);
+          return makeLottieTextLayer(layer, `${payload.nick.toUpperCase()} · ${payload.diffName.toUpperCase()}`, 13, accentRgb, 2, 12, 6);
         }
         if (layer.nm === 'CEO Outlines') {
-          return makeLottieTextLayer(layer, `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, 11, mutedRgb, 2, 4);
+          return makeLottieTextLayer(layer, `${payload.grade} · ${payload.daysText} · ${payload.cashText}`, 11, mutedRgb, 2, 12, 4);
         }
         if (layer.nm === 'border') {
           recolorLottieNode(layer, { card: '#F2F2F1', ink: theme.accent, accent: theme.accent, foil: theme.foil });
