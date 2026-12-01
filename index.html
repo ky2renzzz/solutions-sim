@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>.solutions — Brand Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- MINIMAL TOP BAR -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="dot"></span>
+        <span class="logo">.solutions</span>
+        <span id="hud-day" class="turn-badge">День 01</span>
+        <div class="speed-group">
+          <button id="spd-0" class="spd-btn" title="Пауза" aria-label="Пауза">
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.8" height="10" rx="0.8"/><rect x="9.2" y="3" width="2.8" height="10" rx="0.8"/></svg>
+          </button>
+          <button id="spd-1" class="spd-btn active" title="Обычная скорость" aria-label="Обычная скорость">
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2a.6.6 0 0 1 .9-.5l7.5 4.8a.6.6 0 0 1 0 1l-7.5 4.8a.6.6 0 0 1-.9-.5V3.2z"/></svg>
+          </button>
+          <button id="spd-2" class="spd-btn" title="Быстро 2x" aria-label="Быстро 2x">
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3.5a.5.5 0 0 1 .8-.4l5.2 4.5a.5.5 0 0 1 0 .8L2.8 12.9a.5.5 0 0 1-.8-.4v-9zm6.5 0a.5.5 0 0 1 .8-.4l5.2 4.5a.5.5 0 0 1 0 .8l-5.2 4.5a.5.5 0 0 1-.8-.4v-9z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill"><span class="k">Бюджет</span><span id="hud-cash" class="v">1.10M ₽</span></div>
+        <div class="stat-pill"><span class="k">Хайп</span><span id="hud-hype" class="v">40%</span></div>
+        <div class="stat-pill"><span class="k">Качество</span><span id="hud-quality" class="v">72%</span></div>
+        <div class="stat-pill"><span class="k">Комьюнити</span><span id="hud-loyalty" class="v">65%</span></div>
+        <div class="stat-pill"><span class="k">Усталость</span><span id="hud-burnout" class="v">10%</span></div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-sound" class="icon-btn" title="Звук (вкл/выкл)" aria-label="Звук">
+          <svg class="ui-icon sound-on" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.2h2.6L9.2 3.4v9.2L5.6 9.8H3z"/><path d="M11.6 5.5a3.8 3.8 0 0 1 0 5"/><path d="M13.4 3.8a6.2 6.2 0 0 1 0 8.4"/></svg>
+          <svg class="ui-icon sound-off hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.2h2.6L9.2 3.4v9.2L5.6 9.8H3z"/><path d="M11.5 6l3 4M14.5 6l-3 4"/></svg>
+        </button>
+        <button id="btn-theme" class="icon-btn" title="Инвертировать цвета" aria-label="Сменить тему">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11V2.5z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="btn-reset" class="icon-btn" title="Начать заново" aria-label="Начать заново">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/><path d="M3 2.8V6h3.2"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- STRICTLY CENTERED HUB-AND-SPOKE STAGE -->
+  <main class="main-stage">
+    <div class="radial-grid">
+      <!-- LEFT WING: 3 CLEAN NODES -->
+      <nav class="wing wing-left" aria-label="Производство и доставка">
+        <button class="menu-btn node-left" data-panel="drops">
+          <span class="m-title">Дропы</span>
+          <span class="m-sub" id="sub-drops">Создать коллекцию</span>
+        </button>
+        <button class="menu-btn node-left" data-panel="team">
+          <span class="m-title">Студия</span>
+          <span class="m-sub" id="sub-team">Дизайнеры и фабрика</span>
+        </button>
+        <button class="menu-btn node-left" data-panel="logistics">
+          <span class="m-title">Доставка</span>
+          <span class="m-sub" id="sub-logistics">Мопеды и заказы</span>
+        </button>
+      </nav>
+
+      <!-- DEAD-CENTER: 3D LIQUID MASCOT + SPEECH BUBBLE + STAGES -->
+      <section class="mascot-arena">
+        <div id="fx-layer" class="fx-layer"></div>
+
+        <!-- SPEECH BUBBLE -->
+        <div class="speech-bubble" id="speech-bubble">
+          <div class="bubble-meta">
+            <span id="bubble-tag">.solutions</span>
+            <span id="bubble-status" class="muted"></span>
+          </div>
+          <div class="bubble-body">
+            <div id="bubble-text" class="bubble-text">
+              Привет. Студия готова. Выбери раздел вокруг меня — все процессы управляются отсюда.
+            </div>
+          </div>
+          <div id="bubble-actions" class="bubble-actions hidden"></div>
+        </div>
+
+        <!-- 3D LIQUID-GOO MASCOT -->
+        <div class="character-wrap" id="character-wrap" title="Кликните на персонажа">
+          <canvas id="mascot-canvas" width="440" height="500"></canvas>
+          <div class="floor-shadow"></div>
+        </div>
+
+        <!-- PROGRESS BAR -->
+        <div class="char-status-bar">
+          <div class="progress-track"><div id="studio-bar" class="progress-fill"></div></div>
+          <span id="char-status-text" class="muted">Ожидает задачу</span>
+        </div>
+
+        <!-- MINIMALIST STAGE TRACKER -->
+        <div class="stage-tracker" id="stage-tracker">
+          <div class="st-head">
+            <span id="st-stage-name">Этап 01 — Независимый старт</span>
+            <span id="st-stage-pct" class="muted">0/3</span>
+          </div>
+          <div class="st-steps" id="st-steps"></div>
+        </div>
+      </section>
+
+      <!-- RIGHT WING: 3 CLEAN NODES -->
+      <nav class="wing wing-right" aria-label="Комьюнити, сводка и награды">
+        <button class="menu-btn node-right" data-panel="community">
+          <span class="m-title">Комьюнити</span>
+          <span class="m-sub" id="sub-community">Telegram и защита</span>
+        </button>
+        <button class="menu-btn node-right" data-panel="hub">
+          <span class="m-title">Сводка</span>
+          <span class="m-sub" id="sub-hub">Угрозы, сделки, новости</span>
+        </button>
+        <button class="menu-btn node-right" data-panel="awards">
+          <span class="m-title">Награды</span>
+          <span class="m-sub" id="sub-awards">Достижения и статусы</span>
+        </button>
+      </nav>
+    </div>
+
+  </main>
+
+  <!-- FLOATING SIDE DRAWER (overlay, does NOT push content) -->
+  <div id="drawer-backdrop" class="drawer-backdrop" aria-hidden="true"></div>
+  <aside id="drawer-panel" class="drawer-panel hidden" aria-label="Панель управления">
+    <div class="drawer-head">
+      <span id="drawer-title">Дропы</span>
+      <button id="drawer-close" class="icon-btn" aria-label="Закрыть">
+        <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+
+  <script src="vendor/lottie.min.js"></script>
+  <script src="vendor/tone.min.js"></script>
+  <script src="sound.js"></script>
+  <script src="data.js"></script>
+  <script src="mascot.js"></script>
+  <script src="engine.js"></script>
+</body>
+</html>
