@@ -1530,15 +1530,19 @@
       if (ev) triggerSemanticEvent(ev);
     }
 
-    if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty) {
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const deadlineReached = !state.won && state.day >= targetDays;
+    if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || deadlineReached) {
       state.gameOver = true;
       setSpeed(0);
       playSfx('gameOver');
       const reason = state.cash < lim.bankruptCash
         ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
-        : `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`;
-      addNews('Крах', reason);
-      setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+        : state.loyalty <= lim.minLoyalty
+          ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
+          : `Срок сезона (${targetDays} дн.) истёк. Этапы не завершены вовремя.`;
+      addNews(deadlineReached ? 'Дедлайн' : 'Крах', reason);
+      setBubble(deadlineReached ? 'Срок истёк' : 'Бренд закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
       const goBtn = $('#bubble-gameover-pp');
       if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
       if (!state.passportShown) {
