@@ -958,14 +958,15 @@ body {
 .dna-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; }
 .dna-fill { height: 100%; border-radius: 999px; background: var(--accent, #fff); transition: width 0.3s ease; }
 
-/* Passport Modal (CLEAN FLOATING .TGS STICKER) */
+/* Passport Modal (PURE FLOATING .TGS STICKER) */
 .passport-wrap {
-  max-width: 560px;
+  max-width: 540px;
   background: transparent;
   border: none;
   box-shadow: none;
-  padding: 8px;
+  padding: 0;
   perspective: 1100px;
+  overflow: visible;
 }
 .passport-sticker-stage {
   position: relative;
@@ -974,57 +975,19 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
-  background: radial-gradient(circle at var(--foil-x, 50%) var(--foil-y, 50%), var(--pp-foil-glow, rgba(255,255,255,0.12)), transparent 62%);
+  background: transparent;
   overflow: visible;
   transform-style: preserve-3d;
   transition: transform 0.16s ease-out;
   animation: ppCardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pp-lottie-full {
-  width: 490px;
-  height: 490px;
+  width: 500px;
+  height: 500px;
   max-width: 100%;
   pointer-events: none;
   filter: drop-shadow(0 22px 44px rgba(0,0,0,0.65));
 }
-.pp-summary-bar {
-  margin-top: 6px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  border: 1px solid rgba(255,255,255,0.12);
-  background: rgba(16, 17, 22, 0.88);
-  backdrop-filter: blur(12px);
-  color: var(--text);
-}
-.pp-summary-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
-}
-.pp-grade-pill {
-  margin-left: auto;
-  font-size: 11px;
-  font-weight: 800;
-  padding: 2px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--pp-accent, #fff);
-  color: var(--pp-accent, #fff);
-}
-.pp-code { font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; opacity: 0.72; }
-.pp-rank {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--pp-accent, #fff);
-  color: var(--pp-card, #111);
-}
-.pp-title { margin: 0 0 4px; font-size: 17px; font-weight: 800; }
-.pp-desc { margin: 0; font-size: 12px; line-height: 1.4; opacity: 0.78; }
 
 @keyframes ppCardEnter {
   0% { opacity: 0; transform: translateY(18px) rotateX(12deg) scale(0.95); }

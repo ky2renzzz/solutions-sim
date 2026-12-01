@@ -2446,124 +2446,204 @@
     bindPassportHoloTilt();
   }
 
-  function downloadPassportPNG() {
-    const ending = resolveEnding(state);
-    const diff = getDifficulty(state);
-    const grade = calcPassportGrade(state, ending);
-    const serial = buildSerial(state, ending);
-    const nick = state.profile?.nickname || 'ANON';
-    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    const t = ending.theme;
-
-    const c = document.createElement('canvas');
-    c.width = 800;
-    c.height = 460;
-    const ctx = c.getContext('2d');
-
-    ctx.fillStyle = t.card;
-    ctx.fillRect(0, 0, c.width, c.height);
-    ctx.strokeStyle = t.foil;
-    ctx.lineWidth = 6;
-    ctx.strokeRect(3, 3, c.width - 6, c.height - 6);
-
-    ctx.fillStyle = t.ink;
-    ctx.fillRect(0, 0, c.width, 44);
-    ctx.fillStyle = t.card;
-    ctx.font = 'bold 14px Inter, sans-serif';
-    ctx.fillText('.SOLUTIONS .РЕШЕНИЯ .SOLUTIONS', 24, 27);
-    ctx.textAlign = 'right';
-    ctx.fillText(serial, c.width - 24, 27);
-    ctx.textAlign = 'left';
-
-    ctx.strokeStyle = t.foil;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(24, 68, 175, 215);
-    ctx.fillStyle = t.ink;
-    ctx.globalAlpha = 0.72;
-    ctx.beginPath();
-    ctx.arc(111, 145, 34, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(111, 278, 56, Math.PI, 0);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    ctx.save();
-    ctx.translate(150, 92);
-    ctx.rotate(0.22);
-    ctx.strokeStyle = t.accent;
-    ctx.lineWidth = 2.5;
-    ctx.strokeRect(-55, -14, 110, 26);
-    ctx.fillStyle = t.accent;
-    ctx.font = 'bold 11px Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(ending.stamp, 0, 4);
-    ctx.restore();
-
-    ctx.strokeStyle = t.foil;
-    ctx.strokeRect(24, 298, 175, 50);
-    ctx.fillStyle = t.muted;
-    ctx.font = 'bold 11px Inter, sans-serif';
-    ctx.fillText('GRADE', 38, 328);
-    ctx.fillStyle = t.accent;
-    ctx.font = 'bold 28px Inter, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(grade, 185, 333);
-    ctx.textAlign = 'left';
-
-    ctx.fillStyle = t.muted;
-    ctx.font = 'bold 12px Inter, sans-serif';
-    ctx.fillText(`${ending.code}  ·  ${ending.rank}`, 224, 86);
-    ctx.fillStyle = t.ink;
-    ctx.font = 'bold 24px Inter, sans-serif';
-    ctx.fillText(ending.title, 224, 118);
-
-    ctx.fillStyle = t.muted;
-    ctx.font = '13px Inter, sans-serif';
-    ctx.fillText(ending.desc.slice(0, 74), 224, 144);
-    if (ending.desc.length > 74) ctx.fillText(ending.desc.slice(74, 148), 224, 162);
-
-    const fields = [
-      ['FOUNDER', nick],
-      ['DIFFICULTY', diff.name],
-      ['TIMELINE', `${state.day} / ${targetDays} дн.`],
-      ['NET CASH', fmtMoney(state.cash)],
-      ['STATS', `${state.dropsCount} д. · H${state.hype} Q${state.quality} L${state.loyalty}`],
-      ['BRAND DNA', getDominantDNA(state)]
-    ];
-    fields.forEach(([k, v], i) => {
-      const col = i % 2;
-      const row = Math.floor(i / 2);
-      const fx = 224 + col * 275;
-      const fy = 200 + row * 48;
-      ctx.fillStyle = t.muted;
-      ctx.font = 'bold 10px Inter, sans-serif';
-      ctx.fillText(k, fx, fy);
-      ctx.fillStyle = t.ink;
-      ctx.font = 'bold 15px Inter, sans-serif';
-      ctx.fillText(String(v), fx, fy + 20);
+  function svgToCanvasFrame(svgEl, size, bg = null) {
+    return new Promise((resolve, reject) => {
+      const clone = svgEl.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      clone.setAttribute('width', String(size));
+      clone.setAttribute('height', String(size));
+      const xml = new XMLSerializer().serializeToString(clone);
+      const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        if (bg) {
+          ctx.fillStyle = bg;
+          ctx.fillRect(0, 0, size, size);
+        }
+        ctx.drawImage(img, 0, 0, size, size);
+        URL.revokeObjectURL(url);
+        resolve(c);
+      };
+      img.onerror = (err) => {
+        URL.revokeObjectURL(url);
+        reject(err);
+      };
+      img.src = url;
     });
+  }
 
-    ctx.fillStyle = t.muted;
-    ctx.font = 'bold 10px Inter, sans-serif';
-    ctx.fillText(`P<RUS<SOLUTIONS<<${nick.toUpperCase()}<<${ending.id.toUpperCase()}<<${grade}`, 24, 434);
-
-    const finalizeDownload = () => {
+  async function downloadPassportPNG() {
+    const svg = $('#pp-lottie svg');
+    if (!svg) return;
+    const nick = state.profile?.nickname || 'founder';
+    try {
+      const c = await svgToCanvasFrame(svg, 1024, null);
       const a = document.createElement('a');
       a.download = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.png`;
       a.href = c.toDataURL('image/png');
       a.click();
+    } catch (_) { }
+  }
+
+  function encodeGif89a(frames, width, height, delayCs = 8) {
+    // Build 256-color palette: 216 web-safe (6x6x6) + 40 grayscale
+    const palette = new Uint8Array(256 * 3);
+    let p = 0;
+    for (let r = 0; r < 6; r += 1) {
+      for (let g = 0; g < 6; g += 1) {
+        for (let b = 0; b < 6; b += 1) {
+          palette[p++] = r * 51;
+          palette[p++] = g * 51;
+          palette[p++] = b * 51;
+        }
+      }
+    }
+    for (let i = 0; i < 40; i += 1) {
+      const v = Math.round((i / 39) * 255);
+      palette[p++] = v;
+      palette[p++] = v;
+      palette[p++] = v;
+    }
+
+    const out = [];
+    const writeStr = (s) => { for (let i = 0; i < s.length; i += 1) out.push(s.charCodeAt(i)); };
+    const write16 = (v) => { out.push(v & 255, (v >> 8) & 255); };
+
+    writeStr('GIF89a');
+    write16(width);
+    write16(height);
+    out.push(0xf7, 0x00, 0x00); // Global color table (256 colors)
+    for (let i = 0; i < palette.length; i += 1) out.push(palette[i]);
+
+    // Netscape 2.0 loop extension (infinite loop)
+    out.push(0x21, 0xff, 0x0b);
+    writeStr('NETSCAPE2.0');
+    out.push(0x03, 0x01, 0x00, 0x00, 0x00);
+
+    const lzwEncode = (indexed) => {
+      const minCodeSize = 8;
+      const clearCode = 256;
+      const eoiCode = 257;
+      const bytes = [minCodeSize];
+      let curSub = [];
+      const flushSub = () => {
+        if (curSub.length > 0) {
+          bytes.push(curSub.length, ...curSub);
+          curSub = [];
+        }
+      };
+      let bitBuf = 0;
+      let bitCount = 0;
+      const emit = (code, size) => {
+        bitBuf |= code << bitCount;
+        bitCount += size;
+        while (bitCount >= 8) {
+          curSub.push(bitBuf & 255);
+          if (curSub.length === 255) flushSub();
+          bitBuf >>= 8;
+          bitCount -= 8;
+        }
+      };
+
+      let dict = new Map();
+      let codeSize = 9;
+      let nextCode = 258;
+      const resetDict = () => {
+        dict = new Map();
+        codeSize = 9;
+        nextCode = 258;
+      };
+
+      emit(clearCode, codeSize);
+      let prefix = indexed[0];
+      for (let i = 1; i < indexed.length; i += 1) {
+        const k = indexed[i];
+        const key = (prefix << 8) | k;
+        if (dict.has(key)) {
+          prefix = dict.get(key);
+        } else {
+          emit(prefix, codeSize);
+          if (nextCode < 4096) {
+            dict.set(key, nextCode++);
+            if (nextCode > (1 << codeSize) && codeSize < 12) codeSize += 1;
+          } else {
+            emit(clearCode, codeSize);
+            resetDict();
+          }
+          prefix = k;
+        }
+      }
+      emit(prefix, codeSize);
+      emit(eoiCode, codeSize);
+      if (bitCount > 0) curSub.push(bitBuf & 255);
+      flushSub();
+      bytes.push(0x00);
+      return bytes;
     };
 
-    if (state.profile?.signature) {
-      const img = new Image();
-      img.onload = () => {
-        ctx.drawImage(img, 224, 354, 170, 44);
-        finalizeDownload();
-      };
-      img.src = state.profile.signature;
-    } else {
-      finalizeDownload();
+    frames.forEach((rgba) => {
+      out.push(0x21, 0xf9, 0x04, 0x04);
+      write16(delayCs);
+      out.push(0x00, 0x00);
+      out.push(0x2c);
+      write16(0); write16(0); write16(width); write16(height);
+      out.push(0x00);
+
+      const indexed = new Uint8Array(width * height);
+      for (let i = 0; i < indexed.length; i += 1) {
+        const r = rgba[i * 4];
+        const g = rgba[i * 4 + 1];
+        const b = rgba[i * 4 + 2];
+        if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10) {
+          indexed[i] = 216 + Math.round((r / 255) * 39);
+        } else {
+          indexed[i] = Math.round(r / 51) * 36 + Math.round(g / 51) * 6 + Math.round(b / 51);
+        }
+      }
+      const lzw = lzwEncode(indexed);
+      for (let i = 0; i < lzw.length; i += 1) out.push(lzw[i]);
+    });
+
+    out.push(0x3b);
+    return new Blob([new Uint8Array(out)], { type: 'image/gif' });
+  }
+
+  async function downloadPassportGIF() {
+    const anim = passportLottieAnim;
+    const svg = $('#pp-lottie svg');
+    const btn = $('#pp-download-gif');
+    if (!anim || !svg) return;
+    const nick = state.profile?.nickname || 'founder';
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Рендер GIF...'; }
+    try {
+      const size = 400;
+      const total = anim.totalFrames || 180;
+      const step = Math.max(1, Math.floor(total / 24));
+      const frames = [];
+      anim.pause();
+      for (let f = 0; f < total; f += step) {
+        anim.goToAndStop(f, true);
+        const c = await svgToCanvasFrame(svg, size, '#121214');
+        frames.push(c.getContext('2d').getImageData(0, 0, size, size).data);
+      }
+      anim.play();
+      const blob = encodeGif89a(frames, size, size, 8);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.download = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.gif`;
+      a.href = url;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    } catch (_) {
+      anim.play();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
     }
   }
 
@@ -2575,6 +2655,9 @@
   }
   if ($('#pp-download')) {
     $('#pp-download').addEventListener('click', downloadPassportPNG);
+  }
+  if ($('#pp-download-gif')) {
+    $('#pp-download-gif').addEventListener('click', downloadPassportGIF);
   }
   if ($('#pp-restart')) {
     $('#pp-restart').addEventListener('click', () => {
