@@ -2003,6 +2003,87 @@
     return `${labels[bestK]} ${dna[bestK] || 50}%`;
   }
 
+  let passportLottieAnim = null;
+  let passportBaseJson = null;
+
+  function hexToLottieRgba(hex) {
+    const clean = String(hex || '#111111').replace('#', '');
+    const n = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16);
+    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, 1];
+  }
+
+  function recolorLottieNode(node, theme) {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => recolorLottieNode(item, theme));
+      return;
+    }
+    if ((node.ty === 'fl' || node.ty === 'st') && node.c && Array.isArray(node.c.k) && typeof node.c.k[0] === 'number') {
+      const lum = node.c.k[0] * 0.299 + node.c.k[1] * 0.587 + node.c.k[2] * 0.114;
+      if (lum > 0.85) node.c.k = hexToLottieRgba(theme.card);
+      else if (lum < 0.12) node.c.k = hexToLottieRgba(theme.ink);
+      else if (lum < 0.45) node.c.k = hexToLottieRgba(theme.accent);
+      else node.c.k = hexToLottieRgba(theme.foil);
+    }
+    Object.keys(node).forEach((k) => {
+      if (k !== 'c' && typeof node[k] === 'object') recolorLottieNode(node[k], theme);
+    });
+  }
+
+  async function mountPassportLottie(theme) {
+    const box = $('#pp-lottie');
+    if (!box || !window.lottie) return;
+    if (passportLottieAnim) {
+      passportLottieAnim.destroy();
+      passportLottieAnim = null;
+    }
+    box.innerHTML = '';
+    try {
+      if (!passportBaseJson) {
+        const res = await fetch('assets/lottie/passport.json');
+        passportBaseJson = await res.json();
+      }
+      const cloned = JSON.parse(JSON.stringify(passportBaseJson));
+      recolorLottieNode(cloned, theme);
+      passportLottieAnim = window.lottie.loadAnimation({
+        container: box,
+        renderer: 'svg',
+        loop: true,
+        autoplay: true,
+        animationData: cloned
+      });
+    } catch (_) {
+      passportLottieAnim = window.lottie.loadAnimation({
+        container: box,
+        renderer: 'svg',
+        loop: true,
+        autoplay: true,
+        path: 'assets/lottie/passport.json'
+      });
+    }
+  }
+
+  function bindPassportHoloTilt() {
+    const card = $('#passport-card');
+    if (!card || card.dataset.holoBound) return;
+    card.dataset.holoBound = '1';
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width;
+      const py = (e.clientY - r.top) / r.height;
+      const rx = (0.5 - py) * 10;
+      const ry = (px - 0.5) * 12;
+      card.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+      card.style.setProperty('--foil-x', `${Math.round(px * 100)}%`);
+      card.style.setProperty('--foil-y', `${Math.round(py * 100)}%`);
+    });
+    card.addEventListener('pointerleave', () => {
+      card.style.transform = 'rotateX(0deg) rotateY(0deg)';
+      card.style.setProperty('--foil-x', '50%');
+      card.style.setProperty('--foil-y', '50%');
+    });
+  }
+
   function openPassportModal() {
     const modal = $('#passport-modal');
     if (!modal) return;
@@ -2051,6 +2132,8 @@
     const contBtn = $('#pp-continue');
     if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
     modal.classList.remove('hidden');
+    mountPassportLottie(t);
+    bindPassportHoloTilt();
   }
 
   function downloadPassportPNG() {
