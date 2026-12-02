@@ -189,6 +189,55 @@
     </div>
   </div>
 
+  <!-- ONBOARDING BRIEF MODAL (SHOWN ONCE AFTER CONTRACT) -->
+  <div id="ob-brief-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Как устроен .solutions">
+    <div class="sim-modal-card ob-brief-card">
+      <div class="setup-head">
+        <span class="setup-badge">КРАТКИЙ БРИФ</span>
+        <h2>Как работает .solutions</h2>
+        <p class="muted">Твоя цель — пройти все <strong>4 этапа</strong> до конца сезона и не обанкротиться.</p>
+      </div>
+
+      <div class="ob-brief-grid">
+        <div class="ob-brief-item">
+          <span class="ob-num">01</span>
+          <div>
+            <strong>Цикл дропа</strong>
+            <p class="muted">В <b>«Дропах»</b> выбираешь вещь, тираж и цену → цех шьёт → дроп выходит в продажу и приносит кэш.</p>
+          </div>
+        </div>
+        <div class="ob-brief-item">
+          <span class="ob-num">02</span>
+          <div>
+            <strong>Студия и Доставка</strong>
+            <p class="muted">В <b>«Студии»</b> нанимают дизайнеров (быстрее пошив) и отдыхают от усталости. В <b>«Доставке»</b> мопеды развозят заказы, чтобы не было возвратов.</p>
+          </div>
+        </div>
+        <div class="ob-brief-item">
+          <span class="ob-num">03</span>
+          <div>
+            <strong>Бренд и Сводка</strong>
+            <p class="muted">В <b>«Бренде»</b> — ДНК, маркетинг и защита от ботов. В <b>«Сводке»</b> — сделки и лента. За целями следи в <b>«Этапах»</b> под маскотом.</p>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" id="ob-brief-go" class="btn-primary full-w">Понятно, к первому дропу</button>
+    </div>
+  </div>
+
+  <!-- PERSISTENT FLOATING ONBOARDING GUIDE PILL -->
+  <div id="ob-guide-pill" class="ob-guide-pill hidden" role="status" aria-live="polite">
+    <div class="ob-guide-main">
+      <span id="ob-guide-step" class="ob-guide-step">ШАГ 1/4</span>
+      <span id="ob-guide-text" class="ob-guide-text"></span>
+    </div>
+    <div class="ob-guide-actions">
+      <button type="button" id="ob-guide-act" class="btn-mini"></button>
+      <button type="button" id="ob-guide-close" class="icon-btn" title="Скрыть подсказки" aria-label="Скрыть подсказки">✕</button>
+    </div>
+  </div>
+
   <!-- PASSPORT ENDING MODAL (PURE ADAPTIVE .TGS STICKER) -->
   <div id="passport-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Паспорт .solutions">
     <div class="sim-modal-card passport-wrap">

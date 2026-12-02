@@ -1097,6 +1097,102 @@ body {
   opacity: 1;
 }
 
+.ob-brief-card {
+  max-width: 520px;
+}
+.ob-brief-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 14px 0 18px;
+}
+.ob-brief-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.ob-brief-item strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+.ob-brief-item p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ob-num {
+  flex: 0 0 auto;
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.ob-guide-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 42;
+  width: min(560px, calc(100vw - 24px));
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: rgba(16, 16, 20, 0.94);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  animation: ppCardEnter 0.3s ease both;
+}
+.ob-guide-pill.hidden {
+  display: none;
+}
+.ob-guide-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ob-guide-step {
+  font-family: var(--mono, monospace);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.ob-guide-text {
+  font-size: 12.5px;
+  line-height: 1.38;
+}
+.ob-guide-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+@media (max-width: 620px) {
+  .ob-guide-pill {
+    flex-direction: column;
+    align-items: stretch;
+    bottom: 10px;
+  }
+  .ob-guide-actions {
+    justify-content: flex-end;
+  }
+}
+
 @media (max-width: 620px) {
   .setup-grid, .diff-grid, .pp-body { grid-template-columns: 1fr; }
   .pp-left { flex-direction: row; align-items: stretch; }

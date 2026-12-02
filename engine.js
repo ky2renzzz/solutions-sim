@@ -177,17 +177,22 @@
         const parsed = JSON.parse(raw);
         return {
           skipped: Boolean(parsed.skipped),
+          briefSeen: Boolean(parsed.briefSeen),
           done: Array.isArray(parsed.done) ? parsed.done : [],
           activeId: null
         };
       }
     } catch (_) { }
-    return { skipped: false, done: [], activeId: null };
+    return { skipped: false, briefSeen: false, done: [], activeId: null };
   }
 
   function saveOnboard(ob) {
     try {
-      localStorage.setItem(ONBOARD_KEY, JSON.stringify({ skipped: ob.skipped, done: ob.done }));
+      localStorage.setItem(ONBOARD_KEY, JSON.stringify({
+        skipped: ob.skipped,
+        briefSeen: ob.briefSeen,
+        done: ob.done
+      }));
     } catch (_) { }
   }
 
@@ -195,6 +200,13 @@
 
   function clearOnboardPulse() {
     document.querySelectorAll('.ob-pulse').forEach((el) => el.classList.remove('ob-pulse'));
+  }
+
+  function hideGuidePill() {
+    const pill = $('#ob-guide-pill');
+    if (pill) pill.classList.add('hidden');
+    clearOnboardPulse();
+    onboardState.activeId = null;
   }
 
   function setOnboardPulse(selector) {
@@ -210,67 +222,67 @@
       saveOnboard(onboardState);
     }
     if (onboardState.activeId === id) {
-      onboardState.activeId = null;
-      clearOnboardPulse();
+      hideGuidePill();
     }
   }
 
   function showOnboardStep(id, cfg) {
     if (onboardState.skipped || onboardState.done.includes(id)) return false;
-    if (onboardState.activeId === id) {
-      setOnboardPulse(cfg.pulse);
-      return true;
-    }
+    const pill = $('#ob-guide-pill');
+    const stepEl = $('#ob-guide-step');
+    const textEl = $('#ob-guide-text');
+    const actEl = $('#ob-guide-act');
+    if (!pill || !stepEl || !textEl || !actEl) return false;
+
     onboardState.activeId = id;
     setOnboardPulse(cfg.pulse);
-    const actBtn = cfg.actionLabel
-      ? `<button class="btn-mini" id="ob-act">${cfg.actionLabel}</button>`
-      : `<button class="btn-mini" id="ob-ok">Понятно</button>`;
-    const skipBtn = `<button class="btn-mini ob-skip" id="ob-skip">Пропустить</button>`;
-    setBubble(cfg.tag || 'Подсказка', cfg.text, `${actBtn}${skipBtn}`, true);
-
-    const okEl = $('#ob-ok');
-    if (okEl) {
-      okEl.addEventListener('click', () => {
-        markOnboardDone(id);
-        setBubble('.solutions', 'Отлично. Действуй по плану — я на связи.', '', true);
-        playSfx('action');
-      });
-    }
-    const actEl = $('#ob-act');
-    if (actEl) {
-      actEl.addEventListener('click', () => {
-        markOnboardDone(id);
-        playSfx('action');
-        if (cfg.onAction) cfg.onAction();
-      });
-    }
-    const skipEl = $('#ob-skip');
-    if (skipEl) {
-      skipEl.addEventListener('click', () => {
-        onboardState.skipped = true;
-        onboardState.activeId = null;
-        clearOnboardPulse();
-        saveOnboard(onboardState);
-        setBubble('.solutions', 'Обучение скрыто. Все процессы управляются через меню вокруг меня.', '', true);
-        playSfx('drawerClose');
-      });
-    }
+    stepEl.textContent = cfg.tag || 'Подсказка';
+    textEl.textContent = cfg.text;
+    actEl.textContent = cfg.actionLabel || 'Понятно';
+    actEl.onclick = () => {
+      markOnboardDone(id);
+      playSfx('action');
+      if (cfg.onAction) cfg.onAction();
+      evaluateOnboarding();
+    };
+    pill.classList.remove('hidden');
     return true;
+  }
+
+  if ($('#ob-guide-close')) {
+    $('#ob-guide-close').addEventListener('click', () => {
+      onboardState.skipped = true;
+      saveOnboard(onboardState);
+      hideGuidePill();
+      playSfx('drawerClose');
+    });
+  }
+
+  if ($('#ob-brief-go')) {
+    $('#ob-brief-go').addEventListener('click', () => {
+      onboardState.briefSeen = true;
+      saveOnboard(onboardState);
+      const modal = $('#ob-brief-modal');
+      if (modal) modal.classList.add('hidden');
+      setSpeed(1);
+      playSfx('action');
+      evaluateOnboarding();
+    });
   }
 
   function evaluateOnboarding() {
     if (onboardState.skipped || !state.profile || !state.profile.started) {
-      clearOnboardPulse();
+      hideGuidePill();
       return;
     }
     const setupModal = $('#setup-modal');
-    if (setupModal && !setupModal.classList.contains('hidden')) {
-      clearOnboardPulse();
+    const briefModal = $('#ob-brief-modal');
+    if ((setupModal && !setupModal.classList.contains('hidden')) || (briefModal && !briefModal.classList.contains('hidden'))) {
+      hideGuidePill();
       return;
     }
     if (state.gameOver || state.activeEvent || state.botAttackTicks > 0) {
-      clearOnboardPulse();
+      hideGuidePill();
       return;
     }
 
@@ -278,17 +290,15 @@
       markOnboardDone('ob_open_drops');
       markOnboardDone('ob_start_craft');
     }
-    if (state.speed === 2) markOnboardDone('ob_crafting_speed');
-    if (state.dropsCount >= 2) markOnboardDone('ob_first_sale');
+    if (state.speed === 2 || state.designers >= 2) markOnboardDone('ob_crafting_speed');
+    if (state.dropsCount >= 2 || state.stageIdx >= 1) markOnboardDone('ob_first_sale');
     if (state.mopeds >= 2) markOnboardDone('ob_queue_tip');
-
-    const nick = state.profile.nickname || 'фаундер';
 
     if (!state.crafting && state.dropsCount === 0 && !state.activeDrop) {
       if (state.activeDrawer !== 'drops' && !onboardState.done.includes('ob_open_drops')) {
         showOnboardStep('ob_open_drops', {
-          tag: 'Старт · 1/3',
-          text: `${nick}, начнём с первого дропа. Открой раздел «Дропы» слева — там выбирают силуэт, тираж и цену.`,
+          tag: 'ШАГ 1/4 · ДРОПЫ',
+          text: 'Открой «Дропы» слева, чтобы выбрать первую вещь и запустить производство.',
           pulse: '[data-panel="drops"]',
           actionLabel: 'Открыть «Дропы»',
           onAction: () => openDrawer('drops')
@@ -297,9 +307,10 @@
       }
       if (state.activeDrawer === 'drops' && !onboardState.done.includes('ob_start_craft')) {
         showOnboardStep('ob_start_craft', {
-          tag: 'Старт · 2/3',
-          text: 'Выбери формат и цену: чем точнее цена к рекомендованной, тем выше спрос. Жми «Заказать отшив».',
-          pulse: '#d-launch'
+          tag: 'ШАГ 2/4 · ЗАПУСК',
+          text: 'Настрой формат, тираж и цену (ближе к рек. = выше спрос), затем жми «Заказать отшив».',
+          pulse: '#d-launch',
+          actionLabel: 'Понятно'
         });
         return;
       }
@@ -307,8 +318,8 @@
 
     if (state.crafting && state.dropsCount === 0 && !onboardState.done.includes('ob_crafting_speed')) {
       showOnboardStep('ob_crafting_speed', {
-        tag: 'Старт · 3/3',
-        text: 'Пошив запущен. Можешь включить скорость 2x вверху или нанять второго дизайнера в «Студии», чтобы шить быстрее.',
+        tag: 'ШАГ 3/4 · ТЕМП',
+        text: 'Цех шьёт. Включи 2x вверху или найми 2-го дизайнера в «Студии» (нужно для Этапа 01).',
         pulse: '#spd-2',
         actionLabel: 'Включить 2x',
         onAction: () => setSpeed(2)
@@ -316,19 +327,21 @@
       return;
     }
 
-    if (state.dropsCount === 1 && state.activeDrop && state.activeDrop.daysActive <= 2 && !onboardState.done.includes('ob_first_sale')) {
+    if (state.dropsCount === 1 && state.activeDrop && !onboardState.done.includes('ob_first_sale')) {
       showOnboardStep('ob_first_sale', {
-        tag: 'Первый дроп',
-        text: 'Дроп в продаже! Заказы поступают каждый день. Следи за очередью доставки — разгрузить её можно в «Доставке».',
-        pulse: '[data-panel="logistics"]'
+        tag: 'ШАГ 4/4 · ЭТАПЫ',
+        text: 'Дроп в продаже! Зайди в «Студию» (найми 2-го дизайнера) и качай Хайп до 55% для Этапа 02.',
+        pulse: '[data-panel="team"]',
+        actionLabel: 'Открыть «Студию»',
+        onAction: () => openDrawer('team')
       });
       return;
     }
 
     if (state.deliveryQueue >= 30 && !onboardState.done.includes('ob_queue_tip')) {
       showOnboardStep('ob_queue_tip', {
-        tag: 'Логистика',
-        text: `В очереди уже ${state.deliveryQueue} заказов. Если превысит 80 — пойдут возвраты. Найми курьера в «Доставке».`,
+        tag: 'ЛОГИСТИКА',
+        text: `В очереди ${state.deliveryQueue} заказов (лимит 80 до возвратов). Найми курьера в «Доставке».`,
         pulse: '[data-panel="logistics"]',
         actionLabel: 'Открыть «Доставку»',
         onAction: () => openDrawer('logistics')
@@ -338,8 +351,8 @@
 
     if (state.burnout >= 65 && !onboardState.done.includes('ob_burnout_tip')) {
       showOnboardStep('ob_burnout_tip', {
-        tag: 'Команда',
-        text: `Усталость студии достигла ${state.burnout}%. Выше 75% пошив замедлится вдвое — в «Студии» можно устроить отдых.`,
+        tag: 'УСТАЛОСТЬ',
+        text: `Усталость ${state.burnout}% (на 75% пошив замедлится вдвое). Устрой отдых в «Студии».`,
         pulse: '[data-panel="team"]',
         actionLabel: 'Открыть «Студию»',
         onAction: () => openDrawer('team')
@@ -347,7 +360,7 @@
       return;
     }
 
-    clearOnboardPulse();
+    hideGuidePill();
   }
 
   function loadProfile() {
@@ -3199,9 +3212,15 @@
       closeDrawer();
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
       renderHUD();
-      setSpeed(1);
       playSfx('reset');
-      evaluateOnboarding();
+      const briefModal = $('#ob-brief-modal');
+      if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
+        setSpeed(0);
+        briefModal.classList.remove('hidden');
+      } else {
+        setSpeed(1);
+        evaluateOnboarding();
+      }
     });
   }
 
