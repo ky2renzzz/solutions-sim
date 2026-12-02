@@ -424,7 +424,7 @@
     addNews('Награда', `Открыто достижение «${ach.title}» (${ach.reward})!`);
     spawnFX(`Награда: ${ach.title}`);
     playSfx('achievement');
-    playArenaLottie('clap', 3200);
+    playArenaLottie('clap', 3200, 'achievement');
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('achievement');
   }
 
@@ -485,14 +485,37 @@
   }
 
   let arenaFxCleanupTimer = null;
-  let lastArenaLottieAt = 0;
+  let lastArenaLottieEndedAt = 0;
+  let lastArenaIntent = '';
+  let lastArenaIntentAt = 0;
+  let activeArenaPriority = 0;
 
-  function playArenaLottie(name = 'celebrate', durationMs = 3600) {
+  const STICKER_SEMANTICS = {
+    cult:        { priority: 3, cooldownMs: 0 },
+    stage:       { priority: 3, cooldownMs: 4000 },
+    achievement: { priority: 2, cooldownMs: 3500 },
+    drop:        { priority: 1, cooldownMs: 3000 }
+  };
+
+  function playArenaLottie(name = 'celebrate', durationMs = 3600, intent = 'drop') {
     const fx = $('#fx-layer');
     if (!fx || !window.lottie || !name) return;
+
     const now = performance.now();
-    if (now - lastArenaLottieAt < 1400 && arenaFxAnim) return;
-    lastArenaLottieAt = now;
+    const sem = STICKER_SEMANTICS[intent] || { priority: 1, cooldownMs: 3000 };
+
+    // Semantic deduplication: avoid repeating the same intent back-to-back
+    if (intent === lastArenaIntent && now - lastArenaIntentAt < 6000) return;
+
+    // If a sticker is currently active, only interrupt if the new intent has strictly higher semantic priority
+    if (arenaFxAnim && sem.priority <= activeArenaPriority) return;
+
+    // Breathing room after the previous sticker finished (unless high-priority milestone)
+    if (!arenaFxAnim && sem.priority < 3 && now - lastArenaLottieEndedAt < sem.cooldownMs) return;
+
+    activeArenaPriority = sem.priority;
+    lastArenaIntent = intent;
+    lastArenaIntentAt = now;
 
     if (arenaFxTimer) { clearTimeout(arenaFxTimer); arenaFxTimer = null; }
     if (arenaFxCleanupTimer) { clearTimeout(arenaFxCleanupTimer); arenaFxCleanupTimer = null; }
@@ -523,6 +546,8 @@
           arenaFxAnim = null;
         }
         el.remove();
+        activeArenaPriority = 0;
+        lastArenaLottieEndedAt = performance.now();
         arenaFxCleanupTimer = null;
       }, 560);
     }, durationMs);
@@ -828,7 +853,7 @@
           setBubble('Новый этап', `Мы вышли на ${nextSt.name}. Во вкладке «Сводка» появились новые предложения.`);
           spawnFX('Новый этап!');
           playSfx('stageUp');
-          playArenaLottie('clap', 3400);
+          playArenaLottie('clap', 3400, 'stage');
         }
       } else if (!state.won) {
         state.won = true;
@@ -857,7 +882,7 @@
         if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
         spawnFX('Культ .solutions');
         playSfx('win');
-        playArenaLottie('celebrate', 4500);
+        playArenaLottie('celebrate', 4500, 'cult');
       }
     }
   }
@@ -1686,7 +1711,7 @@
           addNews('Sold Out', `Полный солдаут ${state.activeDrop.name} (+${soldOutHype}% Хайп)!`);
           setBubble('Sold Out', `Полный солдаут ${state.activeDrop.name}! Хайп вырос на +${soldOutHype}%.`);
           playSfx('soldOut');
-          playArenaLottie('celebrate', 3600);
+          playArenaLottie('celebrate', 3600, 'drop');
           if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('dropLaunch');
         }
         state.activeDrop = null;
