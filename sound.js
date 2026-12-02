@@ -1,7 +1,6 @@
 /* ==========================================================================
-   .solutions // AMBIENT IDM AUDIO ENGINE (Tone.js + Crossfading BGM)
-   Tuned directly to Xtal: Dm9 / Fmaj7 harmony, warm tape pads,
-   soft Rhodes bells, dusty analog hat ticks & deep round sub-bass.
+   .solutions // CRISP AMBIENT AUDIO ENGINE (Tone.js + Crossfading BGM)
+   Quiet atmospheric BGM + light, crystalline, zero-drone UI & milestone SFX
    ========================================================================== */
 
 (() => {
@@ -17,11 +16,12 @@
 
   let master = null;
   let limiter = null;
-  let warmthFilter = null;
+  let clarityFilter = null;
+  let airShelf = null;
   let reverb = null;
   let keySynth = null;
-  let padSynth = null;
-  let subSynth = null;
+  let chordSynth = null;
+  let bassSynth = null;
   let airNoise = null;
   let airFilter = null;
   let hatNoise = null;
@@ -29,7 +29,7 @@
 
   /* --- SEAMLESS DUAL-DECK CROSSFADING BGM (assets/xtal.mp3) --- */
   const BGM_SRC = 'assets/xtal.mp3';
-  const BGM_VOLUME = 0.28;
+  const BGM_VOLUME = 0.11;
   const FADE_IN_MS = 3200;
   const FADE_OUT_MS = 500;
   const CROSSFADE_MS = 8500;
@@ -211,52 +211,54 @@
     const Tone = window.Tone;
 
     limiter = new Tone.Limiter(-6).toDestination();
-    master = new Tone.Volume(muted ? -Infinity : -15).connect(limiter);
+    master = new Tone.Volume(muted ? -Infinity : -16).connect(limiter);
 
-    // Warm 90s tape rolloff matching the hazy analog texture of Xtal
-    warmthFilter = new Tone.Filter({ type: 'lowpass', frequency: 1400, Q: 0.45 }).connect(master);
+    // High-pass out low-end mud so SFX never drone over the music
+    clarityFilter = new Tone.Filter({ type: 'highpass', frequency: 240, Q: 0.5 }).connect(master);
+    // Gentle top rolloff for silky smoothness without harshness
+    airShelf = new Tone.Filter({ type: 'lowpass', frequency: 4800, Q: 0.5 }).connect(clarityFilter);
 
-    // Deep dreamy reverb space
-    reverb = new Tone.Reverb({ decay: 3.8, wet: 0.52 }).connect(warmthFilter);
+    // Tight, airy space (no long muddy tail)
+    reverb = new Tone.Reverb({ decay: 1.15, wet: 0.22 }).connect(airShelf);
 
-    // Soft dreamy sine/Rhodes bell
+    // Crisp, delicate crystalline pluck (short & clean)
     keySynth = new Tone.Synth({
       oscillator: { type: 'sine' },
-      envelope: { attack: 0.024, decay: 0.38, sustain: 0.05, release: 0.65 },
-      volume: -15
-    }).connect(reverb);
-
-    // Lush analog pad (slow bloom, long tail)
-    padSynth = new Tone.PolySynth(Tone.Synth, {
-      maxPolyphony: 6,
-      options: {
-        oscillator: { type: 'triangle' },
-        envelope: { attack: 0.11, decay: 0.6, sustain: 0.25, release: 1.4 },
-        volume: -18
-      }
-    }).connect(reverb);
-
-    // Warm, round analog sub-bass (D2 / F2 / A2 / C2)
-    subSynth = new Tone.Synth({
-      oscillator: { type: 'sine' },
-      envelope: { attack: 0.04, decay: 0.42, sustain: 0.12, release: 0.7 },
+      envelope: { attack: 0.008, decay: 0.14, sustain: 0, release: 0.18 },
       volume: -14
     }).connect(reverb);
 
-    // Soft tape air for drawers & drag
-    airFilter = new Tone.Filter({ type: 'lowpass', frequency: 680, Q: 0.5 }).connect(reverb);
+    // Light, short chime chord (no sustain drone)
+    chordSynth = new Tone.PolySynth(Tone.Synth, {
+      maxPolyphony: 5,
+      options: {
+        oscillator: { type: 'sine' },
+        envelope: { attack: 0.014, decay: 0.24, sustain: 0, release: 0.28 },
+        volume: -17
+      }
+    }).connect(reverb);
+
+    // Tight mid-low tap for warnings/rejections (never sub-boomy)
+    bassSynth = new Tone.Synth({
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.01, decay: 0.16, sustain: 0, release: 0.16 },
+      volume: -16
+    }).connect(reverb);
+
+    // Light air brush for drawers
+    airFilter = new Tone.Filter({ type: 'bandpass', frequency: 1200, Q: 0.8 }).connect(reverb);
     airNoise = new Tone.NoiseSynth({
       noise: { type: 'pink' },
-      envelope: { attack: 0.05, decay: 0.16, sustain: 0, release: 0.16 },
-      volume: -30
+      envelope: { attack: 0.015, decay: 0.09, sustain: 0, release: 0.06 },
+      volume: -28
     }).connect(airFilter);
 
-    // Dusty 90s analog hat/shaker tick (sits inside the track's groove)
-    hatFilter = new Tone.Filter({ type: 'bandpass', frequency: 3200, Q: 1.2 }).connect(reverb);
+    // Crisp analog hat/shaker tick
+    hatFilter = new Tone.Filter({ type: 'bandpass', frequency: 3800, Q: 1.4 }).connect(reverb);
     hatNoise = new Tone.NoiseSynth({
       noise: { type: 'white' },
-      envelope: { attack: 0.004, decay: 0.045, sustain: 0, release: 0.03 },
-      volume: -28
+      envelope: { attack: 0.002, decay: 0.032, sustain: 0, release: 0.02 },
+      volume: -26
     }).connect(hatFilter);
 
     initialized = true;
@@ -312,7 +314,7 @@
     }
   });
 
-  // Deterministic Dm9 / Fmaj7 cycle matching the track's tonality
+  // Deterministic Dm9 / Fmaj7 high-register notes (sit cleanly above BGM)
   let noteSeq = 0;
   function cycleNote(notes) {
     const n = notes[noteSeq % notes.length];
@@ -330,7 +332,7 @@
         localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
       } catch (_) {}
       if (master) {
-        master.volume.value = muted ? -Infinity : -15;
+        master.volume.value = muted ? -Infinity : -16;
       }
       if (!muted) ensureAudio();
       syncBgmState();
@@ -352,174 +354,167 @@
       const now = Tone.now();
 
       switch (name) {
-        /* --- UI & NAVIGATION (Dm9 / Fmaj7 + dusty hat ticks) --- */
+        /* --- CRISP UI & NAVIGATION --- */
         case 'drawerOpen': {
-          if (!throttle('drawer', 160)) return;
-          hatNoise.triggerAttackRelease(0.04, now);
-          airFilter.frequency.setValueAtTime(420, now);
-          airFilter.frequency.exponentialRampToValueAtTime(880, now + 0.16);
-          airNoise.triggerAttackRelease(0.16, now);
-          keySynth.volume.value = -19;
-          keySynth.triggerAttackRelease('A4', 0.18, now + 0.02);
+          if (!throttle('drawer', 140)) return;
+          hatNoise.triggerAttackRelease(0.03, now);
+          keySynth.volume.value = -18;
+          keySynth.triggerAttackRelease('A4', 0.08, now + 0.015);
           break;
         }
         case 'drawerClose': {
-          if (!throttle('drawer', 160)) return;
-          hatNoise.triggerAttackRelease(0.035, now);
-          airFilter.frequency.setValueAtTime(820, now);
-          airFilter.frequency.exponentialRampToValueAtTime(340, now + 0.14);
-          airNoise.triggerAttackRelease(0.14, now);
+          if (!throttle('drawer', 140)) return;
+          airNoise.triggerAttackRelease(0.07, now);
           break;
         }
         case 'speed': {
-          if (!throttle('speed', 140)) return;
+          if (!throttle('speed', 120)) return;
           const s = opts.speed ?? 1;
-          hatNoise.triggerAttackRelease(0.03, now);
-          keySynth.volume.value = -19;
+          hatNoise.triggerAttackRelease(0.025, now);
+          keySynth.volume.value = -17;
           if (s === 0) {
-            keySynth.triggerAttackRelease('D4', 0.22, now);
+            keySynth.triggerAttackRelease('D4', 0.09, now);
           } else if (s === 2) {
-            keySynth.triggerAttackRelease('A4', 0.18, now);
-            keySynth.triggerAttackRelease('E5', 0.24, now + 0.09);
+            keySynth.triggerAttackRelease('A4', 0.08, now);
+            keySynth.triggerAttackRelease('E5', 0.1, now + 0.06);
           } else {
-            keySynth.triggerAttackRelease('F4', 0.2, now);
+            keySynth.triggerAttackRelease('F4', 0.09, now);
           }
           break;
         }
         case 'action': {
-          if (!throttle('action', 160)) return;
-          hatNoise.triggerAttackRelease(0.035, now);
-          keySynth.volume.value = -16;
-          keySynth.triggerAttackRelease('A4', 0.2, now);
-          keySynth.triggerAttackRelease('E5', 0.32, now + 0.09);
+          if (!throttle('action', 140)) return;
+          hatNoise.triggerAttackRelease(0.028, now);
+          keySynth.volume.value = -15;
+          keySynth.triggerAttackRelease('A4', 0.09, now);
+          keySynth.triggerAttackRelease('E5', 0.13, now + 0.06);
           break;
         }
         case 'rest': {
-          if (!throttle('action', 250)) return;
-          padSynth.triggerAttackRelease(['D4', 'F4', 'A4', 'C5'], 1.2, now);
+          if (!throttle('action', 220)) return;
+          chordSynth.triggerAttackRelease(['D4', 'A4', 'E5'], 0.28, now);
           break;
         }
         case 'turbo': {
-          if (!throttle('action', 200)) return;
-          hatNoise.triggerAttackRelease(0.04, now);
-          hatNoise.triggerAttackRelease(0.04, now + 0.08);
-          keySynth.volume.value = -17;
-          keySynth.triggerAttackRelease('C5', 0.22, now + 0.05);
+          if (!throttle('action', 180)) return;
+          hatNoise.triggerAttackRelease(0.03, now);
+          hatNoise.triggerAttackRelease(0.03, now + 0.06);
+          keySynth.volume.value = -16;
+          keySynth.triggerAttackRelease('C5', 0.1, now + 0.04);
           break;
         }
         case 'craftStart': {
-          if (!throttle('action', 250)) return;
-          padSynth.triggerAttackRelease(['D4', 'A4', 'E5'], 0.9, now);
+          if (!throttle('action', 220)) return;
+          chordSynth.triggerAttackRelease(['F4', 'C5', 'E5'], 0.24, now);
           break;
         }
         case 'banBots': {
-          if (!throttle('action', 200)) return;
-          subSynth.triggerAttackRelease('D2', 0.26, now);
-          keySynth.volume.value = -16;
-          keySynth.triggerAttackRelease('A4', 0.28, now + 0.08);
+          if (!throttle('action', 180)) return;
+          bassSynth.triggerAttackRelease('D3', 0.12, now);
+          keySynth.volume.value = -15;
+          keySynth.triggerAttackRelease('A4', 0.12, now + 0.05);
           break;
         }
         case 'reject': {
-          if (!throttle('action', 180)) return;
-          subSynth.triggerAttackRelease('C2', 0.24, now);
+          if (!throttle('action', 160)) return;
+          bassSynth.triggerAttackRelease('C3', 0.12, now);
           break;
         }
         case 'reset': {
-          padSynth.triggerAttackRelease(['F4', 'C5', 'G5'], 0.75, now);
+          chordSynth.triggerAttackRelease(['F4', 'A4', 'E5'], 0.25, now);
           break;
         }
 
-        /* --- MASCOT INTERACTIONS (dreamy bells in Dm9) --- */
+        /* --- MASCOT INTERACTIONS (light crystalline taps) --- */
         case 'poke': {
-          if (!throttle('poke', 150)) return;
+          if (!throttle('poke', 130)) return;
           const strength = Math.max(0.25, Math.min(1, opts.strength ?? 0.65));
-          const notes = ['D4', 'F4', 'A4', 'C5'];
-          keySynth.volume.value = -20 + strength * 4;
-          keySynth.triggerAttackRelease(cycleNote(notes), 0.24, now);
+          const notes = ['D4', 'F4', 'A4', 'C5', 'E5'];
+          keySynth.volume.value = -19 + strength * 4;
+          keySynth.triggerAttackRelease(cycleNote(notes), 0.1, now);
           break;
         }
         case 'dragSplash': {
-          if (!throttle('splash', 280)) return;
-          airFilter.frequency.setValueAtTime(460, now);
-          airFilter.frequency.exponentialRampToValueAtTime(940, now + 0.18);
-          airNoise.triggerAttackRelease(0.18, now);
-          keySynth.volume.value = -18;
-          keySynth.triggerAttackRelease('C5', 0.2, now + 0.04);
+          if (!throttle('splash', 240)) return;
+          airNoise.triggerAttackRelease(0.09, now);
+          keySynth.volume.value = -17;
+          keySynth.triggerAttackRelease('C5', 0.1, now + 0.02);
           break;
         }
         case 'mascotHappy': {
-          if (!throttle('emo', 550)) return;
-          keySynth.volume.value = -17;
-          keySynth.triggerAttackRelease('A4', 0.22, now);
-          keySynth.triggerAttackRelease('E5', 0.3, now + 0.11);
+          if (!throttle('emo', 500)) return;
+          keySynth.volume.value = -16;
+          keySynth.triggerAttackRelease('A4', 0.1, now);
+          keySynth.triggerAttackRelease('E5', 0.14, now + 0.07);
           break;
         }
         case 'mascotRoast': {
-          if (!throttle('emo', 600)) return;
-          subSynth.triggerAttackRelease('D2', 0.3, now);
+          if (!throttle('emo', 550)) return;
+          bassSynth.triggerAttackRelease('D3', 0.14, now);
           break;
         }
         case 'mascotSad': {
-          if (!throttle('emo', 700)) return;
+          if (!throttle('emo', 600)) return;
           keySynth.volume.value = -17;
-          keySynth.triggerAttackRelease('A4', 0.28, now);
-          keySynth.triggerAttackRelease('F4', 0.44, now + 0.18);
+          keySynth.triggerAttackRelease('A4', 0.12, now);
+          keySynth.triggerAttackRelease('F4', 0.18, now + 0.11);
           break;
         }
 
-        /* --- SIMULATION MILESTONES (lush Fmaj7 / Dm9 pads) --- */
+        /* --- SIMULATION MILESTONES (clean, airy chimes) --- */
         case 'dropLaunch': {
-          padSynth.triggerAttackRelease(['F4', 'A4', 'C5', 'E5'], 1.1, now);
+          chordSynth.triggerAttackRelease(['F4', 'A4', 'C5', 'E5'], 0.3, now);
           break;
         }
         case 'soldOut': {
           const arp = ['D4', 'F4', 'A4', 'C5', 'E5'];
-          keySynth.volume.value = -15;
+          keySynth.volume.value = -14;
           arp.forEach((n, i) => {
-            keySynth.triggerAttackRelease(n, 0.36, now + i * 0.11);
+            keySynth.triggerAttackRelease(n, 0.16, now + i * 0.075);
           });
           break;
         }
         case 'fail': {
-          padSynth.triggerAttackRelease(['D3', 'F3', 'A3'], 0.9, now);
+          chordSynth.triggerAttackRelease(['D4', 'F4', 'A4'], 0.28, now);
           break;
         }
         case 'botAttack': {
           if (!throttle('alert', 1200)) return;
-          subSynth.triggerAttackRelease('F2', 0.26, now);
-          subSynth.triggerAttackRelease('D2', 0.3, now + 0.28);
+          bassSynth.triggerAttackRelease('F3', 0.14, now);
+          bassSynth.triggerAttackRelease('D3', 0.16, now + 0.18);
           break;
         }
         case 'achievement': {
           const notes = ['F4', 'A4', 'C5'];
-          keySynth.volume.value = -15;
+          keySynth.volume.value = -14;
           notes.forEach((n, i) => {
-            keySynth.triggerAttackRelease(n, 0.38, now + i * 0.11);
+            keySynth.triggerAttackRelease(n, 0.16, now + i * 0.08);
           });
           break;
         }
         case 'stageUp': {
-          padSynth.triggerAttackRelease(['D4', 'F4', 'A4', 'E5'], 1.25, now);
+          chordSynth.triggerAttackRelease(['D4', 'F4', 'A4', 'E5'], 0.34, now);
           break;
         }
         case 'event': {
-          padSynth.triggerAttackRelease(['A3', 'E4', 'G4'], 1.0, now);
+          hatNoise.triggerAttackRelease(0.03, now);
+          chordSynth.triggerAttackRelease(['A4', 'E5'], 0.24, now + 0.03);
           break;
         }
         case 'win': {
           const chords = [
             ['D4', 'F4', 'A4', 'C5'],
             ['F4', 'A4', 'C5', 'E5'],
-            ['A3', 'C4', 'E4', 'G4']
+            ['A4', 'C5', 'E5', 'G5']
           ];
           chords.forEach((ch, i) => {
-            padSynth.triggerAttackRelease(ch, 1.3, now + i * 0.38);
+            chordSynth.triggerAttackRelease(ch, 0.36, now + i * 0.22);
           });
           break;
         }
         case 'gameOver': {
-          subSynth.triggerAttackRelease('D2', 0.8, now);
-          padSynth.triggerAttackRelease(['D3', 'F3', 'A3'], 1.4, now + 0.18);
+          bassSynth.triggerAttackRelease('D3', 0.24, now);
+          chordSynth.triggerAttackRelease(['D4', 'F4', 'A4'], 0.38, now + 0.12);
           break;
         }
       }
