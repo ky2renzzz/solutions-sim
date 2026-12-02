@@ -497,8 +497,10 @@
           break;
         }
         case 'event': {
-          hatNoise.triggerAttackRelease(0.03, now);
-          chordSynth.triggerAttackRelease(['A4', 'E5'], 0.24, now + 0.03);
+          hatNoise.triggerAttackRelease(0.025, now);
+          keySynth.volume.value = -16;
+          keySynth.triggerAttackRelease('E5', 0.09, now + 0.015);
+          keySynth.triggerAttackRelease('A4', 0.13, now + 0.075);
           break;
         }
         case 'win': {
