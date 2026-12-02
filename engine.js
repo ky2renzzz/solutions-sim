@@ -7,7 +7,7 @@
   const CFG = DATA.config;
   const STORAGE_KEY = 'solutions_sim_v4';
   const PROFILE_KEY = 'solutions_founder_profile_v1';
-  const ONBOARD_KEY = 'solutions_sim_onboarded_v1';
+  const ONBOARD_KEY = 'solutions_sim_onboard_v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
   const playSfx = (name, opts) => {
@@ -168,6 +168,186 @@
     try {
       localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
     } catch (_) { }
+  }
+
+  function loadOnboard() {
+    try {
+      const raw = localStorage.getItem(ONBOARD_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          skipped: Boolean(parsed.skipped),
+          done: Array.isArray(parsed.done) ? parsed.done : [],
+          activeId: null
+        };
+      }
+    } catch (_) { }
+    return { skipped: false, done: [], activeId: null };
+  }
+
+  function saveOnboard(ob) {
+    try {
+      localStorage.setItem(ONBOARD_KEY, JSON.stringify({ skipped: ob.skipped, done: ob.done }));
+    } catch (_) { }
+  }
+
+  let onboardState = loadOnboard();
+
+  function clearOnboardPulse() {
+    document.querySelectorAll('.ob-pulse').forEach((el) => el.classList.remove('ob-pulse'));
+  }
+
+  function setOnboardPulse(selector) {
+    clearOnboardPulse();
+    if (!selector) return;
+    const el = document.querySelector(selector);
+    if (el) el.classList.add('ob-pulse');
+  }
+
+  function markOnboardDone(id) {
+    if (!onboardState.done.includes(id)) {
+      onboardState.done.push(id);
+      saveOnboard(onboardState);
+    }
+    if (onboardState.activeId === id) {
+      onboardState.activeId = null;
+      clearOnboardPulse();
+    }
+  }
+
+  function showOnboardStep(id, cfg) {
+    if (onboardState.skipped || onboardState.done.includes(id)) return false;
+    if (onboardState.activeId === id) {
+      setOnboardPulse(cfg.pulse);
+      return true;
+    }
+    onboardState.activeId = id;
+    setOnboardPulse(cfg.pulse);
+    const actBtn = cfg.actionLabel
+      ? `<button class="btn-mini" id="ob-act">${cfg.actionLabel}</button>`
+      : `<button class="btn-mini" id="ob-ok">Понятно</button>`;
+    const skipBtn = `<button class="btn-mini ob-skip" id="ob-skip">Пропустить</button>`;
+    setBubble(cfg.tag || 'Подсказка', cfg.text, `${actBtn}${skipBtn}`, true);
+
+    const okEl = $('#ob-ok');
+    if (okEl) {
+      okEl.addEventListener('click', () => {
+        markOnboardDone(id);
+        setBubble('.solutions', 'Отлично. Действуй по плану — я на связи.', '', true);
+        playSfx('action');
+      });
+    }
+    const actEl = $('#ob-act');
+    if (actEl) {
+      actEl.addEventListener('click', () => {
+        markOnboardDone(id);
+        playSfx('action');
+        if (cfg.onAction) cfg.onAction();
+      });
+    }
+    const skipEl = $('#ob-skip');
+    if (skipEl) {
+      skipEl.addEventListener('click', () => {
+        onboardState.skipped = true;
+        onboardState.activeId = null;
+        clearOnboardPulse();
+        saveOnboard(onboardState);
+        setBubble('.solutions', 'Обучение скрыто. Все процессы управляются через меню вокруг меня.', '', true);
+        playSfx('drawerClose');
+      });
+    }
+    return true;
+  }
+
+  function evaluateOnboarding() {
+    if (onboardState.skipped || !state.profile || !state.profile.started) {
+      clearOnboardPulse();
+      return;
+    }
+    const setupModal = $('#setup-modal');
+    if (setupModal && !setupModal.classList.contains('hidden')) {
+      clearOnboardPulse();
+      return;
+    }
+    if (state.gameOver || state.activeEvent || state.botAttackTicks > 0) {
+      clearOnboardPulse();
+      return;
+    }
+
+    if (state.crafting || state.dropsCount > 0 || state.activeDrop) {
+      markOnboardDone('ob_open_drops');
+      markOnboardDone('ob_start_craft');
+    }
+    if (state.speed === 2) markOnboardDone('ob_crafting_speed');
+    if (state.dropsCount >= 2) markOnboardDone('ob_first_sale');
+    if (state.mopeds >= 2) markOnboardDone('ob_queue_tip');
+
+    const nick = state.profile.nickname || 'фаундер';
+
+    if (!state.crafting && state.dropsCount === 0 && !state.activeDrop) {
+      if (state.activeDrawer !== 'drops' && !onboardState.done.includes('ob_open_drops')) {
+        showOnboardStep('ob_open_drops', {
+          tag: 'Старт · 1/3',
+          text: `${nick}, начнём с первого дропа. Открой раздел «Дропы» слева — там выбирают силуэт, тираж и цену.`,
+          pulse: '[data-panel="drops"]',
+          actionLabel: 'Открыть «Дропы»',
+          onAction: () => openDrawer('drops')
+        });
+        return;
+      }
+      if (state.activeDrawer === 'drops' && !onboardState.done.includes('ob_start_craft')) {
+        showOnboardStep('ob_start_craft', {
+          tag: 'Старт · 2/3',
+          text: 'Выбери формат и цену: чем точнее цена к рекомендованной, тем выше спрос. Жми «Заказать отшив».',
+          pulse: '#d-launch'
+        });
+        return;
+      }
+    }
+
+    if (state.crafting && state.dropsCount === 0 && !onboardState.done.includes('ob_crafting_speed')) {
+      showOnboardStep('ob_crafting_speed', {
+        tag: 'Старт · 3/3',
+        text: 'Пошив запущен. Можешь включить скорость 2x вверху или нанять второго дизайнера в «Студии», чтобы шить быстрее.',
+        pulse: '#spd-2',
+        actionLabel: 'Включить 2x',
+        onAction: () => setSpeed(2)
+      });
+      return;
+    }
+
+    if (state.dropsCount === 1 && state.activeDrop && state.activeDrop.daysActive <= 2 && !onboardState.done.includes('ob_first_sale')) {
+      showOnboardStep('ob_first_sale', {
+        tag: 'Первый дроп',
+        text: 'Дроп в продаже! Заказы поступают каждый день. Следи за очередью доставки — разгрузить её можно в «Доставке».',
+        pulse: '[data-panel="logistics"]'
+      });
+      return;
+    }
+
+    if (state.deliveryQueue >= 30 && !onboardState.done.includes('ob_queue_tip')) {
+      showOnboardStep('ob_queue_tip', {
+        tag: 'Логистика',
+        text: `В очереди уже ${state.deliveryQueue} заказов. Если превысит 80 — пойдут возвраты. Найми курьера в «Доставке».`,
+        pulse: '[data-panel="logistics"]',
+        actionLabel: 'Открыть «Доставку»',
+        onAction: () => openDrawer('logistics')
+      });
+      return;
+    }
+
+    if (state.burnout >= 65 && !onboardState.done.includes('ob_burnout_tip')) {
+      showOnboardStep('ob_burnout_tip', {
+        tag: 'Команда',
+        text: `Усталость студии достигла ${state.burnout}%. Выше 75% пошив замедлится вдвое — в «Студии» можно устроить отдых.`,
+        pulse: '[data-panel="team"]',
+        actionLabel: 'Открыть «Студию»',
+        onAction: () => openDrawer('team')
+      });
+      return;
+    }
+
+    clearOnboardPulse();
   }
 
   function loadProfile() {
@@ -338,51 +518,6 @@
       actEl.innerHTML = '';
       actEl.classList.add('hidden');
     }
-  }
-
-  function isOnboarded() {
-    try {
-      return localStorage.getItem(ONBOARD_KEY) === '1';
-    } catch (_) {
-      return false;
-    }
-  }
-
-  function clearOnboardingPulse() {
-    document.querySelectorAll('.ob-pulse').forEach((el) => el.classList.remove('ob-pulse'));
-  }
-
-  function finishOnboarding() {
-    clearOnboardingPulse();
-    try {
-      localStorage.setItem(ONBOARD_KEY, '1');
-    } catch (_) {}
-  }
-
-  function showOnboardingTip(key, title, text, pulseSelector = null, markDone = false) {
-    if (isOnboarded()) return;
-    if (!state.seenOnboarding) state.seenOnboarding = [];
-    if (state.seenOnboarding.includes(key)) return;
-    state.seenOnboarding.push(key);
-    clearOnboardingPulse();
-    if (pulseSelector) {
-      const target = $(pulseSelector);
-      if (target) target.classList.add('ob-pulse');
-    }
-    setBubble(
-      title,
-      text,
-      `<button class="btn-mini" id="ob-skip-btn">Пропустить обучение</button>`,
-      true
-    );
-    const skipBtn = $('#ob-skip-btn');
-    if (skipBtn) {
-      skipBtn.addEventListener('click', () => {
-        finishOnboarding();
-        setBubble('.solutions', 'Окей, работаем без подсказок.', '', true);
-      });
-    }
-    if (markDone) finishOnboarding();
   }
 
   function launchDropFromCraft() {
@@ -890,6 +1025,7 @@
     if (bd) bd.classList.add('visible');
     renderDrawer();
     playSfx('drawerOpen');
+    evaluateOnboarding();
   }
 
   function closeDrawer() {
@@ -900,6 +1036,7 @@
     const bd = $('#drawer-backdrop');
     if (bd) bd.classList.remove('visible');
     playSfx('drawerClose');
+    evaluateOnboarding();
   }
 
   function renderDrawer() {
@@ -1062,6 +1199,7 @@
         if (state.speed === 0) setSpeed(1);
         renderHUD();
         renderDrawer();
+        evaluateOnboarding();
       });
     }
 
@@ -1418,13 +1556,6 @@
     let dropEndedThisTick = false;
 
     if (state.crafting && state.craftTarget) {
-      if (state.dropsCount === 0) {
-        showOnboardingTip(
-          'first_craft',
-          'Пошив пошёл',
-          'Можешь включить скорость 2x вверху или тапнуть по мне (+3% к пошиву раз в день).'
-        );
-      }
       const fac = getFactory();
       const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
       const qtyFactor = 110 / (60 + state.craftTarget.total * 0.35);
@@ -1561,16 +1692,6 @@
       }
     }
 
-    if (state.deliveryQueue >= 25) {
-      showOnboardingTip(
-        'first_queue_warn',
-        'Очередь доставки',
-        'Заказы копятся. Открой «Логистику» и найми курьера на мопеде, чтобы не ловить штрафы.',
-        '[data-tab="logistics"]',
-        true
-      );
-    }
-
     const lim = CFG.limits;
     if (state.deliveryQueue > lim.overloadQueue) {
       state.overloadDays += 1;
@@ -1636,6 +1757,7 @@
 
     renderHUD();
     syncDrawerInPlace();
+    evaluateOnboarding();
     saveState();
   }
 
@@ -1712,6 +1834,7 @@
     }
     renderHUD();
     syncDrawerInPlace();
+    evaluateOnboarding();
     saveState();
   });
 
@@ -2029,7 +2152,7 @@
 
   $('#spd-0').addEventListener('click', () => { playSfx('speed', { speed: 0 }); setSpeed(0); });
   $('#spd-1').addEventListener('click', () => { playSfx('speed', { speed: 1 }); setSpeed(1); });
-  $('#spd-2').addEventListener('click', () => { playSfx('speed', { speed: 2 }); setSpeed(2); });
+  $('#spd-2').addEventListener('click', () => { playSfx('speed', { speed: 2 }); setSpeed(2); evaluateOnboarding(); });
 
   const soundBtn = $('#btn-sound');
   const syncSoundBtn = () => {
@@ -3075,15 +3198,10 @@
       $('#setup-modal').classList.add('hidden');
       closeDrawer();
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
-      showOnboardingTip(
-        'open_drops',
-        'Первый шаг',
-        'Открой вкладку «Дропы», выбери силуэт, тираж и нажми «Начать пошив».',
-        '[data-tab="drops"]'
-      );
       renderHUD();
       setSpeed(1);
       playSfx('reset');
+      evaluateOnboarding();
     });
   }
 
@@ -3114,6 +3232,7 @@
     }
   } else {
     setSpeed(state.speed || 1);
+    evaluateOnboarding();
   }
 
   // ── Liquid momentum scroll for drawer-body ─────────────────────────────

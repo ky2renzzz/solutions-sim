@@ -1072,13 +1072,29 @@ body {
   text-decoration: line-through;
 }
 
+/* Smooth contextual onboarding spotlight */
 @keyframes obPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.35); }
-  50% { box-shadow: 0 0 0 5px rgba(255, 255, 255, 0); }
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.35), 0 0 18px rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.72);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(255, 255, 255, 0), 0 0 26px rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 255, 255, 0.98);
+  }
 }
 .ob-pulse {
-  animation: obPulse 1.8s ease-in-out infinite;
-  border-color: rgba(255, 255, 255, 0.55) !important;
+  position: relative;
+  animation: obPulse 2.1s ease-in-out infinite !important;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+.btn-mini.ob-skip {
+  opacity: 0.68;
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+.btn-mini.ob-skip:hover {
+  opacity: 1;
 }
 
 @media (max-width: 620px) {
