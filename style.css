@@ -99,11 +99,10 @@ body {
   font-size: 11px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
+  padding: 0 4px;
+  border: none;
   color: var(--dim);
-  transition: transform 0.35s var(--spring), border-color 0.25s var(--ease), color 0.25s var(--ease);
+  transition: transform 0.35s var(--spring), color 0.25s var(--ease);
 }
 
 .speed-group {
@@ -111,7 +110,8 @@ body {
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  border: none;
   border-radius: 999px;
 }
 .spd-btn {
@@ -130,7 +130,7 @@ body {
 }
 .spd-btn:hover { color: var(--text); }
 .spd-btn:active { transform: scale3d(0.92, 0.92, 1); }
-.spd-btn.active { background: var(--accent); color: var(--accent-inv); font-weight: 600; }
+.spd-btn.active { background: rgba(255, 255, 255, 0.14); color: var(--text); font-weight: 600; }
 
 .ui-icon {
   width: 13px;
