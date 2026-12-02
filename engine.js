@@ -2187,13 +2187,15 @@
 
   const syncSoundBtn = () => {
     if (!soundBtn || !window.SOUND_API) return;
-    const isMuted = window.SOUND_API.isMuted();
-    soundBtn.classList.toggle('muted', isMuted);
-    soundBtn.querySelector('.sound-on').classList.toggle('hidden', isMuted);
-    soundBtn.querySelector('.sound-off').classList.toggle('hidden', !isMuted);
+    const sfxOff = window.SOUND_API.isMuted() || window.SOUND_API.isSfxMuted();
+    const bgmOff = window.SOUND_API.isMuted() || window.SOUND_API.isBgmMuted();
+    const allOff = sfxOff && bgmOff;
+    soundBtn.classList.toggle('muted', allOff);
+    soundBtn.querySelector('.sound-on').classList.toggle('hidden', allOff);
+    soundBtn.querySelector('.sound-off').classList.toggle('hidden', !allOff);
     if (sfxStateEl) {
-      sfxStateEl.textContent = isMuted ? 'Выкл' : 'Вкл';
-      sfxStateEl.classList.toggle('is-off', isMuted);
+      sfxStateEl.textContent = sfxOff ? 'Выкл' : 'Вкл';
+      sfxStateEl.classList.toggle('is-off', sfxOff);
     }
   };
 
@@ -2228,7 +2230,7 @@
 
   if (sfxToggleBtn) {
     sfxToggleBtn.addEventListener('click', () => {
-      if (window.SOUND_API) window.SOUND_API.toggleMute();
+      if (window.SOUND_API) window.SOUND_API.toggleSfxMute();
       syncSoundBtn();
       syncBgmBtn();
     });
@@ -2238,6 +2240,7 @@
     bgmMuteBtn.addEventListener('click', () => {
       if (!window.SOUND_API) return;
       window.SOUND_API.toggleBgmMute();
+      syncSoundBtn();
       syncBgmBtn();
     });
   }

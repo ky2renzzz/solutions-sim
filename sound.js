@@ -5,14 +5,17 @@
 
 (() => {
   const MUTE_KEY = 'solutions_sim_muted';
+  const SFX_MUTE_KEY = 'solutions_sim_sfx_muted';
   const BGM_MUTE_KEY = 'solutions_sim_bgm_muted';
   const BGM_VOL_KEY = 'solutions_sim_bgm_vol';
 
   let muted = false;
+  let sfxMuted = false;
   let bgmMuted = false;
   let bgmVolume = 0.11;
   try {
     muted = localStorage.getItem(MUTE_KEY) === '1';
+    sfxMuted = localStorage.getItem(SFX_MUTE_KEY) === '1';
     bgmMuted = localStorage.getItem(BGM_MUTE_KEY) === '1';
     const savedVol = Number(localStorage.getItem(BGM_VOL_KEY));
     if (Number.isFinite(savedVol) && savedVol >= 0.02 && savedVol <= 0.35) {
@@ -252,7 +255,7 @@
   }
 
   function canPlay() {
-    if (muted || typeof window.Tone === 'undefined') return false;
+    if (muted || sfxMuted || typeof window.Tone === 'undefined') return false;
     if (!initialized) buildGraph();
     if (!initialized) return false;
     if (window.Tone.context.state !== 'running') {
@@ -311,6 +314,27 @@
     },
     toggleMute() {
       const next = API.setMuted(!muted);
+      if (!next) {
+        ensureAudio().then((ok) => {
+          if (ok) API.play('drawerOpen');
+        });
+      }
+      return next;
+    },
+
+    isSfxMuted() {
+      return sfxMuted;
+    },
+    setSfxMuted(next) {
+      sfxMuted = Boolean(next);
+      try {
+        localStorage.setItem(SFX_MUTE_KEY, sfxMuted ? '1' : '0');
+      } catch (_) {}
+      if (!sfxMuted) ensureAudio();
+      return sfxMuted;
+    },
+    toggleSfxMute() {
+      const next = API.setSfxMuted(!sfxMuted);
       if (!next) {
         ensureAudio().then((ok) => {
           if (ok) API.play('drawerOpen');
