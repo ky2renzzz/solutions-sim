@@ -62,7 +62,7 @@
     }
   ];
 
-  function createInitialState(profileOverride = null) {
+  function createInitialState(profileOverride = null, isDemo = false) {
     const init = CFG.initial;
     const profile = profileOverride || {
       nickname: 'ANON',
@@ -74,8 +74,9 @@
     const diff = DATA.config.difficulties.find((d) => d.id === profile.difficulty) || DATA.config.difficulties[1];
     return {
       day: 1,
+      isDemo: Boolean(isDemo),
       speed: profile.started ? 1 : 0,
-      cash: diff.startCash,
+      cash: isDemo ? Math.max(2500000, diff.startCash) : diff.startCash,
       hype: init.hype,
       quality: init.quality,
       loyalty: diff.startLoyalty,
@@ -270,6 +271,32 @@
     });
   }
 
+  if ($('#ob-brief-skip')) {
+    $('#ob-brief-skip').addEventListener('click', () => {
+      onboardState.briefSeen = true;
+      onboardState.skipped = true;
+      saveOnboard(onboardState);
+      const modal = $('#ob-brief-modal');
+      if (modal) modal.classList.add('hidden');
+      hideGuidePill();
+      setSpeed(1);
+      playSfx('drawerClose');
+    });
+  }
+
+  if ($('#btn-help')) {
+    $('#btn-help').addEventListener('click', () => {
+      onboardState.skipped = false;
+      onboardState.briefSeen = false;
+      onboardState.done = [];
+      saveOnboard(onboardState);
+      setSpeed(0);
+      const modal = $('#ob-brief-modal');
+      if (modal) modal.classList.remove('hidden');
+      playSfx('drawerOpen');
+    });
+  }
+
   function evaluateOnboarding() {
     if (onboardState.skipped || !state.profile || !state.profile.started) {
       hideGuidePill();
@@ -281,8 +308,19 @@
       hideGuidePill();
       return;
     }
-    if (state.gameOver || state.activeEvent || state.botAttackTicks > 0) {
+    if (state.gameOver || state.activeEvent) {
       hideGuidePill();
+      return;
+    }
+    if (state.botAttackTicks > 0) {
+      if (!onboardState.done.includes('ob_bot_tip')) {
+        showOnboardStep('ob_bot_tip', {
+          tag: 'УГРОЗА · БОТЫ',
+          text: 'Боты-реселлеры скупают дроп! Нажми «Забанить ботов» в бабле над персонажем.',
+          pulse: '#bubble-ban-btn',
+          actionLabel: 'Понятно'
+        });
+      }
       return;
     }
 
@@ -872,7 +910,11 @@
     const fac = getFactory();
     const logis = getLogistics();
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    $('#hud-day').textContent = `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
+    $('#hud-day').textContent = state.isDemo
+      ? `ДЕМО · Д${String(state.day).padStart(2, '0')}`
+      : `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
+    const demoBar = $('#demo-bar');
+    if (demoBar) demoBar.classList.toggle('hidden', !state.isDemo || !state.profile?.started);
     setStatText('#hud-cash', fmtShort(state.cash));
     setStatText('#hud-hype', `${state.hype}%`);
     setStatText('#hud-quality', `${state.quality}%`);
@@ -1756,8 +1798,9 @@
       if (ev) triggerSemanticEvent(ev);
     }
 
-    const deadlineReached = !state.won && state.day >= targetDays;
-    if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || deadlineReached) {
+    if (state.isDemo && state.cash < 0) state.cash = 0;
+    const deadlineReached = !state.isDemo && !state.won && state.day >= targetDays;
+    if (!state.isDemo && (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || deadlineReached)) {
       state.gameOver = true;
       setSpeed(0);
       playSfx('gameOver');
@@ -3202,37 +3245,87 @@
     modal.classList.remove('hidden');
   }
 
-  if ($('#setup-start')) {
-    $('#setup-start').addEventListener('click', () => {
-      const nick = ($('#setup-nick').value || '').trim() || 'ANON';
-      const targetDays = Number($('#setup-days').value) || CFG.deadlines.defaultDays;
-      const sigCanvas = $('#setup-sig-canvas');
-      const signature = (sigCanvas && setupSigDirty) ? sigCanvas.toDataURL('image/png') : '';
+  function startRunFromSetup(isDemo = false) {
+    const nick = ($('#setup-nick').value || '').trim() || (isDemo ? 'DEMO' : 'ANON');
+    const targetDays = Number($('#setup-days').value) || CFG.deadlines.defaultDays;
+    const sigCanvas = $('#setup-sig-canvas');
+    const signature = (sigCanvas && setupSigDirty) ? sigCanvas.toDataURL('image/png') : '';
 
-      const profile = {
-        nickname: nick,
-        difficulty: setupDiffId,
-        targetDays,
-        signature,
-        signatureStrokes: setupSigDirty ? setupSigStrokes : [],
-        started: true
-      };
-      saveProfile(profile);
-      state = createInitialState(profile);
-      saveState();
-      $('#setup-modal').classList.add('hidden');
-      closeDrawer();
-      setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
+    const profile = {
+      nickname: nick,
+      difficulty: setupDiffId,
+      targetDays,
+      signature,
+      signatureStrokes: setupSigDirty ? setupSigStrokes : [],
+      started: true
+    };
+    saveProfile(profile);
+    state = createInitialState(profile, isDemo);
+    saveState();
+    $('#setup-modal').classList.add('hidden');
+    closeDrawer();
+    setBubble(
+      isDemo ? 'ДЕМО-РЕЖИМ' : '.solutions',
+      isDemo
+        ? `Песочница открыта, ${nick}. Кликай по разделам, тестируй дропы и паспорт без ограничений.`
+        : `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`,
+      '',
+      true
+    );
+    renderHUD();
+    playSfx('reset');
+    const briefModal = $('#ob-brief-modal');
+    if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
+      setSpeed(0);
+      briefModal.classList.remove('hidden');
+    } else {
+      setSpeed(1);
+      evaluateOnboarding();
+    }
+  }
+
+  if ($('#setup-start')) {
+    $('#setup-start').addEventListener('click', () => startRunFromSetup(false));
+  }
+  if ($('#setup-demo')) {
+    $('#setup-demo').addEventListener('click', () => startRunFromSetup(true));
+  }
+
+  if ($('#demo-cash')) {
+    $('#demo-cash').addEventListener('click', () => {
+      if (!state.isDemo) return;
+      state.cash += 500000;
+      spawnFX('+500k ₽');
+      playSfx('action');
       renderHUD();
-      playSfx('reset');
-      const briefModal = $('#ob-brief-modal');
-      if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
-        setSpeed(0);
-        briefModal.classList.remove('hidden');
+      syncDrawerInPlace();
+      saveState();
+    });
+  }
+  if ($('#demo-craft')) {
+    $('#demo-craft').addEventListener('click', () => {
+      if (!state.isDemo) return;
+      if (state.crafting && state.craftTarget) {
+        state.craftProgress = 100;
+        launchDropFromCraft();
       } else {
-        setSpeed(1);
-        evaluateOnboarding();
+        spawnFX('СНАЧАЛА ДРОП');
+        openDrawer('drops');
       }
+      renderHUD();
+      syncDrawerInPlace();
+      saveState();
+    });
+  }
+  if ($('#demo-passport')) {
+    $('#demo-passport').addEventListener('click', () => {
+      if (!state.isDemo) return;
+      openPassportModal();
+    });
+  }
+  if ($('#demo-exit')) {
+    $('#demo-exit').addEventListener('click', () => {
+      openSetupModal();
     });
   }
 
