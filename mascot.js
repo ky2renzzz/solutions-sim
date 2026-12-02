@@ -12,16 +12,15 @@
   const shadowEl = document.querySelector('.floor-shadow');
   const arenaEl = document.querySelector('.mascot-arena');
 
-  // Canvas logical size matches CSS display size exactly
-  const rect0 = canvas.getBoundingClientRect();
-  const W = rect0.width > 0 ? Math.round(rect0.width) : 210;
-  const H = rect0.height > 0 ? Math.round(rect0.height) : 238;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // Logical coordinate space is 210x238; supersample to 4x-6x DPR for crisp vector-like edges
+  const W = 210;
+  const H = 238;
+  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 4), 6);
   canvas.width = W * dpr;
   canvas.height = H * dpr;
-  canvas.style.width = W + 'px';
-  canvas.style.height = H + 'px';
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   const BASE_PTS = [
     { x: 105, y: 25 },  // 0: Crown top

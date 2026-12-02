@@ -484,10 +484,18 @@
     return { path: `assets/lottie/${name}.json` };
   }
 
+  let arenaFxCleanupTimer = null;
+  let lastArenaLottieAt = 0;
+
   function playArenaLottie(name = 'celebrate', durationMs = 3600) {
     const fx = $('#fx-layer');
     if (!fx || !window.lottie || !name) return;
-    if (arenaFxTimer) clearTimeout(arenaFxTimer);
+    const now = performance.now();
+    if (now - lastArenaLottieAt < 1400 && arenaFxAnim) return;
+    lastArenaLottieAt = now;
+
+    if (arenaFxTimer) { clearTimeout(arenaFxTimer); arenaFxTimer = null; }
+    if (arenaFxCleanupTimer) { clearTimeout(arenaFxCleanupTimer); arenaFxCleanupTimer = null; }
     if (arenaFxAnim) {
       arenaFxAnim.destroy();
       arenaFxAnim = null;
@@ -508,14 +516,15 @@
     });
     arenaFxTimer = setTimeout(() => {
       el.classList.remove('is-visible');
-      setTimeout(() => {
+      arenaFxTimer = null;
+      arenaFxCleanupTimer = setTimeout(() => {
         if (arenaFxAnim) {
           arenaFxAnim.destroy();
           arenaFxAnim = null;
         }
         el.remove();
+        arenaFxCleanupTimer = null;
       }, 560);
-      arenaFxTimer = null;
     }, durationMs);
   }
 
