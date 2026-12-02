@@ -2176,34 +2176,65 @@
   $('#spd-2').addEventListener('click', () => { playSfx('speed', { speed: 2 }); setSpeed(2); evaluateOnboarding(); });
 
   const soundBtn = $('#btn-sound');
+  const audioPopover = $('#audio-popover');
+  const sfxToggleBtn = $('#btn-sfx-toggle');
+  const sfxStateEl = $('#sfx-state');
+  const bgmMuteBtn = $('#btn-bgm-mute');
+  const bgmStateEl = $('#bgm-state');
+  const bgmVolLabel = $('#bgm-vol-label');
+  const bgmDownBtn = $('#btn-bgm-down');
+  const bgmUpBtn = $('#btn-bgm-up');
+
   const syncSoundBtn = () => {
     if (!soundBtn || !window.SOUND_API) return;
     const isMuted = window.SOUND_API.isMuted();
     soundBtn.classList.toggle('muted', isMuted);
     soundBtn.querySelector('.sound-on').classList.toggle('hidden', isMuted);
     soundBtn.querySelector('.sound-off').classList.toggle('hidden', !isMuted);
+    if (sfxStateEl) {
+      sfxStateEl.textContent = isMuted ? 'Выкл' : 'Вкл';
+      sfxStateEl.classList.toggle('is-off', isMuted);
+    }
   };
-  if (soundBtn) {
+
+  const syncBgmBtn = () => {
+    if (!window.SOUND_API) return;
+    const off = window.SOUND_API.isMuted() || window.SOUND_API.isBgmMuted();
+    const volPct = Math.round(window.SOUND_API.getBgmVolume() * 100);
+    if (bgmStateEl) {
+      bgmStateEl.textContent = off ? 'Выкл' : 'Вкл';
+      bgmStateEl.classList.toggle('is-off', off);
+    }
+    if (bgmVolLabel) bgmVolLabel.textContent = `${volPct}%`;
+  };
+
+  if (soundBtn && audioPopover) {
     syncSoundBtn();
-    soundBtn.addEventListener('click', () => {
+    syncBgmBtn();
+    soundBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = audioPopover.classList.contains('hidden');
+      audioPopover.classList.toggle('hidden', !willOpen);
+      soundBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    });
+    audioPopover.addEventListener('click', (e) => e.stopPropagation());
+    document.addEventListener('click', () => {
+      if (!audioPopover.classList.contains('hidden')) {
+        audioPopover.classList.add('hidden');
+        soundBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+  }
+
+  if (sfxToggleBtn) {
+    sfxToggleBtn.addEventListener('click', () => {
       if (window.SOUND_API) window.SOUND_API.toggleMute();
       syncSoundBtn();
       syncBgmBtn();
     });
   }
 
-  const bgmMuteBtn = $('#btn-bgm-mute');
-  const bgmDownBtn = $('#btn-bgm-down');
-  const bgmUpBtn = $('#btn-bgm-up');
-  const syncBgmBtn = () => {
-    if (!bgmMuteBtn || !window.SOUND_API) return;
-    const off = window.SOUND_API.isMuted() || window.SOUND_API.isBgmMuted();
-    bgmMuteBtn.classList.toggle('muted', off);
-    const volPct = Math.round(window.SOUND_API.getBgmVolume() * 100);
-    bgmMuteBtn.title = off ? 'Музыка выключена' : `Музыка (${volPct}%)`;
-  };
   if (bgmMuteBtn) {
-    syncBgmBtn();
     bgmMuteBtn.addEventListener('click', () => {
       if (!window.SOUND_API) return;
       window.SOUND_API.toggleBgmMute();
