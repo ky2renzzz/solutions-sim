@@ -270,32 +270,6 @@
     });
   }
 
-  if ($('#ob-brief-skip')) {
-    $('#ob-brief-skip').addEventListener('click', () => {
-      onboardState.briefSeen = true;
-      onboardState.skipped = true;
-      saveOnboard(onboardState);
-      const modal = $('#ob-brief-modal');
-      if (modal) modal.classList.add('hidden');
-      hideGuidePill();
-      setSpeed(1);
-      playSfx('drawerClose');
-    });
-  }
-
-  if ($('#btn-help')) {
-    $('#btn-help').addEventListener('click', () => {
-      onboardState.skipped = false;
-      onboardState.briefSeen = false;
-      onboardState.done = [];
-      saveOnboard(onboardState);
-      setSpeed(0);
-      const modal = $('#ob-brief-modal');
-      if (modal) modal.classList.remove('hidden');
-      playSfx('drawerOpen');
-    });
-  }
-
   function evaluateOnboarding() {
     if (onboardState.skipped || !state.profile || !state.profile.started) {
       hideGuidePill();
@@ -307,19 +281,8 @@
       hideGuidePill();
       return;
     }
-    if (state.gameOver || state.activeEvent) {
+    if (state.gameOver || state.activeEvent || state.botAttackTicks > 0) {
       hideGuidePill();
-      return;
-    }
-    if (state.botAttackTicks > 0) {
-      if (!onboardState.done.includes('ob_bot_tip')) {
-        showOnboardStep('ob_bot_tip', {
-          tag: 'УГРОЗА · БОТЫ',
-          text: 'Боты-реселлеры скупают дроп! Нажми «Забанить ботов» в бабле над персонажем.',
-          pulse: '#bubble-ban-btn',
-          actionLabel: 'Понятно'
-        });
-      }
       return;
     }
 
