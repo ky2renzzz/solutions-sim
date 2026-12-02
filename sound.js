@@ -351,10 +351,11 @@
 
     play(name, opts = {}) {
       if (!canPlay()) return;
-      const Tone = window.Tone;
-      const now = Tone.now();
+      try {
+        const Tone = window.Tone;
+        const now = Tone.now();
 
-      switch (name) {
+        switch (name) {
         case 'drawerOpen': {
           if (!throttle('drawer', 140)) return;
           hatNoise.triggerAttackRelease(0.025, now);
@@ -547,6 +548,7 @@
           break;
         }
       }
+      } catch (_) {}
     }
   };
 
