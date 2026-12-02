@@ -12,6 +12,10 @@
 
   let initialized = false;
   let unlocked = false;
+  let bgmAudio = null;
+  let bgmStarted = false;
+  const BGM_SRC = 'assets/xtal.mp3';
+  const BGM_VOLUME = 0.28;
   const lastPlayed = Object.create(null);
 
   let master = null;
@@ -116,9 +120,42 @@
     return true;
   }
 
+  function ensureBgm() {
+    if (bgmAudio) return bgmAudio;
+    const audio = new Audio(BGM_SRC);
+    audio.loop = true;
+    audio.preload = 'auto';
+    audio.volume = muted ? 0 : BGM_VOLUME;
+    audio.muted = muted;
+    audio.playsInline = true;
+    bgmAudio = audio;
+    return bgmAudio;
+  }
+
+  async function syncBgmState() {
+    const audio = ensureBgm();
+    audio.muted = muted;
+    audio.volume = muted ? 0 : BGM_VOLUME;
+    if (muted || document.hidden) {
+      if (!audio.paused) audio.pause();
+      return false;
+    }
+    if (audio.paused) {
+      try {
+        await audio.play();
+        bgmStarted = true;
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    bgmStarted = true;
+    return true;
+  }
+
   const unlockHandler = () => {
-    ensureAudio().then((ok) => {
-      if (ok) {
+    Promise.all([ensureAudio(), syncBgmState()]).then(([toneOk, bgmOk]) => {
+      if ((toneOk || typeof window.Tone === 'undefined') && (bgmOk || muted)) {
         window.removeEventListener('pointerdown', unlockHandler, true);
         window.removeEventListener('keydown', unlockHandler, true);
       }
@@ -126,6 +163,13 @@
   };
   window.addEventListener('pointerdown', unlockHandler, true);
   window.addEventListener('keydown', unlockHandler, true);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (bgmAudio && !bgmAudio.paused) bgmAudio.pause();
+    } else if (!muted && bgmStarted) {
+      syncBgmState();
+    }
+  });
 
   let noteSeq = 0;
   function rndNote(notes) {
@@ -146,6 +190,7 @@
         master.volume.value = muted ? -Infinity : -11;
       }
       if (!muted) ensureAudio();
+      syncBgmState();
       return muted;
     },
     toggleMute() {

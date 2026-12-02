@@ -197,6 +197,18 @@
         <button type="button" id="pp-continue" class="opt-pill">Продолжить игру</button>
         <button type="button" id="pp-restart" class="opt-pill">Новый цикл</button>
       </div>
+
+      <div id="pp-export-preview" class="pp-export-preview hidden" aria-live="polite">
+        <div class="pp-export-head">
+          <span id="pp-export-hint" class="muted">Удерживайте картинку, чтобы сохранить, или нажмите кнопку ниже</span>
+          <button type="button" id="pp-export-close" class="icon-btn" aria-label="Закрыть превью">✕</button>
+        </div>
+        <img id="pp-export-img" class="pp-export-img" alt="Готовый паспорт .solutions" />
+        <div class="pp-export-btns">
+          <button type="button" id="pp-export-share" class="btn-primary">Поделиться / Сохранить</button>
+          <a id="pp-export-link" class="opt-pill" download="solutions-passport.png">Скачать файл</a>
+        </div>
+      </div>
     </div>
   </div>
 

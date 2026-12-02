@@ -2422,6 +2422,7 @@
 
     const contBtn = $('#pp-continue');
     if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
+    closePassportExportPreview();
     modal.classList.remove('hidden');
     mountPassportLottie(t, {
       theme: t,
@@ -2452,10 +2453,13 @@
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       clone.setAttribute('width', String(size));
       clone.setAttribute('height', String(size));
+      clone.style.width = `${size}px`;
+      clone.style.height = `${size}px`;
       const xml = new XMLSerializer().serializeToString(clone);
       const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
+      const blobUrl = URL.createObjectURL(blob);
       const img = new Image();
+      let triedDataUrl = false;
       img.onload = () => {
         const c = document.createElement('canvas');
         c.width = size;
@@ -2466,28 +2470,146 @@
           ctx.fillRect(0, 0, size, size);
         }
         ctx.drawImage(img, 0, 0, size, size);
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(blobUrl);
         resolve(c);
       };
       img.onerror = (err) => {
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(blobUrl);
+        if (!triedDataUrl) {
+          triedDataUrl = true;
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+          return;
+        }
         reject(err);
       };
-      img.src = url;
+      img.src = blobUrl;
     });
+  }
+
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      if (canvas.toBlob) {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('toBlob failed'));
+        }, 'image/png');
+      } else {
+        try {
+          const dataUrl = canvas.toDataURL('image/png');
+          const parts = dataUrl.split(',');
+          const bin = atob(parts[1]);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+          resolve(new Blob([arr], { type: 'image/png' }));
+        } catch (err) {
+          reject(err);
+        }
+      }
+    });
+  }
+
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  }
+
+  function triggerDomDownload(blobUrl, filename) {
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = filename;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 1000);
+  }
+
+  let activeExportBlobUrl = null;
+  let activeExportFile = null;
+
+  function closePassportExportPreview() {
+    const preview = $('#pp-export-preview');
+    const img = $('#pp-export-img');
+    if (preview) preview.classList.add('hidden');
+    if (img) img.removeAttribute('src');
+    if (activeExportBlobUrl) {
+      URL.revokeObjectURL(activeExportBlobUrl);
+      activeExportBlobUrl = null;
+    }
+    activeExportFile = null;
+  }
+
+  function showPassportExportPreview(blob, filename, mimeType) {
+    closePassportExportPreview();
+    const preview = $('#pp-export-preview');
+    const img = $('#pp-export-img');
+    const link = $('#pp-export-link');
+    const shareBtn = $('#pp-export-share');
+    if (!preview || !img) return false;
+
+    const blobUrl = URL.createObjectURL(blob);
+    activeExportBlobUrl = blobUrl;
+    activeExportFile = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+
+    img.src = blobUrl;
+    if (link) {
+      link.href = blobUrl;
+      link.download = filename;
+    }
+    if (shareBtn) {
+      const canShareFile = Boolean(activeExportFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeExportFile] }));
+      shareBtn.classList.toggle('hidden', !canShareFile);
+    }
+    preview.classList.remove('hidden');
+    return true;
+  }
+
+  async function deliverPassportBlob(blob, filename, mimeType) {
+    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+    const mobile = isMobileDevice();
+
+    if (mobile && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: 'Паспорт .solutions' });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        // NotAllowedError (expired user gesture after async render) or WebView restriction -> show preview
+      }
+    }
+
+    if (mobile) {
+      if (showPassportExportPreview(blob, filename, mimeType)) {
+        // On Android Chrome (non-iOS), also try direct download if not iOS/WebKit
+        const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (!isIOS && activeExportBlobUrl) {
+          triggerDomDownload(activeExportBlobUrl, filename);
+        }
+        return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    triggerDomDownload(url, filename);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
   async function downloadPassportPNG() {
     const svg = $('#pp-lottie svg');
     if (!svg) return;
+    const btn = $('#pp-download');
     const nick = state.profile?.nickname || 'founder';
+    const filename = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.png`;
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Подготовка...'; }
     try {
       const c = await svgToCanvasFrame(svg, 1024, null);
-      const a = document.createElement('a');
-      a.download = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.png`;
-      a.href = c.toDataURL('image/png');
-      a.click();
-    } catch (_) { }
+      const blob = await canvasToPngBlob(c);
+      await deliverPassportBlob(blob, filename, 'image/png');
+    } catch (_) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
   }
 
   function encodeGif89a(frames, width, height, delayCs = 8) {
@@ -2634,12 +2756,8 @@
       }
       anim.play();
       const blob = encodeGif89a(frames, size, size, 8);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.download = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.gif`;
-      a.href = url;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      const filename = `solutions-passport-${nick.toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder'}.gif`;
+      await deliverPassportBlob(blob, filename, 'image/gif');
     } catch (_) {
       anim.play();
     } finally {
@@ -2649,6 +2767,7 @@
 
   if ($('#pp-continue')) {
     $('#pp-continue').addEventListener('click', () => {
+      closePassportExportPreview();
       $('#passport-modal').classList.add('hidden');
       setSpeed(1);
     });
@@ -2659,8 +2778,20 @@
   if ($('#pp-download-gif')) {
     $('#pp-download-gif').addEventListener('click', downloadPassportGIF);
   }
+  if ($('#pp-export-close')) {
+    $('#pp-export-close').addEventListener('click', closePassportExportPreview);
+  }
+  if ($('#pp-export-share')) {
+    $('#pp-export-share').addEventListener('click', async () => {
+      if (!activeExportFile || !navigator.share) return;
+      try {
+        await navigator.share({ files: [activeExportFile], title: 'Паспорт .solutions' });
+      } catch (_) {}
+    });
+  }
   if ($('#pp-restart')) {
     $('#pp-restart').addEventListener('click', () => {
+      closePassportExportPreview();
       $('#passport-modal').classList.add('hidden');
       openSetupModal();
     });
