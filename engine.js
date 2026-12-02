@@ -1981,6 +1981,40 @@
     soundBtn.addEventListener('click', () => {
       if (window.SOUND_API) window.SOUND_API.toggleMute();
       syncSoundBtn();
+      syncBgmBtn();
+    });
+  }
+
+  const bgmMuteBtn = $('#btn-bgm-mute');
+  const bgmDownBtn = $('#btn-bgm-down');
+  const bgmUpBtn = $('#btn-bgm-up');
+  const syncBgmBtn = () => {
+    if (!bgmMuteBtn || !window.SOUND_API) return;
+    const off = window.SOUND_API.isMuted() || window.SOUND_API.isBgmMuted();
+    bgmMuteBtn.classList.toggle('muted', off);
+    const volPct = Math.round(window.SOUND_API.getBgmVolume() * 100);
+    bgmMuteBtn.title = off ? 'Музыка выключена' : `Музыка (${volPct}%)`;
+  };
+  if (bgmMuteBtn) {
+    syncBgmBtn();
+    bgmMuteBtn.addEventListener('click', () => {
+      if (!window.SOUND_API) return;
+      window.SOUND_API.toggleBgmMute();
+      syncBgmBtn();
+    });
+  }
+  if (bgmDownBtn) {
+    bgmDownBtn.addEventListener('click', () => {
+      if (!window.SOUND_API) return;
+      window.SOUND_API.stepBgmVolume(-0.03);
+      syncBgmBtn();
+    });
+  }
+  if (bgmUpBtn) {
+    bgmUpBtn.addEventListener('click', () => {
+      if (!window.SOUND_API) return;
+      window.SOUND_API.stepBgmVolume(0.03);
+      syncBgmBtn();
     });
   }
 
