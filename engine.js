@@ -119,6 +119,9 @@
         botsBanned: 0
       },
       seenEvents: [],
+      lastEventDay: 0,
+      lastEventById: {},
+      lastMascotCraftDay: 0,
       unlockedProposalStages: [0],
       activeDrawer: null,
       hubFilter: 'all',
@@ -1525,12 +1528,29 @@
       maybeProactiveRoast();
     }
 
-    if (!dropEndedThisTick && !state.activeEvent && !state.activeDrop) {
-      const ev = DATA.semanticEvents.find((e) => !state.seenEvents.includes(e.id) && e.condition(state));
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const seasonProgress = state.day / targetDays;
+    const minEventGap = Math.max(3, Math.floor(targetDays / 8));
+    const canTriggerEvent = !dropEndedThisTick
+      && !state.activeEvent
+      && state.botAttackTicks === 0
+      && (state.day - (state.lastEventDay || 0)) >= minEventGap;
+
+    if (canTriggerEvent) {
+      const lastById = state.lastEventById || {};
+      const ev = DATA.semanticEvents.find((e) => {
+        if (e.repeatable) {
+          const cd = Math.max(6, Math.round(targetDays * (e.cooldownRatio || 0.25)));
+          const lastAt = lastById[e.id];
+          if (typeof lastAt === 'number' && (state.day - lastAt) < cd) return false;
+        } else if (state.seenEvents.includes(e.id)) {
+          return false;
+        }
+        return e.condition(state, seasonProgress);
+      });
       if (ev) triggerSemanticEvent(ev);
     }
 
-    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     const deadlineReached = !state.won && state.day >= targetDays;
     if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || deadlineReached) {
       state.gameOver = true;
@@ -1567,7 +1587,10 @@
     const evTitle = formatEventText(ev.title);
     const evDesc = formatEventText(ev.desc);
     if (!isRestore) {
-      if (!state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
+      if (!ev.repeatable && !state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
+      state.lastEventDay = state.day;
+      if (!state.lastEventById) state.lastEventById = {};
+      state.lastEventById[ev.id] = state.day;
       state.activeEvent = ev;
       addNews('СОБЫТИЕ', evTitle);
       playSfx('event');
@@ -1609,10 +1632,13 @@
     if (state.gameOver) return;
     if (window.MASCOT_API && window.MASCOT_API.wasRecentDrag && window.MASCOT_API.wasRecentDrag()) return;
     if (state.crafting && state.craftTarget) {
-      state.craftProgress = Math.min(100, state.craftProgress + 10);
-      spawnFX('+10% ПРОГРЕСС');
-      if (state.craftProgress >= 100) {
-        launchDropFromCraft();
+      if ((state.lastMascotCraftDay || 0) < state.day) {
+        state.lastMascotCraftDay = state.day;
+        state.craftProgress = Math.min(100, state.craftProgress + 3);
+        spawnFX('+3% ПОШИВ');
+        if (state.craftProgress >= 100) {
+          launchDropFromCraft();
+        }
       }
     } else if (state.lastMascotHypeDay < state.day) {
       state.lastMascotHypeDay = state.day;
@@ -1935,7 +1961,7 @@
     state.speed = s;
     [0, 1, 2].forEach((n) => $(`#spd-${n}`).classList.toggle('active', n === s));
     if (timer) clearInterval(timer);
-    if (s > 0) timer = setInterval(tick, s === 2 ? 800 : 1800);
+    if (s > 0) timer = setInterval(tick, s === 2 ? 1150 : 2200);
   }
 
   $('#spd-0').addEventListener('click', () => { playSfx('speed', { speed: 0 }); setSpeed(0); });

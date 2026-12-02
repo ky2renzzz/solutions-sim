@@ -59,11 +59,11 @@ window.SOLUTIONS_DATA = {
       }
     ],
     deadlines: {
-      min: 20,
-      max: 70,
+      min: 25,
+      max: 90,
       step: 5,
-      defaultDays: 40,
-      presets: [25, 35, 45, 60]
+      defaultDays: 45,
+      presets: [25, 45, 60, 80]
     },
     dailyCost: {
       base: 3500,
@@ -209,7 +209,7 @@ window.SOLUTIONS_DATA = {
   semanticEvents: [
     {
       id: 'ev_manifesto',
-      condition: (s) => s.day >= 4,
+      condition: (s, p) => p >= 0.08 && s.day >= 3,
       tag: 'Манифест',
       title: '{nickname}, какой тон задаёт .solutions на старте?',
       desc: 'Первые подписчики в Telegram спрашивают, чем бренд отличается от десятков локальных марок.',
@@ -230,7 +230,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_leak',
-      condition: (s) => s.day >= 8,
+      condition: (s, p) => p >= 0.18 && (s.dropsCount >= 1 || s.crafting),
       tag: 'Утечка',
       title: 'В Telegram слили сэмплы следующего дропа',
       desc: 'Кто-то сфотографировал образец на примерке. Аудитория активно обсуждает силуэт.',
@@ -251,7 +251,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_china_audit',
-      condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 1 && s.day >= 10,
+      condition: (s, p) => s.factoryId === 'china_oem' && s.dropsCount >= 1 && p >= 0.24,
       tag: 'Шэньчжэнь',
       title: 'Фабрика в Китае предлагает удешевить фурнитуру на 25%',
       desc: 'Можно сэкономить на замках YKK и ткани, но риск брака вырастет.',
@@ -270,7 +270,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_spb_craft',
-      condition: (s) => s.factoryId === 'spb_atelier' && s.dropsCount >= 1 && s.day >= 11,
+      condition: (s, p) => s.factoryId === 'spb_atelier' && s.dropsCount >= 1 && p >= 0.24,
       tag: 'Цех СПб',
       title: 'Старый закройщик в Питере предлагает ручную пронумерованную серию',
       desc: 'Трудоёмко, но коллекционеры ценят номерные бирки.',
@@ -289,7 +289,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_b2b',
-      condition: (s) => s.dropsCount >= 1 && s.day >= 14,
+      condition: (s, p) => s.dropsCount >= 1 && p >= 0.34,
       tag: 'Развилка',
       title: 'Крупный финтех-банк просит сшить им мерч-капсулу',
       desc: 'Платят щедро (+280k ₽), но этот выбор определит, кто вы для сцены, {nickname}: бизнес или андеграунд.',
@@ -310,7 +310,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_copycat',
-      condition: (s) => s.hype >= 58 && s.day >= 16,
+      condition: (s, p) => s.hype >= 58 && s.dropsCount >= 2 && p >= 0.42,
       tag: 'Плагиат',
       title: 'Маркетплейс-бренд скопировал ваш силуэт один в один',
       desc: 'Подделки продаются в 4 раза дешевле. Как реагирует .solutions?',
@@ -329,7 +329,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_resell_boom',
-      condition: (s) => s.loyalty >= 70 && s.hype >= 62 && s.day >= 18,
+      condition: (s, p) => s.loyalty >= 70 && s.hype >= 62 && s.dropsCount >= 2 && p >= 0.48,
       tag: 'Вторичка',
       title: 'На Grailed и Авито ваши вещи уходят в 2.5 раза дороже ритейла',
       desc: 'Спекулянты греют рынок. Подписчики злятся, но бренд становится статусом.',
@@ -348,7 +348,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_garage_museum',
-      condition: (s) => s.flags.includes('refused_bank') && s.day >= 20,
+      condition: (s, p) => s.flags.includes('refused_bank') && p >= 0.54,
       tag: 'Музей «Гараж»',
       title: 'После отказа банку вас заметил Музей «Гараж»',
       desc: 'Кураторы предлагают сделать лимитированную капсулу арт-объектов и униформы.',
@@ -368,7 +368,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_underground_clash',
-      condition: (s) => s.flags.includes('took_bank_b2b') && s.day >= 20,
+      condition: (s, p) => s.flags.includes('took_bank_b2b') && p >= 0.54,
       tag: 'Реакция сцены',
       title: 'Старые фанаты обвиняют .solutions в «продаже корпорациям»',
       desc: 'После банковского мерча в Telegram-чатах пошла волна критики.',
@@ -387,7 +387,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_deadline_pressure',
-      condition: (s) => s.profile && s.day >= Math.floor(s.profile.targetDays * 0.72) && s.stageIdx < 3,
+      condition: (s, p) => p >= 0.72 && s.stageIdx < 3,
       tag: 'Дедлайн',
       title: 'До обещанного срока ({targetDays} дн.) остаётся совсем немного, {nickname}',
       desc: 'Команда чувствует давление календаря. Нужно решить, как дожимать финал сезона.',
@@ -406,7 +406,7 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_forbes',
-      condition: (s) => s.stageIdx >= 2 && (s.day >= 24 || s.dropsCount >= 5),
+      condition: (s, p) => s.stageIdx >= 2 && (p >= 0.64 || s.dropsCount >= 5),
       tag: 'Forbes и ТОП50',
       title: 'Номинация в рейтинг Forbes «30 до 30» и «ТОП50»',
       desc: 'Медиа хотят вывести {nickname} и бренд в мейнстрим. Как вы используете момент?',
@@ -427,6 +427,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_queue',
+      repeatable: true,
+      cooldownRatio: 0.24,
       condition: (s) => s.deliveryQueue >= 60,
       tag: 'Логистика',
       title: 'Задержки доставки и толпа у .somewhere',
@@ -446,6 +448,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_defect',
+      repeatable: true,
+      cooldownRatio: 0.24,
       condition: (s) => s.quality < 66,
       tag: 'Контроль качества',
       title: 'Жалобы на кривую строчку и молнии с фабрики',
@@ -460,6 +464,69 @@ window.SOLUTIONS_DATA = {
           title: 'Назвать это «намеренной деконструкцией»',
           hint: 'Провальная отмазка: Комьюнити -14%, Качество -5%',
           fx: { loyalty: -14, quality: -5 }
+        }
+      ]
+    },
+    {
+      id: 'ev_burnout_crisis',
+      repeatable: true,
+      cooldownRatio: 0.25,
+      condition: (s) => s.burnout >= 78,
+      tag: 'Выгорание',
+      title: 'Студия на пределе: дизайнеры срывают правки',
+      desc: 'Усталость команды достигла 78%+. Без перезагрузки пострадает и скорость, и пошив.',
+      choices: [
+        {
+          title: 'Устроить выездную перезагрузку команды (-75k ₽)',
+          hint: 'Усталость -28%, Комьюнити +4%, Крафт +4',
+          fx: { cash: -75000, burnout: -28, loyalty: 4, dna: { craft: 4 } }
+        },
+        {
+          title: 'Дожать смену на кофе и энергетиках',
+          hint: 'Хайп +4%, но Качество -7%, Усталость +6%',
+          fx: { hype: 4, quality: -7, burnout: 6 }
+        }
+      ]
+    },
+    {
+      id: 'ev_hype_plateau',
+      repeatable: true,
+      cooldownRatio: 0.26,
+      condition: (s, p) => s.hype < 36 && s.dropsCount >= 1 && p >= 0.20,
+      tag: 'Охлаждение',
+      title: 'Лента остыла: аудитория почти не обсуждает .solutions',
+      desc: 'Хайп опустился ниже 36%. Нужен осознанный импульс, чтобы вернуть внимание сцены.',
+      choices: [
+        {
+          title: 'Запустить ночную расклейку постеров по городу (-45k ₽)',
+          hint: 'Хайп +14%, Андеграунд +8, Бюджет -45k ₽',
+          fx: { cash: -45000, hype: 14, dna: { underground: 8 } }
+        },
+        {
+          title: 'Выложить честный бэкстейдж-разбор тканей',
+          hint: 'Качество +5%, Комьюнити +6%, Хайп +6%',
+          fx: { quality: 5, loyalty: 6, hype: 6, dna: { craft: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_cash_crunch',
+      repeatable: true,
+      cooldownRatio: 0.28,
+      condition: (s, p) => s.cash < 240000 && p >= 0.16 && !s.activeDrop,
+      tag: 'Кассовый разрыв',
+      title: 'На счету меньше 240k ₽ — цех просит предоплату заранее',
+      desc: 'Оборотных средств впритык. Нужно честно решить, как закрыть кассовый разрыв.',
+      choices: [
+        {
+          title: 'Открыть закрытый предзаказ для своих (+180k ₽, Комьюнити -4%)',
+          hint: 'Срочный кэш +180k ₽ ценой нагрузки на доверие и усталость +8%',
+          fx: { cash: 180000, loyalty: -4, burnout: 8 }
+        },
+        {
+          title: 'Продать часть архивных сэмплов коллекционерам (+110k ₽)',
+          hint: 'Бюджет +110k ₽, Хайп -4%, Андеграунд +4',
+          fx: { cash: 110000, hype: -4, dna: { underground: 4 } }
         }
       ]
     }
