@@ -7,6 +7,7 @@
   const CFG = DATA.config;
   const STORAGE_KEY = 'solutions_sim_v4';
   const PROFILE_KEY = 'solutions_founder_profile_v1';
+  const ONBOARD_KEY = 'solutions_sim_onboarded_v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
   const playSfx = (name, opts) => {
@@ -337,6 +338,51 @@
       actEl.innerHTML = '';
       actEl.classList.add('hidden');
     }
+  }
+
+  function isOnboarded() {
+    try {
+      return localStorage.getItem(ONBOARD_KEY) === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function clearOnboardingPulse() {
+    document.querySelectorAll('.ob-pulse').forEach((el) => el.classList.remove('ob-pulse'));
+  }
+
+  function finishOnboarding() {
+    clearOnboardingPulse();
+    try {
+      localStorage.setItem(ONBOARD_KEY, '1');
+    } catch (_) {}
+  }
+
+  function showOnboardingTip(key, title, text, pulseSelector = null, markDone = false) {
+    if (isOnboarded()) return;
+    if (!state.seenOnboarding) state.seenOnboarding = [];
+    if (state.seenOnboarding.includes(key)) return;
+    state.seenOnboarding.push(key);
+    clearOnboardingPulse();
+    if (pulseSelector) {
+      const target = $(pulseSelector);
+      if (target) target.classList.add('ob-pulse');
+    }
+    setBubble(
+      title,
+      text,
+      `<button class="btn-mini" id="ob-skip-btn">Пропустить обучение</button>`,
+      true
+    );
+    const skipBtn = $('#ob-skip-btn');
+    if (skipBtn) {
+      skipBtn.addEventListener('click', () => {
+        finishOnboarding();
+        setBubble('.solutions', 'Окей, работаем без подсказок.', '', true);
+      });
+    }
+    if (markDone) finishOnboarding();
   }
 
   function launchDropFromCraft() {
@@ -1372,6 +1418,13 @@
     let dropEndedThisTick = false;
 
     if (state.crafting && state.craftTarget) {
+      if (state.dropsCount === 0) {
+        showOnboardingTip(
+          'first_craft',
+          'Пошив пошёл',
+          'Можешь включить скорость 2x вверху или тапнуть по мне (+3% к пошиву раз в день).'
+        );
+      }
       const fac = getFactory();
       const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
       const qtyFactor = 110 / (60 + state.craftTarget.total * 0.35);
@@ -1506,6 +1559,16 @@
       if (logis.crowdThreshold && state.deliveryQueue > logis.crowdThreshold) {
         state.loyalty = clamp(state.loyalty - 1);
       }
+    }
+
+    if (state.deliveryQueue >= 25) {
+      showOnboardingTip(
+        'first_queue_warn',
+        'Очередь доставки',
+        'Заказы копятся. Открой «Логистику» и найми курьера на мопеде, чтобы не ловить штрафы.',
+        '[data-tab="logistics"]',
+        true
+      );
     }
 
     const lim = CFG.limits;
@@ -3012,6 +3075,12 @@
       $('#setup-modal').classList.add('hidden');
       closeDrawer();
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
+      showOnboardingTip(
+        'open_drops',
+        'Первый шаг',
+        'Открой вкладку «Дропы», выбери силуэт, тираж и нажми «Начать пошив».',
+        '[data-tab="drops"]'
+      );
       renderHUD();
       setSpeed(1);
       playSfx('reset');
