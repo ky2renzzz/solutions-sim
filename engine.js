@@ -2607,39 +2607,82 @@
     return cloned;
   }
 
+  function renderPassportFallback(box, payload) {
+    if (!box) return;
+    const sigHtml = payload.signature
+      ? `<img class="pp-fb-sig" src="${payload.signature}" alt="Подпись" />`
+      : `<span>${payload.nick}</span>`;
+    box.innerHTML = `
+      <div class="pp-fallback-card">
+        <div class="pp-fb-top">
+          <span>.SOLUTIONS PASSPORT · ${payload.serial}</span>
+          <span class="pp-fb-grade">GRADE ${payload.grade}</span>
+        </div>
+        <div>
+          <div class="pp-fb-title">${payload.endingTitle}</div>
+          <div class="pp-fb-sub">${payload.nick} · ${payload.diffName} · ${payload.daysText}</div>
+        </div>
+        <div class="pp-fb-stats">
+          <div><span>КЭШ</span><strong>${payload.cashText}</strong></div>
+          <div><span>ХАЙП / КАЧ</span><strong>${payload.hype}% / ${payload.quality}%</strong></div>
+          <div><span>КОМЬЮНИТИ</span><strong>${payload.loyalty}%</strong></div>
+        </div>
+        <div class="pp-fb-foot">
+          <span>ДНК: ${payload.dna}</span>
+          ${sigHtml}
+        </div>
+      </div>
+    `;
+  }
+
   async function mountPassportLottie(theme, payload) {
     const box = $('#pp-lottie');
-    if (!box || !window.lottie) return;
+    if (!box) return;
     if (passportLottieAnim) {
       passportLottieAnim.destroy();
       passportLottieAnim = null;
     }
     box.innerHTML = '';
+    if (!window.lottie) {
+      renderPassportFallback(box, payload);
+      return;
+    }
     try {
       if (!passportBaseJson) {
         if (window.LOTTIE_DATA && window.LOTTIE_DATA.passport) {
           passportBaseJson = window.LOTTIE_DATA.passport;
         } else {
           const res = await fetch('assets/lottie/passport.json');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
           passportBaseJson = await res.json();
         }
       }
-      const adapted = prepareAdaptivePassportJson(passportBaseJson, theme, payload);
+      let animData = passportBaseJson;
+      try {
+        animData = prepareAdaptivePassportJson(passportBaseJson, theme, payload);
+      } catch (_) {
+        animData = JSON.parse(JSON.stringify(passportBaseJson));
+      }
       passportLottieAnim = window.lottie.loadAnimation({
         container: box,
         renderer: 'svg',
         loop: true,
         autoplay: true,
-        animationData: adapted
+        animationData: animData
       });
+      passportLottieAnim.addEventListener('DOMLoaded', () => {
+        if (passportLottieAnim) passportLottieAnim.goToAndPlay(0, true);
+      });
+      passportLottieAnim.addEventListener('data_failed', () => {
+        renderPassportFallback(box, payload);
+      });
+      setTimeout(() => {
+        if (!box.querySelector('svg') && !box.querySelector('.pp-fallback-card')) {
+          renderPassportFallback(box, payload);
+        }
+      }, 1200);
     } catch (_) {
-      passportLottieAnim = window.lottie.loadAnimation({
-        container: box,
-        renderer: 'svg',
-        loop: true,
-        autoplay: true,
-        ...lottieSourceOpts('passport')
-      });
+      renderPassportFallback(box, payload);
     }
   }
 

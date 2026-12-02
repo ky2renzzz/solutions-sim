@@ -94,36 +94,43 @@ body {
 }
 
 .brand { display: flex; align-items: center; gap: 10px; }
-.dot { width: 7px; height: 7px; background: var(--accent); animation: pulse 2.2s ease-in-out infinite; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 2.2s ease-in-out infinite; }
 .logo { font-size: 15px; font-weight: 700; letter-spacing: -0.04em; }
 .turn-badge {
   font-size: 11px;
   font-weight: 500;
-  padding: 2px 9px;
-  border: 1px solid var(--border-hi);
+  font-variant-numeric: tabular-nums;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--dim);
   transition: transform 0.35s var(--spring), border-color 0.25s var(--ease), color 0.25s var(--ease);
 }
 
-.speed-group { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.speed-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
 .spd-btn {
   font-family: var(--font);
   font-size: 10.5px;
   background: transparent;
   color: var(--dim);
   border: none;
-  border-right: 1px solid var(--border);
-  padding: 5px 8px;
+  border-radius: 999px;
+  padding: 4px 8px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 0.28s var(--ease), color 0.28s var(--ease), transform 0.35s var(--spring);
+  transition: background 0.25s var(--ease), color 0.25s var(--ease), transform 0.35s var(--spring);
 }
-.spd-btn:last-child { border-right: none; }
-.spd-btn:hover { color: var(--text); transform: scale3d(1.06, 1.06, 1); }
-.spd-btn:active { transform: scale3d(0.9, 0.9, 1); }
+.spd-btn:hover { color: var(--text); }
+.spd-btn:active { transform: scale3d(0.92, 0.92, 1); }
 .spd-btn.active { background: var(--accent); color: var(--accent-inv); font-weight: 600; }
 
 .ui-icon {
@@ -141,35 +148,55 @@ body {
   margin-right: 4px;
 }
 
-.hud-stats { display: flex; gap: 16px; flex-wrap: wrap; }
+.hud-stats { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .stat-pill {
   display: flex;
   align-items: baseline;
-  gap: 6px;
+  gap: 5px;
   transition: transform 0.35s var(--spring);
 }
 .stat-pill.stat-pop {
   animation: statLiquidPop 0.42s var(--spring);
 }
-.stat-pill .k { font-size: 11px; color: var(--dim); font-weight: 500; }
-.stat-pill .v { font-size: 13px; font-weight: 600; transition: color 0.25s var(--ease); }
+.stat-pill .k { font-size: 10.5px; color: var(--dim); font-weight: 500; }
+.stat-pill .v { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; transition: color 0.25s var(--ease); }
 
-.header-actions { display: flex; gap: 6px; }
+.header-actions { display: flex; align-items: center; gap: 4px; }
+.bgm-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  margin-right: 4px;
+}
+.bgm-ctrl .icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font-size: 12px;
+}
 .icon-btn {
   font-family: var(--font);
   font-size: 14px;
   line-height: 1;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: transparent;
   color: var(--dim);
   border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 4px 8px;
+  border-radius: 999px;
+  padding: 0;
   cursor: pointer;
   transition: color 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.38s var(--spring), background 0.25s var(--ease);
 }
-.icon-btn:hover { color: var(--text); border-color: var(--border-hi); transform: translate3d(0, -1px, 0) scale3d(1.08, 1.08, 1); }
-.icon-btn:active { transform: scale3d(0.88, 0.88, 1); }
-.icon-btn.muted { opacity: 0.55; }
+.icon-btn:hover { color: var(--text); border-color: var(--border); background: rgba(255, 255, 255, 0.04); }
+.icon-btn:active { transform: scale3d(0.9, 0.9, 1); }
+.icon-btn.muted { opacity: 0.45; }
 
 /* MAIN RADIAL STAGE (MASCOT STRICTLY IN CENTER) */
 .main-stage {
@@ -965,28 +992,98 @@ body {
   border: none;
   box-shadow: none;
   padding: 0;
-  perspective: 1100px;
   overflow: visible;
 }
 .passport-sticker-stage {
   position: relative;
   width: 100%;
-  height: 360px;
+  min-height: 340px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: transparent;
   overflow: visible;
-  transform-style: preserve-3d;
   transition: transform 0.16s ease-out;
-  animation: ppCardEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ppCardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .pp-lottie-full {
-  width: 500px;
-  height: 500px;
-  max-width: 100%;
+  width: min(460px, 100%);
+  height: min(460px, 85vw);
+  display: flex;
+  align-items: center;
+  justify-content: center;
   pointer-events: none;
-  filter: drop-shadow(0 22px 44px rgba(0,0,0,0.65));
+}
+.pp-lottie-full svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+.pp-fallback-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 20px;
+  border-radius: 18px;
+  background: var(--pp-card, #1c1d22);
+  color: var(--pp-ink, #f4f4f6);
+  border: 1px solid var(--pp-foil, rgba(255, 255, 255, 0.18));
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  pointer-events: auto;
+}
+.pp-fb-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: var(--pp-muted, #9a9da6);
+}
+.pp-fb-grade {
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--pp-accent, #fff);
+  color: #111;
+}
+.pp-fb-title {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.pp-fb-sub {
+  font-size: 13px;
+  color: var(--pp-muted, #9a9da6);
+}
+.pp-fb-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.1);
+  font-size: 12px;
+}
+.pp-fb-stats span {
+  display: block;
+  font-size: 10px;
+  color: var(--pp-muted, #9a9da6);
+}
+.pp-fb-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  color: var(--pp-muted, #9a9da6);
+}
+.pp-fb-sig {
+  max-height: 36px;
+  max-width: 120px;
+  object-fit: contain;
+  filter: brightness(1.1);
 }
 
 @keyframes ppCardEnter {
