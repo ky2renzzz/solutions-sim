@@ -27,45 +27,19 @@
     return map[name] || '';
   }
 
-  const STAGES = [
-    {
-      name: 'Этап 01 — Независимый старт',
-      goals: [
-        { label: 'Запустить первый дроп', check: (s) => s.dropsCount >= 1 },
-        { label: 'Расширить студию (2+ дизайнера)', check: (s) => s.designers >= 2 },
-        { label: 'Достичь 55% Хайпа', check: (s) => s.hype >= 55 }
-      ]
-    },
-    {
-      name: 'Этап 02 — Культ Telegram',
-      goals: [
-        { label: 'Выпустить 3 дропа', check: (s) => s.dropsCount >= 3 },
-        { label: 'Укрепить комьюнити (75%+)', check: (s) => s.loyalty >= 75 },
-        { label: 'Иметь 2+ курьеров на мопедах', check: (s) => s.mopeds >= 2 }
-      ]
-    },
-    {
-      name: 'Этап 03 — Индустрия и коллабы',
-      goals: [
-        { label: 'Накопить 2.50M ₽ бюджета', check: (s) => s.cash >= 2500000 },
-        { label: 'Поднять качество до 85%+', check: (s) => s.quality >= 85 },
-        { label: 'Выпустить 5 дропов', check: (s) => s.dropsCount >= 5 }
-      ]
-    },
-    {
-      name: 'Этап 04 — Икона .somewhere',
-      goals: [
-        { label: 'Капитал 5.00M ₽', check: (s) => s.cash >= 5000000 },
-        { label: 'Хайп 90%+', check: (s) => s.hype >= 90 },
-        { label: 'Выпустить 8 дропов', check: (s) => s.dropsCount >= 8 }
-      ]
-    }
-  ];
+  const STAGES = DATA.stages.map((st) => ({
+    name: st.name,
+    goals: st.goals.map((g) => ({
+      label: g.label,
+      check: DATA.stageChecks[g.check] || (() => false)
+    }))
+  }));
 
   function createInitialState(profileOverride = null) {
     const init = CFG.initial;
     const profile = profileOverride || {
       nickname: 'ANON',
+      surname: '',
       difficulty: 'standard',
       targetDays: CFG.deadlines.defaultDays,
       signature: '',
@@ -85,12 +59,15 @@
       factoryId: init.factoryId,
       logisticsId: init.logisticsId,
       dropsCount: 0,
+      dropsSold: 0,
+      dropsCompleted: 0,
       b2bCount: 0,
       b2bCooldownUntilDay: 0,
       lastBotAttackDay: 0,
       stageIdx: 0,
       won: false,
       passportShown: false,
+      seasonEnded: false,
       profile,
       brand: {
         strategyId: init.brandStrategyId,
@@ -104,20 +81,25 @@
       crafting: false,
       craftProgress: 0,
       craftTarget: null,
-      activeDrop: null,
+      activeDrops: [],
+      dropSeq: 0,
       botAttackTicks: 0,
+      botTargetId: null,
       botShield: false,
       deliveryQueue: 0,
       overloadDays: 0,
       lastMascotHypeDay: 0,
       flags: [],
       achievements: [],
+      actionCooldowns: {},
+      strategyCooldownUntilDay: 0,
       sys: {
         overpriceFails: 0,
         qualityStreak: 0,
         factoriesUsed: [],
         mopedDelivered: 0,
-        botsBanned: 0
+        botsBanned: 0,
+        proposalsAccepted: 0
       },
       seenEvents: [],
       lastEventDay: 0,
@@ -128,9 +110,11 @@
       hubFilter: 'all',
       hubDirty: false,
       proposals: DATA.stageProposals[0].map((p) => ({ ...p })),
-      news: [{ day: 1, tag: 'СТАРТ', text: `Операционный цикл .solutions запущен (${profile.nickname} · ${diff.name} · цель ${profile.targetDays} дн.).` }],
+      expiredProposals: 0,
+      news: [{ day: 1, tag: 'СТАРТ', text: `Операционный цикл .solutions запущен (${profile.nickname}${profile.surname ? ` ${profile.surname}` : ''} · ${diff.name} · цель ${profile.targetDays} дн.).` }],
       activeEvent: null,
-      gameOver: false
+      gameOver: false,
+      deathCause: null
     };
   }
 
@@ -155,7 +139,9 @@
 
   function calcDailyCost(s = state) {
     const diff = getDifficulty(s);
-    const raw = CFG.dailyCost.base + s.designers * CFG.dailyCost.perDesigner + s.mopeds * CFG.dailyCost.perMoped;
+    const dc = CFG.dailyCost;
+    let raw = dc.base + s.designers * dc.perDesigner + s.mopeds * dc.perMoped;
+    if (s.flags && s.flags.includes('invested')) raw *= dc.investorMult;
     return Math.round(raw * diff.dailyCostMult);
   }
 
@@ -286,7 +272,7 @@
       return;
     }
 
-    if (state.crafting || state.dropsCount > 0 || state.activeDrop) {
+    if (state.crafting || state.dropsCount > 0 || primaryDrop()) {
       markOnboardDone('ob_open_drops');
       markOnboardDone('ob_start_craft');
     }
@@ -294,7 +280,7 @@
     if (state.dropsCount >= 2 || state.stageIdx >= 1) markOnboardDone('ob_first_sale');
     if (state.mopeds >= 2) markOnboardDone('ob_queue_tip');
 
-    if (!state.crafting && state.dropsCount === 0 && !state.activeDrop) {
+    if (!state.crafting && state.dropsCount === 0 && !primaryDrop()) {
       if (state.activeDrawer !== 'drops' && !onboardState.done.includes('ob_open_drops')) {
         showOnboardStep('ob_open_drops', {
           tag: 'ШАГ 1/4 · ДРОПЫ',
@@ -327,7 +313,7 @@
       return;
     }
 
-    if (state.dropsCount === 1 && state.activeDrop && !onboardState.done.includes('ob_first_sale')) {
+    if (state.dropsCount >= 1 && primaryDrop() && !onboardState.done.includes('ob_first_sale')) {
       showOnboardStep('ob_first_sale', {
         tag: 'ШАГ 4/4 · ЭТАПЫ',
         text: 'Дроп в продаже! Зайди в «Студию» (найми 2-го дизайнера) и качай Хайп до 55% для Этапа 02.',
@@ -385,7 +371,33 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed.day === 'number' ? parsed : null;
+      if (!parsed || typeof parsed.day !== 'number') return null;
+      // Миграция старых сейвов: единичный activeDrop → массив activeDrops
+      if (parsed.activeDrop && !Array.isArray(parsed.activeDrops)) {
+        parsed.activeDrops = parsed.activeDrop.left > 0 ? [parsed.activeDrop] : [];
+        delete parsed.activeDrop;
+      }
+      if (!Array.isArray(parsed.activeDrops)) parsed.activeDrops = [];
+      if (!Array.isArray(parsed.unlockedProposalStages)) parsed.unlockedProposalStages = [0];
+      if (!Array.isArray(parsed.seenEvents)) parsed.seenEvents = [];
+      if (!Array.isArray(parsed.news)) parsed.news = [];
+      if (!Array.isArray(parsed.proposals)) parsed.proposals = [];
+      const allStageProps = Object.values(DATA.stageProposals || {}).flat();
+      parsed.proposals.forEach((p) => {
+        if (p && typeof p === 'object') {
+          delete p.locked;
+          delete p.lockedBy;
+          const def = allStageProps.find((x) => x.id === p.id);
+          if (def && def.blockedByB2b) p.blockedByB2b = true;
+        }
+      });
+      if (typeof parsed.expiredProposals !== 'number') parsed.expiredProposals = 0;
+      if (typeof parsed.lastEventById !== 'object' || parsed.lastEventById === null) parsed.lastEventById = {};
+      if (typeof parsed.actionCooldowns !== 'object' || parsed.actionCooldowns === null) parsed.actionCooldowns = {};
+      if (parsed.deathCause === 'deadline') parsed.deathCause = 'season_end';
+      if (typeof parsed.seasonEnded !== 'boolean') parsed.seasonEnded = parsed.deathCause === 'season_end';
+      if (parsed.deathCause === 'season_end') parsed.seasonEnded = true;
+      return parsed;
     } catch (_) {
       return null;
     }
@@ -400,15 +412,8 @@
   let fxSeq = 0;
   let lastThreatsSig = '';
 
-  const VISIBLE_FLAGS = {
-    office_meme: 'Офисный клерк',
-    strict_nda: 'Закрытый цех',
-    took_bank_b2b: 'Корпоративный контракт',
-    refused_bank: 'Независимый',
-    museum_collab: 'Музей «Гараж»',
-    mainstream_icon: 'Forbes 30 до 30',
-    cult_phantom: 'Фантом премии'
-  };
+  const VISIBLE_FLAGS = DATA.visibleFlags || {};
+  const DNA_AXES = DATA.dnaAxes || ['underground', 'craft', 'avantgarde', 'media'];
 
   function unlockAchievement(id) {
     if (!state.achievements) state.achievements = [];
@@ -423,19 +428,48 @@
     if (fx.quality) state.quality = clamp(state.quality + fx.quality);
     addNews('Награда', `Открыто достижение «${ach.title}» (${ach.reward})!`);
     spawnFX(`Награда: ${ach.title}`);
+    showAwardToast(ach);
     playSfx('achievement');
-    playArenaLottie('clap', 3200, 'achievement');
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('achievement');
   }
 
   function checkAchievements() {
-    if (!state.sys) state.sys = { overpriceFails: 0, qualityStreak: 0, factoriesUsed: [], mopedDelivered: 0, botsBanned: 0 };
-    if (state.sys.botsBanned >= 1) unlockAchievement('ach_bot_hunter');
-    if (state.sys.factoriesUsed.length >= 2) unlockAchievement('ach_multi_factory');
-    if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
-    if (state.flags.includes('mainstream_icon') || state.flags.includes('cult_phantom')) unlockAchievement('ach_forbes');
+    if (!state.sys) state.sys = { overpriceFails: 0, qualityStreak: 0, factoriesUsed: [], mopedDelivered: 0, botsBanned: 0, proposalsAccepted: 0 };
+    const f = state.flags || [];
+    // Лимитированная
+    if (f.includes('cult_phantom')) unlockAchievement('ach_phantom_award');
+    if (f.includes('museum_collab')) unlockAchievement('ach_museum_garage');
+    if (state.won && state.day <= 40) unlockAchievement('ach_speedrun_season');
     if (state.quality >= 85 && state.loyalty >= 85) unlockAchievement('ach_clean_rep');
+    // Топ
     if (state.won) unlockAchievement('ach_icon');
+    if (f.includes('mainstream_icon') || f.includes('cult_phantom')) unlockAchievement('ach_forbes');
+    if (f.includes('atelier_signed')) unlockAchievement('ach_atelier_artist');
+    if (state.cash >= 5000000) unlockAchievement('ach_cash_millionaire');
+    if (state.hype >= 95) unlockAchievement('ach_hype_95');
+    // Хорошая
+    if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
+    if (f.includes('refused_bank')) unlockAchievement('ach_refused_bank');
+    if (f.includes('press_shadow')) unlockAchievement('ach_press_shadow');
+    if ((state.sys.qualityStreak || 0) >= 3) unlockAchievement('ach_quality_streak');
+    if ((state.sys.botsBanned || 0) >= 1) unlockAchievement('ach_bot_hunter');
+    // Средняя
+    if ((state.sys.factoriesUsed || []).length >= 2) unlockAchievement('ach_multi_factory');
+    if (f.includes('press_cover')) unlockAchievement('ach_press_cover');
+    if ((state.sys.factoriesUsed || []).includes('spb_atelier')) unlockAchievement('ach_spb_craft');
+    if (f.includes('office_meme')) unlockAchievement('ach_office_meme');
+    if (f.includes('strict_nda')) unlockAchievement('ach_strict_nda');
+    if ((state.sys.proposalsAccepted || 0) >= 3) unlockAchievement('ach_proposals_3');
+    // Средне-слабая
+    if (f.includes('took_bank_b2b')) unlockAchievement('ach_bank_b2b');
+    if (f.includes('china_burned')) unlockAchievement('ach_china_burned');
+    if (f.includes('invested')) unlockAchievement('ach_invested');
+    if ((state.sys.overpriceFails || 0) >= 1) unlockAchievement('ach_overprice_lesson');
+    if ((state.stageIdx || 0) >= 1) unlockAchievement('ach_stage_2');
+    // Легчайшая
+    if (f.includes('manifesto_cult') || f.includes('manifesto_tech')) unlockAchievement('ach_first_manifesto');
+    if (state.crafting || (state.dropsCount || 0) >= 1) unlockAchievement('ach_first_craft');
+    if (state.botShield) unlockAchievement('ach_bot_shield');
   }
 
   function getFactory() {
@@ -450,21 +484,152 @@
     return DATA.dropFormats.find((f) => f.id === state.selectedFormatId) || DATA.dropFormats[0];
   }
 
+  function getFactoryById(id) {
+    return DATA.factories.find((f) => f.id === id) || DATA.factories[1];
+  }
+
+  function getProductById(id) {
+    return DATA.products.find((p) => p.id === id) || DATA.products[0];
+  }
+
+  function activeDrops() {
+    return Array.isArray(state.activeDrops) ? state.activeDrops : [];
+  }
+
+  function primaryDrop() {
+    return activeDrops()[0] || null;
+  }
+
+  // ── SEMANTIC DEMAND MODEL ─────────────────────────────────────────────
+  // Единый источник правды для прогноза (UI) и симуляции (tick).
+  // drop: { prodId, price, recPrice, effQuality, isCultPrice, isBadOverprice,
+  //         isDumping, isRepeat, formatId }
+  function productFit(s, prod) {
+    const bias = prod?.bias || {};
+    const dna = s.brand?.dna || {};
+    let num = 0;
+    let den = 0;
+    DNA_AXES.forEach((k) => {
+      const b = bias[k] || 0;
+      if (!b) return;
+      num += b * (dna[k] || 50);
+      den += Math.abs(b) * 100;
+    });
+    if (den === 0) return { mult: 1, fit: 0.5 };
+    const fit = num / den;
+    return { mult: 0.88 + fit * 0.24, fit };
+  }
+
+  function computeDailyDemand(s, drop) {
+    const e = CFG.economy;
+    const factors = [];
+    const rawRatio = drop.recPrice / Math.max(1, drop.price);
+    const priceFactor = Math.max(e.priceFactorMin, Math.min(e.priceFactorMax, rawRatio));
+    if (Math.abs(priceFactor - 1) > 0.01) {
+      factors.push({ label: priceFactor > 1 ? 'Цена ниже рынка' : 'Цена выше рынка', tag: 'цена', mult: priceFactor });
+    }
+    if (drop.isRepeat) factors.push({ label: 'Повтор силуэта подряд', tag: 'повтор', mult: e.repeatMult });
+    if (drop.isCultPrice) factors.push({ label: 'Культ/люкс-цена', tag: 'культ-цена', mult: e.cultPriceMult });
+    else if (drop.isBadOverprice) factors.push({ label: 'Оверпрайс', tag: 'оверпрайс', mult: e.overpriceMult });
+    const qualityMult = e.qualityBase + (drop.effQuality / 100) * e.qualityScale;
+    if (Math.abs(qualityMult - 1) > 0.01) {
+      factors.push({ label: `Качество дропа ${drop.effQuality}%`, tag: 'качество', mult: qualityMult });
+    }
+    let hiddenRepMult = 1;
+    if (s.sys && s.sys.qualityStreak >= e.hiddenQualityStreak) {
+      hiddenRepMult *= e.hiddenStreakMult;
+      factors.push({ label: 'Серия качественных дропов', tag: 'серия', mult: e.hiddenStreakMult });
+    }
+    if (s.sys && s.sys.overpriceFails >= e.hiddenOverpriceFails) {
+      hiddenRepMult *= e.hiddenOverpriceMult;
+      factors.push({ label: 'Шлейф оверпрайсов', tag: 'шлейф', mult: e.hiddenOverpriceMult });
+    }
+    let branchMult = 1;
+    const branchParts = [];
+    if (s.flags.includes('office_meme')) { branchMult *= 1.1; branchParts.push('офисный мем'); }
+    if (s.flags.includes('mainstream_icon')) { branchMult *= 1.15; branchParts.push('мейнстрим'); }
+    if (s.flags.includes('refused_bank') && drop.formatId === 'hunt') { branchMult *= 1.08; branchParts.push('независимость+охота'); }
+    if (s.flags.includes('press_cover')) { branchMult *= 1.06; branchParts.push('обложка прессы'); }
+    if (branchParts.length) factors.push({ label: branchParts.join(', '), tag: 'ветки', mult: branchMult });
+    const strat = getBrandStrategy(s);
+    if (Math.abs(strat.demandMult - 1) > 0.01) {
+      factors.push({ label: `Стратегия «${strat.name}»`, tag: 'стратегия', mult: strat.demandMult });
+    }
+    const prod = getProductById(drop.prodId);
+    const fit = productFit(s, prod);
+    if (Math.abs(fit.mult - 1) > 0.01) {
+      factors.push({ label: `Силуэт под ДНК аудитории`, tag: 'силуэт', mult: fit.mult });
+    }
+    const diff = getDifficulty(s);
+    if (Math.abs(diff.demandMult - 1) > 0.01) {
+      factors.push({ label: `Сложность «${diff.name}»`, tag: 'сложность', mult: diff.demandMult });
+    }
+    const base = e.demandBase + s.hype * e.hypeCoeff + s.loyalty * e.loyaltyCoeff;
+    let mult = priceFactor * (drop.isRepeat ? e.repeatMult : 1)
+      * (drop.isCultPrice ? e.cultPriceMult : (drop.isBadOverprice ? e.overpriceMult : 1))
+      * qualityMult * hiddenRepMult * branchMult * strat.demandMult * fit.mult * diff.demandMult;
+    const perDay = Math.max(e.minDailyDemand, Math.round(base * mult));
+    return { perDay, base, factors };
+  }
+
+  function estimateDrop(s, draft) {
+    // draft: { prodId, qty, price, formatId, effQuality, isCultPrice, isBadOverprice, isDumping, isRepeat }
+    const drop = { ...draft, recPrice: getProductById(draft.prodId).recPrice };
+    const dem = computeDailyDemand(s, drop);
+    const fmt = DATA.dropFormats.find((f) => f.id === draft.formatId) || DATA.dropFormats[0];
+    const prod = getProductById(draft.prodId);
+    const fac = getFactory();
+    const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
+    const remPerUnit = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
+    const logis = getLogistics();
+    const daysToSell = dem.perDay > 0 ? Math.ceil(draft.qty / dem.perDay) : CFG.limits.maxDropDays;
+    const netPerUnit = draft.price - remPerUnit - logis.costPerOrder;
+    return {
+      perDay: dem.perDay,
+      daysToSell,
+      netPerUnit,
+      estRevenue: draft.qty * (draft.price - remPerUnit),
+      estDelivery: draft.qty * logis.costPerOrder,
+      factors: dem.factors,
+      base: dem.base
+    };
+  }
+
+  function b2bBlocked(s = state) {
+    const act = CFG.actions.b2b;
+    return act.blockedFlag && (s.flags || []).includes(act.blockedFlag);
+  }
+
   function addNews(tag, text) {
     state.news.unshift({ day: state.day, tag, text });
     if (state.news.length > 35) state.news.pop();
     state.hubDirty = true;
   }
 
-  function spawnFX(text) {
+  let lastFxPopAt = -Infinity;
+  let lastFxPopSoftAt = -Infinity;
+
+  function spawnFX(text, forcedTone = '', opts = {}) {
     const layer = $('#fx-layer');
     if (!layer) return;
-    while (layer.children.length >= 4) {
-      layer.firstElementChild.remove();
+    const now = performance.now();
+    const soft = !!opts.soft;
+    const force = !!opts.force;
+    // Рутинные попы не должны сыпаться подряд и не перекрывают Lottie-праздник
+    if (!force && soft && (now - lastFxPopSoftAt < 4500 || arenaFxAnim)) return;
+    if (!force && now - lastFxPopAt < (soft ? 1600 : 350)) return;
+    if (!force && arenaFxAnim) return;
+    lastFxPopAt = now;
+    if (soft) lastFxPopSoftAt = now;
+    const pops = layer.querySelectorAll('.fx-pop');
+    for (let i = 0; i <= pops.length - 4; i++) {
+      pops[i].remove();
     }
     const el = document.createElement('div');
     el.className = 'fx-pop';
     el.textContent = text;
+    const tone = forcedTone || deltaClassForText(text);
+    if (tone) el.classList.add(tone);
     const slot = fxSeq % 5;
     fxSeq += 1;
     el.style.left = `${22 + slot * 13}%`;
@@ -475,6 +640,12 @@
 
   let arenaFxAnim = null;
   let arenaFxTimer = null;
+  let arenaFxCleanupTimer = null;
+  let lastArenaLottieEndedAt = -Infinity;
+  let lastArenaIntent = '';
+  let lastArenaIntentAt = -Infinity;
+  let activeArenaPriority = 0;
+  const lastLottiePlayedAt = {};
 
   function lottieSourceOpts(name) {
     const bundled = window.LOTTIE_DATA && window.LOTTIE_DATA[name];
@@ -484,28 +655,62 @@
     return { path: `assets/lottie/${name}.json` };
   }
 
-  let arenaFxCleanupTimer = null;
-  let lastArenaLottieEndedAt = 0;
-  let lastArenaIntent = '';
-  let lastArenaIntentAt = 0;
-  let activeArenaPriority = 0;
-
   const STICKER_SEMANTICS = {
-    cult:        { priority: 3, cooldownMs: 0 },
-    stage:       { priority: 3, cooldownMs: 4000 },
-    achievement: { priority: 2, cooldownMs: 3500 },
-    drop:        { priority: 1, cooldownMs: 3000 }
+    cult:        { priority: 4, cooldownMs: 0,     dedupMs: 0 },
+    stage:       { priority: 3, cooldownMs: 4000,  dedupMs: 5000 },
+    achievement: { priority: 2, cooldownMs: 6000,  dedupMs: 8000 },
+    drop:        { priority: 1, cooldownMs: 12000, dedupMs: 20000 }
   };
 
+  // Минимальный интервал между появлениями одной и той же анимации,
+  // даже если её вызвали разные события (clap = и этап, и награда)
+  const NAME_MIN_GAP_MS = {
+    clap: 12000,
+    celebrate: 20000
+  };
+
+  function arenaFxHost() {
+    return $('#fx-mascot') || $('#fx-layer');
+  }
+
+  function clearArenaLottie(updateEndedAt = false) {
+    if (arenaFxTimer) {
+      clearTimeout(arenaFxTimer);
+      arenaFxTimer = null;
+    }
+    if (arenaFxCleanupTimer) {
+      clearTimeout(arenaFxCleanupTimer);
+      arenaFxCleanupTimer = null;
+    }
+    if (arenaFxAnim) {
+      try { arenaFxAnim.destroy(); } catch (_) {}
+      arenaFxAnim = null;
+    }
+    const fx = arenaFxHost();
+    const scope = (fx && fx.closest('.mascot-arena')) || fx;
+    if (scope) {
+      scope.querySelectorAll('.fx-celebrate').forEach((node) => node.remove());
+    }
+    activeArenaPriority = 0;
+    if (updateEndedAt) {
+      lastArenaLottieEndedAt = performance.now();
+    }
+  }
+
   function playArenaLottie(name = 'celebrate', durationMs = 3600, intent = 'drop') {
-    const fx = $('#fx-layer');
+    const fx = arenaFxHost();
     if (!fx || !window.lottie || !name) return;
 
     const now = performance.now();
-    const sem = STICKER_SEMANTICS[intent] || { priority: 1, cooldownMs: 3000 };
+    const sem = STICKER_SEMANTICS[intent] || { priority: 1, cooldownMs: 3000, dedupMs: 4500 };
 
     // Semantic deduplication: avoid repeating the same intent back-to-back
-    if (intent === lastArenaIntent && now - lastArenaIntentAt < 6000) return;
+    if (sem.dedupMs > 0 && intent === lastArenaIntent && now - lastArenaIntentAt < sem.dedupMs) return;
+
+    // Одна и та же анимация не должна мигать подряд — минимум интервал по имени,
+    // независимо от intent (stage/achievement оба играют 'clap')
+    const nameGapMs = NAME_MIN_GAP_MS[name] || 0;
+    if (nameGapMs > 0 && now - (lastLottiePlayedAt[name] || -Infinity) < nameGapMs) return;
 
     // If a sticker is currently active, only interrupt if the new intent has strictly higher semantic priority
     if (arenaFxAnim && sem.priority <= activeArenaPriority) return;
@@ -513,44 +718,41 @@
     // Breathing room after the previous sticker finished (unless high-priority milestone)
     if (!arenaFxAnim && sem.priority < 3 && now - lastArenaLottieEndedAt < sem.cooldownMs) return;
 
-    activeArenaPriority = sem.priority;
-    lastArenaIntent = intent;
-    lastArenaIntentAt = now;
-
-    if (arenaFxTimer) { clearTimeout(arenaFxTimer); arenaFxTimer = null; }
-    if (arenaFxCleanupTimer) { clearTimeout(arenaFxCleanupTimer); arenaFxCleanupTimer = null; }
-    if (arenaFxAnim) {
-      arenaFxAnim.destroy();
-      arenaFxAnim = null;
-    }
-    const prev = fx.querySelector('.fx-celebrate');
-    if (prev) prev.remove();
+    clearArenaLottie(false);
 
     const el = document.createElement('div');
     el.className = 'fx-celebrate';
     fx.appendChild(el);
-    requestAnimationFrame(() => el.classList.add('is-visible'));
-    arenaFxAnim = window.lottie.loadAnimation({
-      container: el,
-      renderer: 'svg',
-      loop: false,
-      autoplay: true,
-      ...lottieSourceOpts(name)
+    requestAnimationFrame(() => {
+      if (el.isConnected) el.classList.add('is-visible');
     });
+
+    try {
+      arenaFxAnim = window.lottie.loadAnimation({
+        container: el,
+        renderer: 'svg',
+        loop: false,
+        autoplay: true,
+        ...lottieSourceOpts(name)
+      });
+    } catch (_) {
+      clearArenaLottie(false);
+      return;
+    }
+
+    activeArenaPriority = sem.priority;
+    lastArenaIntent = intent;
+    lastArenaIntentAt = now;
+    lastLottiePlayedAt[name] = now;
+
+    const safeDuration = Math.max(600, durationMs);
     arenaFxTimer = setTimeout(() => {
       el.classList.remove('is-visible');
       arenaFxTimer = null;
       arenaFxCleanupTimer = setTimeout(() => {
-        if (arenaFxAnim) {
-          arenaFxAnim.destroy();
-          arenaFxAnim = null;
-        }
-        el.remove();
-        activeArenaPriority = 0;
-        lastArenaLottieEndedAt = performance.now();
-        arenaFxCleanupTimer = null;
+        clearArenaLottie(true);
       }, 560);
-    }, durationMs);
+    }, safeDuration);
   }
 
   function setBubble(tag, text, actionsHtml = '', force = false) {
@@ -564,7 +766,10 @@
     }
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('speech');
     $('#bubble-tag').textContent = tag;
-    $('#bubble-text').textContent = text;
+    const bubbleTextEl = $('#bubble-text');
+    if (bubbleTextEl) {
+      bubbleTextEl.innerHTML = colorizeDeltas(String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    }
     const actEl = $('#bubble-actions');
     if (actionsHtml) {
       actEl.innerHTML = actionsHtml;
@@ -580,8 +785,15 @@
     state.crafting = false;
     state.craftProgress = 0;
 
-    state.activeDrop = { ...target, daysActive: 0 };
-    state.lastProdId = state.activeDrop.id;
+    state.dropSeq = (state.dropSeq || 0) + 1;
+    const drop = {
+      ...target,
+      uid: `${state.day}-${state.dropSeq}`,
+      daysActive: 0,
+      left: target.total
+    };
+    state.activeDrops.push(drop);
+    state.lastProdId = drop.id;
     state.craftTarget = null;
     state.dropsCount += 1;
 
@@ -592,48 +804,75 @@
     if (strat.loyaltyPerDrop) state.loyalty = clamp(state.loyalty + strat.loyaltyPerDrop);
     if (strat.hypePerDrop) state.hype = clamp(state.hype + strat.hypePerDrop);
     shiftDNA(strat.dnaBias);
-    if (target.isCultPrice) shiftDNA({ craft: 5, underground: 3 });
-    if (target.format.id === 'hunt') shiftDNA({ underground: 4, avantgarde: 3 });
+    if (drop.isCultPrice) shiftDNA({ craft: 5, underground: 3 });
+    if (drop.format.id === 'hunt') shiftDNA({ underground: 4, avantgarde: 3 });
 
     // Скрытые системные флаги и износ качества от дешёвого цеха / выгорания
-    if (!state.sys) state.sys = { overpriceFails: 0, qualityStreak: 0, factoriesUsed: [], mopedDelivered: 0, botsBanned: 0 };
-    if (!state.sys.factoriesUsed.includes(state.factoryId)) state.sys.factoriesUsed.push(state.factoryId);
+    if (!state.sys) state.sys = { overpriceFails: 0, qualityStreak: 0, factoriesUsed: [], mopedDelivered: 0, botsBanned: 0, proposalsAccepted: 0 };
+    const dropFactoryId = drop.factoryId || state.factoryId;
+    if (!state.sys.factoriesUsed.includes(dropFactoryId)) state.sys.factoriesUsed.push(dropFactoryId);
     if (target.effQuality >= 80) state.sys.qualityStreak += 1;
     else state.sys.qualityStreak = 0;
 
-    if (state.factoryId === 'china_oem') {
-      const qLoss = state.flags.includes('strict_nda') ? 1 : 4;
+    const dropFac = getFactoryById(dropFactoryId);
+    if (dropFactoryId === 'china_oem') {
+      let qLoss = state.flags.includes('strict_nda') ? 1 : 4;
+      if (state.flags.includes('china_burned')) qLoss += 3;
       state.quality = clamp(state.quality - qLoss);
-      if (qLoss > 1) addNews('Цех', `Китай OEM снизил среднее качество бренда (-${qLoss}% Качество).`);
+      if (qLoss > 1) addNews('Цех', `${dropFac.name} снизил среднее качество бренда (-${qLoss}% Качество).`);
     }
     if (state.burnout >= CFG.threats.burnout) {
       state.quality = clamp(state.quality - 4);
       addNews('Студия', 'Выгорание команды привело к ошибкам в лекалах (-4% Качество).');
     }
+    // Продукт с характером: солдаут доминирующей оси даёт свой бонус
+    const prod = getProductById(drop.id);
+    const bias = prod.bias || {};
+    let topAxis = null;
+    let topVal = -1;
+    DNA_AXES.forEach((k) => { if ((bias[k] || 0) > topVal) { topVal = bias[k] || 0; topAxis = k; } });
+    const soldoutAxisFx = {
+      underground: { loyalty: 4 },
+      craft: { quality: 3 },
+      avantgarde: { hype: 4 },
+      media: { hype: 3, loyalty: 2 }
+    };
+    const axisFx = topAxis ? soldoutAxisFx[topAxis] : null;
 
-    if (state.activeDrop.isCultPrice) {
+    if (drop.isBelowCost) {
+      state.loyalty = clamp(state.loyalty - 3);
+      addNews('Провал', `Цена на ${drop.name} не покрывает издержки — покупатели считывают это как демпинг (-3% Комьюнити).`);
+    }
+
+    if (drop.isCultPrice) {
       state.hype = clamp(state.hype + 6);
       state.loyalty = clamp(state.loyalty + 3);
       unlockAchievement('ach_cult_price');
-      addNews('Культ', `Дорогая цена на ${state.activeDrop.name} сработала! Аудитория сметает редкий релиз.`);
-      setBubble('Архив и культ', `Высокая цена на ${state.activeDrop.name} оправдана статусом и дефицитом!`);
-    } else if (state.activeDrop.isBadOverprice) {
+      addNews('Культ', `Дорогая цена на ${drop.name} сработала! Аудитория сметает редкий релиз.`);
+      setBubble('Архив и культ', `Высокая цена на ${drop.name} оправдана статусом и дефицитом!`);
+    } else if (drop.isBadOverprice) {
       state.sys.overpriceFails += 1;
       state.loyalty = clamp(state.loyalty - 10);
       state.hype = clamp(state.hype - 8);
-      addNews('Провал', `Аудитория возмущена оверпрайсом на ${state.activeDrop.name}!`);
-      setBubble('Провал', `Цена на ${state.activeDrop.name} не оправдана. Комьюнити хейтит дроп.`);
+      addNews('Провал', `Аудитория возмущена оверпрайсом на ${drop.name}!`);
+      setBubble('Провал', `Цена на ${drop.name} не оправдана. Комьюнити хейтит дроп.`);
       if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('overpriceFail');
-    } else if (state.activeDrop.isDumping) {
+    } else if (drop.isDumping) {
       state.hype = clamp(state.hype - 4);
-      addNews('Демпинг', `Слишком низкая цена на ${state.activeDrop.name} снизила статус бренда (-4% Хайп).`);
-      setBubble('Дроп в эфире', `Релиз ${state.activeDrop.name} открыт, но демпинг цены ударил по престижу.`);
+      addNews('Демпинг', `Слишком низкая цена на ${drop.name} снизила статус бренда (-4% Хайп).`);
+      setBubble('Дроп в эфире', `Релиз ${drop.name} открыт, но демпинг цены ударил по престижу.`);
     } else {
-      addNews('Релиз', `Дроп ${state.activeDrop.name} (${target.format.name}) вышел в продажу!`);
-      setBubble('Дроп в эфире', `Релиз ${state.activeDrop.name} открыт! Формат: ${target.format.name}.`);
+      addNews('Релиз', `Дроп ${drop.name} (${drop.format.name}, ${dropFac.name}) вышел в продажу! В продаже: ${activeDrops().length}.`);
+      setBubble('Дроп в эфире', `Релиз ${drop.name} открыт! Формат: ${drop.format.name}.`);
+    }
+    if (axisFx) {
+      if (axisFx.hype) state.hype = clamp(state.hype + axisFx.hype);
+      if (axisFx.loyalty) state.loyalty = clamp(state.loyalty + axisFx.loyalty);
+      if (axisFx.quality) state.quality = clamp(state.quality + axisFx.quality);
+      addNews('Характер вещи', `${drop.name} (${prod.name}) зашла своей аудитории: ${topAxis === 'underground' ? '+лояльность' : topAxis === 'craft' ? '+качество' : '+хайп'}.`);
     }
     spawnFX('DROP LIVE!');
-    if (state.activeDrop.isBadOverprice) {
+    if (drop.isBadOverprice) {
       playSfx('fail');
     } else {
       playSfx('dropLaunch');
@@ -661,6 +900,10 @@
     if (state.gameOver) return false;
     const act = CFG.actions[actionId];
     if (!act) return false;
+    if (act.cooldownDays) {
+      const until = (state.actionCooldowns && state.actionCooldowns[actionId]) || 0;
+      if (state.day < until) return false;
+    }
     const cost = act.cost || 0;
     if (cost > 0 && state.cash < cost) {
       spawnFX('МАЛО БЮДЖЕТА');
@@ -673,25 +916,27 @@
       state.burnout = clamp(state.burnout + act.burnout);
       addNews('Студия', `Нанят новый дизайнер (в команде ${state.designers}).`);
       setBubble('Студия', `Взяли ещё одного дизайнера (${state.designers}). Лекала пойдут быстрее.`);
-      spawnFX('+1 дизайнер');
-      playSfx('action');
-    } else if (actionId === 'qc') {
-      state.cash -= act.cost;
-      state.quality = clamp(state.quality + act.quality);
-      addNews('Цех', `Технолог усилил контроль качества: ${state.quality}%.`);
-      setBubble('Технолог', `Контроль на фабрике усилен. Качество: ${state.quality}%.`);
-      spawnFX(`+${act.quality}% качество`);
+      spawnFX('+1 дизайнер', '', { soft: true });
       playSfx('action');
     } else if (actionId === 'rest') {
       if (state.burnout < act.minBurnout) return false;
       state.cash -= act.cost;
       state.burnout = clamp(state.burnout + act.burnout);
+      if (act.cooldownDays) {
+        if (!state.actionCooldowns) state.actionCooldowns = {};
+        state.actionCooldowns[actionId] = state.day + act.cooldownDays;
+      }
       addNews('Студия', 'Дизайнеры перезагрузились. Усталость снижена.');
       setBubble('Студия', `Усталость упала до ${state.burnout}%. Готовы к новым дропам.`);
-      spawnFX(`${act.burnout}% усталость`);
+      spawnFX(`${act.burnout}% усталость`, '', { soft: true });
       playSfx('rest');
     } else if (actionId === 'b2b') {
       if (state.crafting || state.day < state.b2bCooldownUntilDay) return false;
+      if (b2bBlocked(state)) {
+        spawnFX('ЧЁРНЫЙ СПИСОК');
+        addNews('ihavefabrics', act.blockedNote + '.');
+        return false;
+      }
       const b2bPay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
       const b2bShort = fmtShort(b2bPay);
       state.cash += b2bPay;
@@ -713,7 +958,7 @@
       state.hype = clamp(state.hype + act.hype);
       addNews('Логистика', `На линию вышел ещё один мопед (всего ${state.mopeds}).`);
       setBubble('Логистика', `Выпустили на линию ещё один мопед (${state.mopeds}).`);
-      spawnFX('+1 мопед');
+      spawnFX('+1 мопед', '', { soft: true });
       playSfx('turbo');
     } else if (actionId === 'turbo') {
       if (state.deliveryQueue <= 0) return false;
@@ -724,15 +969,16 @@
       state.loyalty = clamp(state.loyalty + act.loyalty);
       addNews('Логистика', `Экспресс-разгрузка: доставлено ${sent} заказов.`);
       setBubble('Логистика', `Срочно развезли ${sent} коробок. Очередь разгружена.`);
-      spawnFX(`-${sent} шт.`);
+      spawnFX(`Очередь −${sent} шт.`, 'fx-good', { soft: true });
       playSfx('turbo');
     } else if (actionId === 'hunt') {
       state.cash -= act.cost;
-      state.hype = clamp(state.hype + act.hype);
+      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      state.hype = clamp(state.hype + hypeFx);
       state.loyalty = clamp(state.loyalty + act.loyalty);
       addNews('Telegram', 'Проведена уличная охота по координатам из канала.');
       setBubble('Telegram', 'Скинули координаты в канал. Живой ажиотаж!');
-      spawnFX(`+${act.hype}% хайп`);
+      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'shield') {
       if (state.botShield) return false;
@@ -746,24 +992,30 @@
       playSfx('banBots');
     } else if (actionId === 'collab') {
       state.cash -= act.cost;
-      state.hype = clamp(state.hype + act.hype);
+      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      state.hype = clamp(state.hype + hypeFx);
       state.quality = clamp(state.quality + act.quality);
       addNews('Коллаб', `Запущена арт-коллаборация (+${act.hype}% Хайп).`);
       setBubble('Коллаб', 'Запустили совместный арт-проект. Охваты выросли!');
-      spawnFX(`+${act.hype}% хайп`);
+      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'teaser') {
       state.cash -= act.cost;
-      state.hype = clamp(state.hype + act.hype);
+      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      state.hype = clamp(state.hype + hypeFx);
       addNews('Медиа', 'Выпущен загадочный тизер в Telegram.');
-      spawnFX(`+${act.hype}% хайп`);
+      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'audit') {
       state.cash -= act.cost;
       state.quality = clamp(state.quality + act.quality);
       addNews('Цех', 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
-      spawnFX(`+${act.quality}% качество`);
+      spawnFX(`+${act.quality}% качество`, '', { soft: true });
       playSfx('action');
+    }
+    if (act.cooldownDays) {
+      if (!state.actionCooldowns) state.actionCooldowns = {};
+      state.actionCooldowns[actionId] = state.day + act.cooldownDays;
     }
     return true;
   }
@@ -787,7 +1039,7 @@
         id: 't_burnout',
         title: `Творческое выгорание студии (${state.burnout}%)`,
         desc: 'Дизайнеры выдохлись: разработка концептов и лекал замедлилась вдвое.',
-        btn: `Отпуск студии (${fmtShort(acts.rest.cost)})`,
+        btn: `Отпуск студии (<span class="fx-bad">${fmtShort(acts.rest.cost)}</span>)`,
         canAfford: state.cash >= acts.rest.cost,
         action: () => performAction('rest')
       });
@@ -797,7 +1049,7 @@
         id: 't_queue',
         title: `Коллапс доставки (${state.deliveryQueue} шт.)`,
         desc: `После ${CFG.limits.overloadGraceDays} дней задержки начнутся возвраты (-${fmtShort(CFG.limits.overloadFine)}/день) и падение комьюнити.`,
-        btn: `Экспресс-вывоз (${fmtShort(acts.turbo.cost)})`,
+        btn: `Экспресс-вывоз (<span class="fx-bad">${fmtShort(acts.turbo.cost)}</span>)`,
         canAfford: state.cash >= acts.turbo.cost,
         action: () => performAction('turbo')
       });
@@ -807,7 +1059,7 @@
         id: 't_hype',
         title: `Опасное падение интереса (Хайп < ${th.hypeLow}%)`,
         desc: 'Аудитория забывает о бренде. Следующий дроп может не окупиться.',
-        btn: `Тизер в Telegram (${fmtShort(acts.teaser.cost)})`,
+        btn: `Тизер в Telegram (<span class="fx-bad">${fmtShort(acts.teaser.cost)}</span>)`,
         canAfford: state.cash >= acts.teaser.cost,
         action: () => performAction('teaser')
       });
@@ -817,7 +1069,7 @@
         id: 't_qc',
         title: `Критический уровень брака на фабрике (< ${th.qualityLow}%)`,
         desc: 'Покупатели недовольны пошивом. Необходим аудит производства.',
-        btn: `Аудит фабрики (${fmtShort(acts.audit.cost)})`,
+        btn: `Аудит фабрики (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)`,
         canAfford: state.cash >= acts.audit.cost,
         action: () => performAction('audit')
       });
@@ -847,7 +1099,9 @@
           // Открыть новые предложения этапа
           if (DATA.stageProposals[state.stageIdx] && !state.unlockedProposalStages.includes(state.stageIdx)) {
             state.unlockedProposalStages.push(state.stageIdx);
+            state.proposals = state.proposals.filter((p) => !p.locked);
             state.proposals.push(...DATA.stageProposals[state.stageIdx].map((p) => ({ ...p })));
+            state.hubDirty = true;
           }
           addNews('Этап', `Достигнут новый уровень: ${nextSt.name}! Появились новые предложения.`);
           setBubble('Новый этап', `Мы вышли на ${nextSt.name}. Во вкладке «Сводка» появились новые предложения.`);
@@ -872,14 +1126,18 @@
         else if (hasBank) styleSummary = 'Путь: Коммерческий дизайн-дом ihavefabrics';
 
         addNews('Финал', `Все этапы пройдены! ${styleSummary}.`);
-        setBubble(
-          'Культовый статус',
-          `Все 4 этапа пройдены! (${styleSummary}). Зафиксируйте финал и получите паспорт .solutions или продолжайте игру.`,
-          `<button class="btn-mini" id="bubble-passport-btn">Получить паспорт</button>`,
-          true
-        );
-        const ppBtn = $('#bubble-passport-btn');
-        if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
+        if (state.activeEvent) {
+          state._pendingWinBubble = styleSummary;
+        } else {
+          setBubble(
+            'Культовый статус',
+            `Все 4 этапа пройдены! (${styleSummary}). Зафиксируйте финал и получите паспорт .solutions или продолжайте игру.`,
+            `<button class="btn-mini" id="bubble-passport-btn">Получить паспорт</button>`,
+            true
+          );
+          const ppBtn = $('#bubble-passport-btn');
+          if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
+        }
         spawnFX('Культ .solutions');
         playSfx('win');
         playArenaLottie('celebrate', 4500, 'cult');
@@ -913,25 +1171,28 @@
     setStatText('#hud-loyalty', `${state.loyalty}%`);
     setStatText('#hud-burnout', `${state.burnout}%`);
 
-    $('#sub-drops').textContent = state.activeDrop
-      ? `Идёт дроп (${state.activeDrop.left} шт.)`
+    const drops = activeDrops();
+    const pd = primaryDrop();
+    $('#sub-drops').textContent = drops.length
+      ? `В продаже: ${drops.map((d) => d.name).join(' + ')}`
       : (state.crafting ? `Производство ${Math.round(state.craftProgress)}%` : `Дропов: ${state.dropsCount}`);
     $('#sub-team').textContent = `${fac.name} · Дизайнеры: ${state.designers}`;
     $('#sub-logistics').textContent = `${logis.name} · Очередь: ${state.deliveryQueue}`;
     $('#sub-community').textContent = `${getBrandStrategy(state).name} · ${state.loyalty}%`;
 
     const threats = getActiveThreats();
-    const threatsSig = threats.map((t) => `${t.id}:${t.title}`).join('|');
+    const threatsSig = threats.map((t) => `${t.id}:${t.title}:${t.canAfford ? 1 : 0}`).join('|');
     if (threatsSig !== lastThreatsSig) {
       lastThreatsSig = threatsSig;
       state.hubDirty = true;
     }
     const threatsCount = threats.length;
+    const activeProposals = state.proposals.filter((p) => !p.locked).length;
     $('#sub-hub').textContent = threatsCount > 0
-      ? `Угроз: ${threatsCount} · Предложений: ${state.proposals.length}`
-      : `Предложений: ${state.proposals.length} · Новостей: ${state.news.length}`;
+      ? `Угроз: ${threatsCount} · Предложений: ${activeProposals}`
+      : `Предложений: ${activeProposals} · Новостей: ${state.news.length}`;
 
-    const pct = state.crafting ? Math.round(state.craftProgress) : (state.activeDrop ? 100 : 0);
+    const pct = state.crafting ? Math.round(state.craftProgress) : (drops.length ? 100 : 0);
     $('#studio-bar').style.width = `${pct}%`;
 
     let mascotMood = 'idle';
@@ -939,7 +1200,7 @@
     else if (state.botAttackTicks > 0) mascotMood = 'alert';
     else if (state.burnout >= 75) mascotMood = 'burnout';
     else if (state.crafting) mascotMood = 'craft';
-    else if (state.activeDrop) mascotMood = 'drop';
+    else if (drops.length) mascotMood = 'drop';
 
     const arena = $('.mascot-arena');
     if (arena) arena.setAttribute('data-mood', mascotMood);
@@ -960,8 +1221,8 @@
       $('#char-status-text').textContent = 'Тревога: боты на сайте';
     } else if (state.burnout >= 80) {
       $('#char-status-text').textContent = `Выгорание студии (${state.burnout}%)`;
-    } else if (state.activeDrop) {
-      $('#char-status-text').textContent = `Дроп ${state.activeDrop.name}: ${state.activeDrop.left}/${state.activeDrop.total}`;
+    } else if (drops.length) {
+      $('#char-status-text').textContent = drops.map((d) => `${d.name}: ${d.left}/${d.total}`).join(' · ');
     } else if (state.crafting) {
       $('#char-status-text').textContent = `Цех (${fac.name}): ${pct}%`;
     } else {
@@ -970,6 +1231,25 @@
 
     const achCount = (state.achievements || []).length;
     if ($('#sub-awards')) $('#sub-awards').textContent = `Открыто: ${achCount} / ${DATA.achievements.length}`;
+  }
+
+  let drawerPointerActive = false;
+  const drawerBodyEl = $('#drawer-body');
+  if (drawerBodyEl) {
+    drawerBodyEl.addEventListener('pointerdown', () => { drawerPointerActive = true; });
+    const releaseDrawerPointer = () => {
+      if (!drawerPointerActive) return;
+      drawerPointerActive = false;
+      setTimeout(() => {
+        if (!drawerPointerActive && state.activeDrawer === 'hub' && state.hubDirty) {
+          state.hubDirty = false;
+          renderHubDrawer($('#drawer-body'));
+        }
+      }, 0);
+    };
+    window.addEventListener('pointerup', releaseDrawerPointer);
+    window.addEventListener('pointercancel', releaseDrawerPointer);
+    window.addEventListener('blur', releaseDrawerPointer);
   }
 
   function syncDrawerInPlace() {
@@ -981,26 +1261,46 @@
       const btn = $('#d-launch');
       if (!btn) return;
       const prod = DATA.products.find((p) => p.id === state.selectedProdId);
+      const draftQtyClamped = Math.min(state.draftQty, fac.maxBatch);
       const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
-      const upfrontCost = Math.round(unitCost * state.draftQty * fmt.upfrontMult);
-      btn.disabled = state.gameOver || state.crafting || state.activeDrop || state.cash < upfrontCost;
-      btn.textContent = state.activeDrop
-        ? 'Идёт текущий дроп...'
+      const upfrontCost = Math.round(unitCost * draftQtyClamped * fmt.upfrontMult) + (fmt.launchFee || 0);
+      const dropsFull = activeDrops().length >= CFG.limits.maxActiveDrops;
+      btn.disabled = state.gameOver || state.crafting || dropsFull || state.cash < upfrontCost;
+      btn.innerHTML = dropsFull
+        ? 'Витрина заполнена (2 дропа)'
         : state.crafting
           ? `Отшив (${Math.round(state.craftProgress)}%)`
-          : `Заказать отшив (${fmtShort(upfrontCost)})`;
+          : `Заказать отшив (<span class="fx-bad">${fmtShort(upfrontCost)}</span>)`;
     } else if (state.activeDrawer === 'team') {
       const acts = CFG.actions;
       if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < acts.hire.cost;
-      if ($('#d-qc')) $('#d-qc').disabled = state.gameOver || state.cash < acts.qc.cost;
-      if ($('#d-rest')) $('#d-rest').disabled = state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout;
+      if ($('#d-audit')) {
+        const aCd = (state.actionCooldowns && state.actionCooldowns.audit) || 0;
+        $('#d-audit').disabled = state.gameOver || state.cash < acts.audit.cost || state.day < aCd;
+      }
+      if ($('#d-rest')) {
+        const restCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.rest) || 0) - state.day);
+        $('#d-rest').disabled = state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0;
+        const restLabel = $('#d-rest').querySelector('span:first-child');
+        if (restLabel) {
+          restLabel.innerHTML = restCd > 0
+            ? `${acts.rest.label} (кулдаун ${restCd} дн.)`
+            : `${acts.rest.label} (<span class="fx-bad">${fmtShort(acts.rest.cost)}</span>)`;
+        }
+      }
       const b2b = $('#d-b2b');
       if (b2b) {
         const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
-        b2b.disabled = state.gameOver || state.crafting || cd > 0;
-        b2b.querySelector('span:first-child').textContent = cd > 0
-          ? `Контракт ihavefabrics (ждать ${cd} дн.)`
-          : acts.b2b.label;
+        const blocked = b2bBlocked(state);
+        b2b.disabled = state.gameOver || state.crafting || cd > 0 || blocked;
+        const labelEl = b2b.querySelector('span:first-child');
+        if (labelEl) {
+          labelEl.textContent = blocked
+            ? 'ihavefabrics: чёрный список'
+            : cd > 0
+              ? `Контракт ihavefabrics (ждать ${cd} дн.)`
+              : acts.b2b.label;
+        }
       }
     } else if (state.activeDrawer === 'logistics') {
       const acts = CFG.actions;
@@ -1008,10 +1308,25 @@
       if ($('#d-turbo')) $('#d-turbo').disabled = state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost;
     } else if (state.activeDrawer === 'community') {
       const acts = CFG.actions;
-      if ($('#d-hunt')) $('#d-hunt').disabled = state.gameOver || state.cash < acts.hunt.cost;
+      const cds = state.actionCooldowns || {};
+      const huntCd = Math.max(0, (cds.hunt || 0) - state.day);
+      const collabCd = Math.max(0, (cds.collab || 0) - state.day);
+      if ($('#d-hunt')) {
+        $('#d-hunt').disabled = state.gameOver || state.cash < acts.hunt.cost || huntCd > 0;
+        const huntLabel = $('#d-hunt').querySelector('span:first-child');
+        if (huntLabel) {
+          huntLabel.innerHTML = `${acts.hunt.label} (<span class="fx-bad">${fmtShort(acts.hunt.cost)}</span>)${huntCd > 0 ? ` · кулдаун ${huntCd} дн.` : ''}`;
+        }
+      }
       if ($('#d-shield')) $('#d-shield').disabled = state.gameOver || state.botShield || state.cash < acts.shield.cost;
-      if ($('#d-collab')) $('#d-collab').disabled = state.gameOver || state.cash < acts.collab.cost;
-    } else if (state.activeDrawer === 'hub' && state.hubDirty) {
+      if ($('#d-collab')) {
+        $('#d-collab').disabled = state.gameOver || state.cash < acts.collab.cost || collabCd > 0;
+        const collabLabel = $('#d-collab').querySelector('span:first-child');
+        if (collabLabel) {
+          collabLabel.innerHTML = `${acts.collab.label} (<span class="fx-bad">${fmtShort(acts.collab.cost)}</span>)${collabCd > 0 ? ` · кулдаун ${collabCd} дн.` : ''}`;
+        }
+      }
+    } else if (state.activeDrawer === 'hub' && state.hubDirty && !drawerPointerActive) {
       state.hubDirty = false;
       renderHubDrawer($('#drawer-body'));
     }
@@ -1102,56 +1417,80 @@
 
     if (state.activeDrawer === 'drops') {
       $('#drawer-title').textContent = 'Дропы и продукт';
-      const prod = DATA.products.find((p) => p.id === state.selectedProdId);
-      state.draftQty = Math.min(state.draftQty, fac.maxBatch);
-      const ndaBonus = state.flags.includes('strict_nda') ? 3 : 0;
-      const effQuality = clamp(state.quality + fac.qualityMod + ndaBonus);
+      const prod = getProductById(state.selectedProdId);
+      const draftQtyClamped = Math.min(state.draftQty, fac.maxBatch);
+      let effQuality = clamp(state.quality + fac.qualityMod + (state.flags.includes('strict_nda') ? 3 : 0));
+      if (state.flags.includes('manifesto_tech')) effQuality = clamp(effQuality + 2);
+      if (state.flags.includes('atelier_signed')) effQuality = clamp(effQuality + 2);
+      if (state.factoryId === 'china_oem' && state.flags.includes('china_burned')) effQuality = clamp(effQuality - 4);
+
+      const drops = activeDrops();
+      const dropsFull = drops.length >= CFG.limits.maxActiveDrops;
 
       const calcDropMetrics = () => {
         const pr = CFG.pricing;
         const logis = getLogistics();
-        const qty = state.draftQty;
+        const qty = draftQtyClamped;
         const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
         const totalCost = unitCost * qty;
-        const upfrontCost = Math.round(totalCost * fmt.upfrontMult);
+        const launchFee = fmt.launchFee || 0;
+        const upfrontCost = Math.round(totalCost * fmt.upfrontMult) + launchFee;
         const remainingUnitCost = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
 
         const isHighPrice = state.draftPrice > prod.recPrice * (pr.highMult + getBrandStrategy(state).priceTolBonus);
         const isDumping = state.draftPrice < prod.recPrice * pr.dumpingMult;
         const isBelowCost = state.draftPrice <= unitCost + logis.costPerOrder;
         const isArchiveLuxury = isHighPrice && qty <= pr.archiveMaxQty && effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype;
-        const isCultException = isHighPrice && ((state.loyalty >= pr.cultMinLoyalty && state.hype >= pr.cultMinHype) || state.flags.includes('cult_phantom') || state.flags.includes('museum_collab'));
+        const cultRelief = (getBrandStrategy(state).cultLoyaltyRelief || 0) + (state.flags.includes('manifesto_cult') ? 5 : 0) + (state.flags.includes('press_shadow') ? 3 : 0);
+        const isCultException = isHighPrice && ((state.loyalty >= pr.cultMinLoyalty - cultRelief && state.hype >= pr.cultMinHype) || state.flags.includes('cult_phantom') || state.flags.includes('museum_collab'));
         const isCultPrice = isArchiveLuxury || isCultException;
         const isBadOverprice = isHighPrice && !isCultPrice;
         const isRepeat = state.lastProdId === prod.id;
-        const disabled = state.gameOver || state.crafting || state.activeDrop || state.cash < upfrontCost;
+        const disabled = state.gameOver || state.crafting || dropsFull || state.cash < upfrontCost;
+
+        const forecast = estimateDrop(state, {
+          prodId: prod.id,
+          qty,
+          price: state.draftPrice,
+          formatId: fmt.id,
+          effQuality,
+          isCultPrice,
+          isBadOverprice,
+          isDumping,
+          isRepeat
+        });
 
         let statusNote = '';
         if (isCultException && !isArchiveLuxury) {
-          statusNote = `${uiIcon('star')}Исключение культа: высокая лояльность и статус заставляют аудиторию скупать даже дорогой дроп.`;
+          statusNote = `${uiIcon('star')}Исключение культа: лояльность и статус заставляют аудиторию скупать даже дорогой дроп.`;
         } else if (isArchiveLuxury) {
           statusNote = `${uiIcon('spark')}Архивный люкс: малый тираж, качество и хайп оправдывают высокую цену.`;
         } else if (isBadOverprice) {
           statusNote = `${uiIcon('warn')}Риск оверпрайса: нужен тираж ≤${pr.archiveMaxQty} и качество ${pr.archiveMinQual}%+ (либо культовый статус ${pr.cultMinLoyalty}%+ комьюнити).`;
         }
         if (isDumping) {
-          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Демпинг цены: слишком дёшево для бренда (-4% Хайп при запуске).`;
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Демпинг цены: слишком дёшево для бренда (<span class="fx-bad">-4% Хайп</span> при запуске).`;
         }
         if (isBelowCost) {
-          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Работа в минус: цена не покрывает себестоимость (${fmtMoney(unitCost)}) и доставку (${fmtMoney(logis.costPerOrder)}).`;
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Работа в минус: цена не покрывает себестоимость (${fmtMoney(unitCost)}) и доставку (${fmtMoney(logis.costPerOrder)}). При запуске <span class="fx-bad">-3% Комьюнити</span>.`;
         }
         if (isRepeat) {
-          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Повтор вещи подряд (-35% спроса).`;
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Повтор силуэта подряд (-35% спроса).`;
         }
         if (remainingUnitCost > 0) {
           statusNote += (statusNote ? '<br>' : '') + `Предзаказ: с каждой продажи фабрике уйдёт ${fmtMoney(remainingUnitCost)}/шт. (70% себестоимости).`;
         }
-        return { qty, unitCost, upfrontCost, remainingUnitCost, isCultPrice, isBadOverprice, isDumping, isRepeat, disabled, statusNote };
+        return { qty, unitCost, launchFee, upfrontCost, remainingUnitCost, isCultPrice, isBadOverprice, isDumping, isRepeat, disabled, statusNote, forecast };
       };
 
       const m = calcDropMetrics();
+      const activeListHtml = drops.length
+        ? `<div class="hub-card"><div class="hub-meta"><span>В продаже сейчас</span><span>${drops.length}/${CFG.limits.maxActiveDrops}</span></div>${drops.map((d) => `<div class="hub-desc"><strong>${d.name}</strong> — ${d.left}/${d.total} шт., ~${Math.max(1, Math.ceil(d.left / Math.max(1, computeDailyDemand(state, d).perDay)))} дн. до распродажи</div>`).join('')}</div>`
+        : '';
 
       body.innerHTML = `
+        ${activeListHtml}
+        <div class="hub-desc"><strong>${prod.name}</strong> — ${prod.note || ''}</div>
         <div class="pill-list">
           ${DATA.products.map((p) => `
             <button class="opt-pill ${p.id === state.selectedProdId ? 'active' : ''}" data-pid="${p.id}">${p.name}</button>
@@ -1162,18 +1501,22 @@
             <button class="opt-pill ${f.id === state.selectedFormatId ? 'active' : ''}" data-fmt="${f.id}">${f.name}</button>
           `).join('')}
         </div>
-        <div class="hub-desc">${fmt.desc} · Цех: <strong>${fac.name}</strong> (кач. ${effQuality}%)</div>
+        <div class="hub-desc">${fmt.desc} · Цех: <strong>${fac.name}</strong> (эфф. кач. ${effQuality}%) · запуск ${fmtMoney(fmt.launchFee || 0)}</div>
         <div class="range-row">
           <span class="muted">Тираж: <strong id="d-qty-val">${m.qty} шт.</strong></span>
-          <input id="d-qty" type="range" min="50" max="${fac.maxBatch}" step="50" value="${m.qty}" />
+          <input id="d-qty" type="range" min="50" max="${fac.maxBatch}" step="50" value="${state.draftQty}" />
         </div>
         <div class="range-row">
           <span class="muted">Цена: <strong id="d-price-val">${fmtMoney(state.draftPrice)}</strong> (рек. ${fmtShort(prod.recPrice)})</span>
           <input id="d-price" type="range" min="${CFG.pricing.min}" max="${CFG.pricing.max}" step="${CFG.pricing.step}" value="${state.draftPrice}" />
         </div>
+        <div class="hub-card" id="d-forecast">
+          <div class="hub-meta"><span>Прогноз спроса</span><span>~${m.forecast.perDay} шт/день</span></div>
+          <div class="hub-desc">≈ <strong>${m.forecast.daysToSell} дн.</strong> до распродажи · нетто <strong class="${m.forecast.netPerUnit >= 0 ? 'fx-good' : 'fx-bad'}">${fmtMoney(m.forecast.netPerUnit)}</strong>/шт · ~<span class="fx-good">${fmtShort(m.forecast.estRevenue)}</span></div>
+        </div>
         <div id="d-note" class="hub-desc ${m.statusNote ? '' : 'hidden'}" style="color:var(--text); border-left:2px solid var(--accent); padding-left:8px;">${m.statusNote}</div>
         <button id="d-launch" class="btn-primary full-w" ${m.disabled ? 'disabled' : ''}>
-          ${state.activeDrop ? 'Идёт текущий дроп...' : state.crafting ? `Отшив (${Math.round(state.craftProgress)}%)` : `Заказать отшив (${fmtShort(m.upfrontCost)})`}
+          ${dropsFull ? `Витрина заполнена (${drops.length}/${CFG.limits.maxActiveDrops})` : state.crafting ? `Отшив (${Math.round(state.craftProgress)}%)` : `Заказать отшив (<span class="fx-bad">${fmtShort(m.upfrontCost)}</span>)`}
         </button>
       `;
 
@@ -1189,13 +1532,22 @@
           noteEl.innerHTML = '';
           noteEl.classList.add('hidden');
         }
+        const fc = $('#d-forecast');
+        if (fc) {
+          const forecastEl = fc.querySelector('.hub-meta span:last-child');
+          if (forecastEl) forecastEl.textContent = `~${cur.forecast.perDay} шт/день`;
+          const forecastDesc = fc.querySelector('.hub-desc');
+          if (forecastDesc) {
+            forecastDesc.innerHTML = `≈ <strong>${cur.forecast.daysToSell} дн.</strong> до распродажи · нетто <strong class="${cur.forecast.netPerUnit >= 0 ? 'fx-good' : 'fx-bad'}">${fmtMoney(cur.forecast.netPerUnit)}</strong>/шт · ~<span class="fx-good">${fmtShort(cur.forecast.estRevenue)}</span>`;
+          }
+        }
         const btn = $('#d-launch');
         btn.disabled = cur.disabled;
-        btn.textContent = state.activeDrop
-          ? 'Идёт текущий дроп...'
+        btn.innerHTML = dropsFull
+          ? `Витрина заполнена (${drops.length}/${CFG.limits.maxActiveDrops})`
           : state.crafting
             ? `Отшив (${Math.round(state.craftProgress)}%)`
-            : `Заказать отшив (${fmtShort(cur.upfrontCost)})`;
+            : `Заказать отшив (<span class="fx-bad">${fmtShort(cur.upfrontCost)}</span>)`;
       };
 
       body.querySelectorAll('[data-pid]').forEach((b) => {
@@ -1233,18 +1585,21 @@
 
         state.craftTarget = {
           id: prod.id,
+          prodId: prod.id,
+          formatId: fmt.id,
           name: prod.name,
           total: cur.qty,
-          left: cur.qty,
           price: state.draftPrice,
           recPrice: prod.recPrice,
           remainingUnitCost: cur.remainingUnitCost,
           format: fmt,
+          factoryId: state.factoryId,
           effQuality,
           isCultPrice: cur.isCultPrice,
           isBadOverprice: cur.isBadOverprice,
           isDumping: cur.isDumping,
-          isRepeat: cur.isRepeat
+          isRepeat: cur.isRepeat,
+          isBelowCost: state.draftPrice <= cur.unitCost + getLogistics().costPerOrder
         };
 
         addNews('Производство', `Лекала переданы в ${fac.name}: ${prod.name} (${cur.qty} шт., ${fmt.name}).`);
@@ -1262,31 +1617,33 @@
       $('#drawer-title').textContent = 'Студия и фабрика';
       const acts = CFG.actions;
       const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
+      const b2bBlockedNow = b2bBlocked(state);
+      const restCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.rest) || 0) - state.day);
       const b2bPay = state.flags.includes('took_bank_b2b') ? acts.b2b.payBank : acts.b2b.payBase;
       const b2bShort = fmtShort(b2bPay);
       body.innerHTML = `
-        <div class="hub-desc"><strong>Фабрика (кто шьёт тираж):</strong></div>
+        <div class="hub-desc"><strong>Фабрика (кто шьёт тираж):</strong> <span class="muted">цех фиксируется за дропом в момент заказа</span></div>
         <div class="pill-list">
           ${DATA.factories.map((f) => `
             <button class="opt-pill ${f.id === state.factoryId ? 'active' : ''}" data-fac="${f.id}" ${state.gameOver ? 'disabled' : ''}>${f.name}</button>
           `).join('')}
         </div>
-        <div class="hub-desc">${fac.desc}</div>
+        <div class="hub-desc">${fac.desc}${state.factoryId === 'china_oem' && state.flags.includes('china_burned') ? ' <span class="fx-bad">(−4% качества после скандала с фурнитурой)</span>' : ''}</div>
         <button id="d-hire" class="act-btn" ${state.gameOver || state.cash < acts.hire.cost ? 'disabled' : ''}>
-          <span>${acts.hire.label} (${fmtShort(acts.hire.cost)})</span>
+          <span>${acts.hire.label} (<span class="fx-bad">${fmtShort(acts.hire.cost)}</span>)</span>
           <span class="muted">${acts.hire.desc}</span>
         </button>
-        <button id="d-qc" class="act-btn" ${state.gameOver || state.cash < acts.qc.cost ? 'disabled' : ''}>
-          <span>${acts.qc.label} (${fmtShort(acts.qc.cost)})</span>
-          <span class="muted">${acts.qc.desc}</span>
-        </button>
-        <button id="d-rest" class="act-btn" ${state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout ? 'disabled' : ''}>
-          <span>${acts.rest.label} (${fmtShort(acts.rest.cost)})</span>
+        <button id="d-rest" class="act-btn" ${state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0 ? 'disabled' : ''}>
+          <span>${restCd > 0 ? `${acts.rest.label} (кулдаун ${restCd} дн.)` : `${acts.rest.label} (<span class="fx-bad">${fmtShort(acts.rest.cost)}</span>)`}</span>
           <span class="muted">${acts.rest.desc}</span>
         </button>
-        <button id="d-b2b" class="act-btn" ${state.gameOver || state.crafting || cd > 0 ? 'disabled' : ''}>
-          <span>${cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : acts.b2b.label}</span>
-          <span class="muted">+${b2bShort}, +${acts.b2b.burnout}% Усталость, кулдаун ${acts.b2b.cooldownDays} дней</span>
+        <button id="d-audit" class="act-btn" ${state.gameOver || state.cash < acts.audit.cost ? 'disabled' : ''}>
+          <span>${acts.audit.label} (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)</span>
+          <span class="muted">${acts.audit.desc}</span>
+        </button>
+        <button id="d-b2b" class="act-btn" ${state.gameOver || state.crafting || cd > 0 || b2bBlockedNow ? 'disabled' : ''}>
+          <span>${b2bBlockedNow ? 'ihavefabrics: чёрный список' : cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : acts.b2b.label}</span>
+          <span class="muted">${b2bBlockedNow ? acts.b2b.blockedNote : `+<span class="fx-good">${b2bShort}</span>, <span class="fx-bad">+${acts.b2b.burnout}% Усталость</span>, кулдаун ${acts.b2b.cooldownDays} дней`}</span>
         </button>
       `;
 
@@ -1294,9 +1651,8 @@
         b.addEventListener('click', () => {
           if (state.gameOver) return;
           state.factoryId = b.dataset.fac;
-          const nf = getFactory();
-          state.draftQty = Math.min(state.draftQty, nf.maxBatch);
-          addNews('Цех', `Подрядчик переключён на: ${nf.name}.`);
+          state.draftQty = Math.min(state.draftQty, getFactory().maxBatch);
+          addNews('Цех', `Подрядчик для следующих дропов: ${getFactory().name}.`);
           renderHUD();
           renderDrawer();
         });
@@ -1311,8 +1667,8 @@
         });
       };
       bindTeamAct('#d-hire', 'hire');
-      bindTeamAct('#d-qc', 'qc');
       bindTeamAct('#d-rest', 'rest');
+      bindTeamAct('#d-audit', 'audit');
       bindTeamAct('#d-b2b', 'b2b');
     }
 
@@ -1329,11 +1685,11 @@
         </div>
         <div class="hub-desc">${logis.desc} (${logis.costPerOrder} ₽/шт.)</div>
         <button id="d-moped" class="act-btn" ${state.gameOver || state.cash < acts.moped.cost ? 'disabled' : ''}>
-          <span>${acts.moped.label} (${fmtShort(acts.moped.cost)})</span>
+          <span>${acts.moped.label} (<span class="fx-bad">${fmtShort(acts.moped.cost)}</span>)</span>
           <span class="muted">${acts.moped.desc}</span>
         </button>
         <button id="d-turbo" class="act-btn" ${state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost ? 'disabled' : ''}>
-          <span>${acts.turbo.label} (${fmtShort(acts.turbo.cost)})</span>
+          <span>${acts.turbo.label} (<span class="fx-bad">${fmtShort(acts.turbo.cost)}</span>)</span>
           <span class="muted">${acts.turbo.desc}</span>
         </button>
       `;
@@ -1361,22 +1717,21 @@
       const acts = CFG.actions;
       const strat = getBrandStrategy(state);
       const dna = state.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
-      const dnaLabels = [
-        { k: 'underground', label: 'Андеграунд' },
-        { k: 'craft', label: 'Крафт и люкс' },
-        { k: 'avantgarde', label: 'Авангард' },
-        { k: 'media', label: 'Медиа-шум' }
-      ];
+      const sw = CFG.strategySwitch;
+      const stratCd = Math.max(0, (state.strategyCooldownUntilDay || 0) - state.day);
+      const stratSwitching = !state.brand || state.brand.strategyId !== strat.id ? false : true;
+      const dnaLabels = DNA_AXES.map((k) => ({ k, label: (DATA.dnaLabels && DATA.dnaLabels[k]) || k }));
       body.innerHTML = `
-        <div class="hub-desc"><strong>Позиционирование бренда:</strong></div>
+        <div class="hub-desc"><strong>Позиционирование бренда:</strong> <span class="muted">смена курса стоит <span class="fx-bad">${fmtMoney(sw.cost)}</span> и бьёт по лояльности — выбирайте осознанно</span></div>
         <div class="pill-list">
           ${DATA.brandStrategies.map((s) => `
-            <button class="opt-pill ${s.id === strat.id ? 'active' : ''}" data-strat="${s.id}" ${state.gameOver ? 'disabled' : ''}>${s.name}</button>
+            <button class="opt-pill ${s.id === strat.id ? 'active' : ''}" data-strat="${s.id}" ${state.gameOver || state.cash < sw.cost || stratCd > 0 ? 'disabled' : ''}>${s.name}</button>
           `).join('')}
         </div>
         <div class="hub-desc">${strat.desc}</div>
+        ${stratCd > 0 ? `<div class="hub-desc muted">Кулдаун смены стратегии: ${stratCd} дн.</div>` : ''}
         <div class="dna-card">
-          <div class="hub-meta"><span>ДНК бренда</span><span>${state.profile?.nickname || 'ANON'}</span></div>
+          <div class="hub-meta"><span>ДНК бренда</span><span>${state.profile?.nickname || 'ANON'}${state.profile?.surname ? ` ${state.profile.surname}` : ''}</span></div>
           ${dnaLabels.map((d) => `
             <div class="dna-row">
               <span class="muted">${d.label}</span>
@@ -1385,16 +1740,16 @@
             </div>
           `).join('')}
         </div>
-        <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < acts.hunt.cost ? 'disabled' : ''}>
-          <span>${acts.hunt.label} (${fmtShort(acts.hunt.cost)})</span>
+        <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < acts.hunt.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.hunt) || 0) ? 'disabled' : ''}>
+          <span>${acts.hunt.label} (<span class="fx-bad">${fmtShort(acts.hunt.cost)}</span>)${state.day < ((state.actionCooldowns && state.actionCooldowns.hunt) || 0) ? ` · кулдаун ${((state.actionCooldowns && state.actionCooldowns.hunt) || 0) - state.day} дн.` : ''}</span>
           <span class="muted">${acts.hunt.desc}</span>
         </button>
         <button id="d-shield" class="act-btn" ${state.gameOver || state.botShield || state.cash < acts.shield.cost ? 'disabled' : ''}>
-          <span>${state.botShield ? 'Анти-бот защита активна' : `${acts.shield.label} (${fmtShort(acts.shield.cost)})`}</span>
+          <span>${state.botShield ? 'Анти-бот защита активна' : `${acts.shield.label} (<span class="fx-bad">${fmtShort(acts.shield.cost)}</span>)`}</span>
           <span class="muted">${acts.shield.desc}</span>
         </button>
-        <button id="d-collab" class="act-btn" ${state.gameOver || state.cash < acts.collab.cost ? 'disabled' : ''}>
-          <span>${acts.collab.label} (${fmtShort(acts.collab.cost)})</span>
+        <button id="d-collab" class="act-btn" ${state.gameOver || state.cash < acts.collab.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.collab) || 0) ? 'disabled' : ''}>
+          <span>${acts.collab.label} (<span class="fx-bad">${fmtShort(acts.collab.cost)}</span>)${state.day < ((state.actionCooldowns && state.actionCooldowns.collab) || 0) ? ` · кулдаун ${((state.actionCooldowns && state.actionCooldowns.collab) || 0) - state.day} дн.` : ''}</span>
           <span class="muted">${acts.collab.desc}</span>
         </button>
       `;
@@ -1402,11 +1757,18 @@
       body.querySelectorAll('[data-strat]').forEach((b) => {
         b.addEventListener('click', () => {
           if (state.gameOver) return;
-          if (!state.brand) state.brand = { strategyId: b.dataset.strat, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
-          state.brand.strategyId = b.dataset.strat;
+          const newId = b.dataset.strat;
+          if (!state.brand) state.brand = { strategyId: newId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
+          if (state.brand.strategyId === newId) return;
+          if (state.cash < sw.cost || state.day < (state.strategyCooldownUntilDay || 0)) return;
+          state.cash -= sw.cost;
+          state.strategyCooldownUntilDay = state.day + sw.cooldownDays;
+          state.brand.strategyId = newId;
+          state.loyalty = clamp(state.loyalty - sw.loyaltyHit);
+          state.hype = clamp(state.hype - sw.hypeHit);
           const ns = getBrandStrategy(state);
-          addNews('Бренд', `Стратегия бренда изменена на «${ns.name}».`);
-          setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}.`);
+          addNews('Бренд', `Ребрендинг: курс перестроен на «${ns.name}» (-${sw.loyaltyHit}% Комьюнити, кулдаун ${sw.cooldownDays} дн.).`);
+          setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}. Аудитория в шоке — лояльность просела.`);
           renderHUD();
           renderDrawer();
         });
@@ -1436,6 +1798,12 @@
         .map((f) => `<span class="flag-tag">${VISIBLE_FLAGS[f]}</span>`);
       if (state.botShield) visTags.push('<span class="flag-tag">Анти-бот защита</span>');
 
+      const sortedAchievements = [...DATA.achievements].sort((a, b) => {
+        const aOk = unlocked.includes(a.id) ? 0 : 1;
+        const bOk = unlocked.includes(b.id) ? 0 : 1;
+        return aOk - bOk;
+      });
+
       body.innerHTML = `
         ${(state.won || state.gameOver) ? `<button id="d-open-passport" class="btn-primary full-w" style="margin-bottom:10px;">Открыть паспорт .solutions</button>` : ''}
         <div class="hub-card">
@@ -1444,17 +1812,24 @@
             ${visTags.length ? visTags.join('') : '<span class="muted">Статусы появятся по ходу решений в событиях.</span>'}
           </div>
         </div>
-        ${DATA.achievements.map((a) => {
+        ${sortedAchievements.map((a) => {
         const ok = unlocked.includes(a.id);
         return `
             <div class="hub-card ${ok ? 'urgent' : ''}">
-              <div class="hub-meta"><span>${ok ? 'Получено' : 'Закрыто'}</span><span>${a.reward}</span></div>
+              <div class="hub-meta">
+                <span>${ok ? 'Получено' : 'Закрыто'}</span>
+                <span>${colorizeDeltas(a.reward)}</span>
+              </div>
               <div class="hub-title">${a.title}</div>
               <div class="hub-desc">${a.desc}</div>
+              ${ok ? `<div class="hub-actions"><button type="button" class="opt-pill" data-aw-sticker="${a.id}">Стикер</button></div>` : ''}
             </div>
           `;
       }).join('')}
       `;
+      body.querySelectorAll('[data-aw-sticker]').forEach((b) => {
+        b.addEventListener('click', () => openAwardStickerModal(b.dataset.awSticker));
+      });
       const ppOpenBtn = $('#d-open-passport');
       if (ppOpenBtn) ppOpenBtn.addEventListener('click', () => openPassportModal());
     }
@@ -1465,6 +1840,7 @@
   }
 
   function renderHubDrawer(body) {
+    const prevScrollTop = body.scrollTop;
     $('#drawer-title').textContent = 'Сводка и угрозы';
     const filters = [
       { id: 'all', label: 'Все' },
@@ -1485,28 +1861,39 @@
           <div class="hub-card urgent">
             <div class="hub-meta"><span>Угроза</span><span>Требует реакции</span></div>
             <div class="hub-title">${t.title}</div>
-            <div class="hub-desc">${t.desc}</div>
+            <div class="hub-desc">${colorizeDeltas(t.desc)}</div>
             <div class="hub-actions"><button class="btn-mini" data-threat="${t.id}" ${state.gameOver || !t.canAfford ? 'disabled' : ''}>${t.btn}</button></div>
           </div>
         `).join('');
       }
     }
 
+    const activeProposals = state.proposals.filter((p) => !p.locked);
     if (state.hubFilter === 'all' || state.hubFilter === 'proposals') {
-      if (state.proposals.length === 0 && state.hubFilter === 'proposals') {
-        cardsHtml += `<div class="hub-card"><div class="hub-title">Нет новых предложений</div><div class="hub-desc">Новые предложения откроются на следующем этапе.</div></div>`;
+      if (activeProposals.length === 0 && state.hubFilter === 'proposals') {
+        const noPropDesc = state.stageIdx >= STAGES.length - 1
+          ? 'Все предложения текущего сезона уже рассмотрены.'
+          : 'Новые предложения откроются на следующем этапе.';
+        cardsHtml += `<div class="hub-card"><div class="hub-title">Нет новых предложений</div><div class="hub-desc">${noPropDesc}</div></div>`;
       } else {
-        cardsHtml += state.proposals.map((p) => `
-          <div class="hub-card">
-            <div class="hub-meta"><span>Предложение</span><span>${(p.cash ?? 0) >= 0 ? (p.cash ? `+${fmtShort(p.cash)}` : '—') : fmtShort(p.cash)}</span></div>
+        cardsHtml += state.proposals.map((p) => {
+          const cantAfford = (p.cash || 0) < 0 && state.cash < Math.abs(p.cash);
+          const blockedByB2b = Boolean(p.blockedByB2b && b2bBlocked(state));
+          const isDisabled = state.gameOver || p.locked || cantAfford || blockedByB2b;
+          const okLabel = blockedByB2b ? 'Заблокировано' : cantAfford ? 'Мало бюджета' : 'Принять';
+          return `
+          <div class="hub-card${p.locked || blockedByB2b ? ' is-locked' : ''}">
+            <div class="hub-meta"><span>${p.locked ? 'Закрыто' : blockedByB2b ? 'Отозвано' : 'Предложение'}</span><span class="${(p.cash ?? 0) >= 0 ? 'fx-good' : 'fx-bad'}">${(p.cash ?? 0) >= 0 ? (p.cash ? `+${fmtShort(p.cash)}` : '—') : fmtShort(p.cash)}</span></div>
             <div class="hub-title">${p.title}</div>
-            <div class="hub-desc">${p.desc}</div>
+            <div class="hub-desc">${colorizeDeltas(p.desc)}${p.locked ? ` <span class="muted">(Закрыто: ${p.lockedBy || 'другой офертой'})</span>` : ''}${blockedByB2b ? ' <span class="muted">(Недоступно: ihavefabrics в чёрном списке)</span>' : ''}</div>
+            ${fxLabel(p, { skipCash: true }) ? `<div class="hub-desc">${fxLabel(p, { skipCash: true })}</div>` : ''}
             <div class="hub-actions">
-              <button class="btn-mini" data-prop-ok="${p.id}" ${state.gameOver ? 'disabled' : ''}>Принять</button>
-              <button class="opt-pill" data-prop-no="${p.id}" ${state.gameOver ? 'disabled' : ''}>Отклонить</button>
+              <button class="btn-mini" data-prop-ok="${p.id}" ${isDisabled ? 'disabled' : ''}>${okLabel}</button>
+              <button class="opt-pill" data-prop-no="${p.id}" ${state.gameOver || p.locked ? 'disabled' : ''}>Отклонить</button>
             </div>
           </div>
-        `).join('');
+        `;
+        }).join('');
       }
     }
 
@@ -1514,7 +1901,7 @@
       cardsHtml += state.news.slice(0, 10).map((n) => `
         <div class="hub-card">
           <div class="hub-meta"><span>${n.tag}</span><span>День ${String(n.day).padStart(2, '0')}</span></div>
-          <div class="hub-desc">${n.text}</div>
+          <div class="hub-desc">${colorizeDeltas(n.text)}</div>
         </div>
       `).join('');
     }
@@ -1529,8 +1916,6 @@
           <div class="hub-desc">• Решения в событиях открывают уникальные сюжетные ветки (Музей «Гараж», Forbes, конфликт сцены).</div>
         </div>
       `;
-      const ppOpenBtn = $('#d-open-passport');
-      if (ppOpenBtn) ppOpenBtn.addEventListener('click', () => openPassportModal());
     }
 
     body.innerHTML = `
@@ -1563,8 +1948,12 @@
       b.addEventListener('click', () => {
         if (state.gameOver) return;
         const p = state.proposals.find((x) => x.id === b.dataset.propOk);
-        if (!p) return;
-        if (p.cash < 0 && state.cash < Math.abs(p.cash)) {
+        if (!p || p.locked) return;
+        if (p.blockedByB2b && b2bBlocked(state)) {
+          spawnFX('ЧЁРНЫЙ СПИСОК');
+          return;
+        }
+        if ((p.cash || 0) < 0 && state.cash < Math.abs(p.cash)) {
           spawnFX('МАЛО БЮДЖЕТА');
           return;
         }
@@ -1575,26 +1964,53 @@
         if (p.burnout) state.burnout = clamp(state.burnout + p.burnout);
         if (p.dna) shiftDNA(p.dna);
         if (p.setFlag && !state.flags.includes(p.setFlag)) state.flags.push(p.setFlag);
+        if (state.sys) state.sys.proposalsAccepted = (state.sys.proposalsAccepted || 0) + 1;
         state.proposals = state.proposals.filter((x) => x.id !== p.id);
         addNews('СДЕЛКА', `Принято предложение: ${p.title}.`);
         spawnFX('СДЕЛКА ПРИНЯТА');
         playSfx('action');
         renderHUD();
         renderHubDrawer(body);
+        saveState();
       });
     });
 
     body.querySelectorAll('[data-prop-no]').forEach((b) => {
       b.addEventListener('click', () => {
         if (state.gameOver) return;
-        state.proposals = state.proposals.filter((x) => x.id !== b.dataset.propNo);
+        const pr = state.proposals.find((x) => x.id === b.dataset.propNo);
+        if (!pr || pr.locked) return;
+        state.proposals = state.proposals.filter((x) => x.id !== pr.id);
         playSfx('reject');
         renderHUD();
         renderHubDrawer(body);
+        saveState();
       });
     });
 
     mountDrawerHero('hub');
+    body.scrollTop = prevScrollTop;
+  }
+
+  // Семантический дирижёр событий: кандидаты — разблокированные по состоянию,
+  // с кулдаунами; выбирается событие с наивысшим приоритетом.
+  function semanticGates() {
+    const seen = new Set(state.seenEvents || []);
+    const lastById = state.lastEventById || {};
+    const candidates = [];
+    for (const ev of DATA.semanticEvents) {
+      if (!ev.repeatable && seen.has(ev.id)) continue;
+      if (ev.repeatable) {
+        const lastAt = lastById[ev.id];
+        const cd = ev.cooldownDays || 6;
+        if (typeof lastAt === 'number' && (state.day - lastAt) < cd) continue;
+      }
+      let ok = true;
+      try { ok = ev.condition(state); } catch (e) { ok = false; }
+      if (ok) candidates.push(ev);
+    }
+    candidates.sort((a, b) => (b.priority || 1) - (a.priority || 1));
+    return candidates;
   }
 
   function tick() {
@@ -1604,130 +2020,131 @@
     const dailyCost = calcDailyCost(state);
     state.cash -= dailyCost;
 
-    if (!state.crafting && !state.activeDrop && state.day % 2 === 0) {
+    const dropsNow = activeDrops();
+    const craftingBusy = !!(state.crafting && state.craftTarget);
+    const dropsFull = dropsNow.length >= CFG.limits.maxActiveDrops;
+
+    // Отдых: выгорание спадает только когда студия не шьёт и витрина не продаёт
+    if (!craftingBusy && dropsNow.length === 0 && state.day % 2 === 0) {
       state.burnout = clamp(state.burnout - 2);
     }
 
     let dropEndedThisTick = false;
 
-    if (state.crafting && state.craftTarget) {
-      const fac = getFactory();
+    // Производство идёт параллельно с продажами, но только если есть место на витрине
+    if (craftingBusy) {
+      const fac = getFactoryById(state.craftTarget.factoryId || state.factoryId);
       const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
       const qtyFactor = 110 / (60 + state.craftTarget.total * 0.35);
       state.craftProgress += (5 + state.designers * 3) * fac.speed * burnoutMult * qtyFactor;
       if (state.craftProgress >= 100) {
-        launchDropFromCraft();
+        if (dropsFull) {
+          state.craftProgress = 99.9;
+          if (state.day % 4 === 0) {
+            addNews('Цех', `Витрина заполнена (${CFG.limits.maxActiveDrops}/${CFG.limits.maxActiveDrops}) — ${state.craftTarget.name} ждёт места.`);
+          }
+        } else {
+          launchDropFromCraft();
+        }
       }
     }
 
-    if (state.activeDrop) {
-      state.activeDrop.daysActive += 1;
-      const rawRatio = state.activeDrop.recPrice / state.activeDrop.price;
-      const priceFactor = Math.max(0.45, Math.min(1.55, rawRatio));
-      const repeatMult = state.activeDrop.isRepeat ? 0.65 : 1;
-      const priceTierMult = state.activeDrop.isCultPrice ? 1.25 : (state.activeDrop.isBadOverprice ? 0.25 : 1);
-      const qualityMult = 0.6 + (state.activeDrop.effQuality / 100) * 0.6;
-      const hiddenRepMult = (state.sys && state.sys.qualityStreak >= 3 ? 1.15 : 1) * (state.sys && state.sys.overpriceFails >= 2 ? 0.85 : 1);
-      const branchMult = (state.flags.includes('office_meme') ? 1.1 : 1)
-        * (state.flags.includes('mainstream_icon') ? 1.15 : 1)
-        * (state.flags.includes('refused_bank') && state.activeDrop.format && state.activeDrop.format.id === 'hunt' ? 1.08 : 1);
-
-      const diff = getDifficulty(state);
-      const strat = getBrandStrategy(state);
-      const demand = Math.max(
-        2,
-        Math.round((4 + state.hype * 0.14 + state.loyalty * 0.08) * priceFactor * repeatMult * priceTierMult * qualityMult * hiddenRepMult * branchMult * diff.demandMult * strat.demandMult)
-      );
-
-      const sold = Math.min(state.activeDrop.left, demand);
-      const remPerUnit = state.activeDrop.remainingUnitCost || 0;
+    // Продажи по каждому активному дропу (до 2 одновременно)
+    for (const drop of dropsNow) {
+      drop.daysActive += 1;
+      const m = computeDailyDemand(state, drop);
+      const demand = Math.max(2, Math.round(m.perDay));
+      const sold = Math.min(drop.left, demand);
+      const remPerUnit = drop.remainingUnitCost || 0;
       if (sold > 0) {
-        const netRev = sold * (state.activeDrop.price - remPerUnit);
-        state.activeDrop.left -= sold;
+        const netRev = sold * (drop.price - remPerUnit);
+        drop.left -= sold;
         state.cash += netRev;
         state.deliveryQueue += sold;
-        spawnFX(`${netRev >= 0 ? '+' : ''}${fmtShort(netRev)}`);
+        state.dropsSold = (state.dropsSold || 0) + sold;
+        spawnFX(`${netRev >= 0 ? '+' : ''}${fmtShort(netRev)}`, '', { soft: true });
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('sale');
       }
 
-      // Охота защищена от ботов
-      const isHunt = state.activeDrop.format && state.activeDrop.format.id === 'hunt';
-      const botCfg = CFG.bots;
-      let botSnipedOut = false;
-      if (state.botAttackTicks > 0) {
+      // Боты бьют по самому ликвидному живому дропу
+      const victim = primaryDrop();
+      if (state.botAttackTicks > 0 && drop === victim) {
         state.botAttackTicks -= 1;
         if (state.botAttackTicks === 0) {
-          const sniped = Math.min(state.activeDrop.left, botCfg.snipeMax);
+          const sniped = Math.min(drop.left, CFG.bots.snipeMax);
           if (sniped > 0) {
-            state.activeDrop.left -= sniped;
-            state.cash += sniped * (state.activeDrop.price - remPerUnit);
+            drop.left -= sniped;
+            state.cash += sniped * (drop.price - remPerUnit);
             state.deliveryQueue += sniped;
+            state.dropsSold = (state.dropsSold || 0) + sniped;
           }
-          state.loyalty = clamp(state.loyalty + botCfg.loyaltyPenalty);
-          state.hype = clamp(state.hype + botCfg.hypePenalty);
-          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа. Комьюнити в ярости (${botCfg.loyaltyPenalty}%).`);
+          state.loyalty = clamp(state.loyalty + CFG.bots.loyaltyPenalty);
+          state.hype = clamp(state.hype + CFG.bots.hypePenalty);
+          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
           setBubble('Тревога', 'Боты-реселлеры скупили часть дропа. Лояльность упала.', '', true);
-          if (state.activeDrop.left <= 0) botSnipedOut = true;
-        }
-      } else if (
-        !isHunt &&
-        !state.botShield &&
-        state.hype >= (getDifficulty(state).botMinHype || botCfg.minHype) &&
-        state.activeDrop.left > botCfg.minLeft &&
-        state.activeDrop.daysActive >= 1 &&
-        (state.day - (state.lastBotAttackDay || 0)) >= botCfg.cooldownDays
-      ) {
-        state.botAttackTicks = botCfg.attackTicks;
-        state.lastBotAttackDay = state.day;
-        playSfx('botAttack');
-        if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('botAttack');
-        addNews('Угроза', 'Высокий хайп без защиты привлёк ботов-реселлеров!');
-        setBubble(
-          'Атака ботов',
-          `Боты скупают дроп! Заблокируй их за ${botCfg.attackTicks} тика.`,
-          `<button class="btn-mini" id="bubble-ban-btn">Забанить ботов</button>`,
-          true
-        );
-        const banBtn = $('#bubble-ban-btn');
-        if (banBtn) {
-          banBtn.addEventListener('click', () => {
-            banBots();
-            renderHUD();
-            syncDrawerInPlace();
-          });
         }
       }
 
-      if (state.activeDrop.left <= 0) {
-        if (botSnipedOut) {
-          addNews('Срыв дропа', `Остатки ${state.activeDrop.name} полностью выкупили боты.`);
-          setBubble('Тревога', `Остатки ${state.activeDrop.name} выкупили боты-реселлеры. Солдаут не засчитан.`, '', true);
-          playSfx('fail');
-          if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('badMove');
-        } else {
-          const soldOutHype = Math.max(3, Math.min(10, Math.round(state.activeDrop.total / 25)));
-          state.hype = clamp(state.hype + soldOutHype);
-          unlockAchievement('ach_first_soldout');
-          addNews('Sold Out', `Полный солдаут ${state.activeDrop.name} (+${soldOutHype}% Хайп)!`);
-          setBubble('Sold Out', `Полный солдаут ${state.activeDrop.name}! Хайп вырос на +${soldOutHype}%.`);
-          playSfx('soldOut');
-          playArenaLottie('celebrate', 3600, 'drop');
-          if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('dropLaunch');
+      if (drop.left <= 0) {
+        const soldOutHype = Math.max(3, Math.min(10, Math.round(drop.total / 25)));
+        state.hype = clamp(state.hype + soldOutHype);
+        state.dropsCompleted = (state.dropsCompleted || 0) + 1;
+        addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
+        setBubble('Sold Out', `Полный солдаут ${drop.name}! Хайп вырос на +${soldOutHype}%.`, '', true);
+        playSfx('soldOut');
+        unlockAchievement('ach_first_soldout');
+        if (state.dropsCompleted === 1 || state.dropsCompleted % 5 === 0) {
+          playArenaLottie('drop', 2800, 'drop');
         }
-        state.activeDrop = null;
-        state.botAttackTicks = 0;
+        if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('dropLaunch');
         dropEndedThisTick = true;
-        if (state.activeDrawer === 'drops') renderDrawer();
-      } else if (state.activeDrop.daysActive >= CFG.limits.maxDropDays) {
-        const unsold = state.activeDrop.left;
-        addNews('Неликвид', `Дроп ${state.activeDrop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
-        setBubble('Неликвид', `Срок дропа ${state.activeDrop.name} вышел. ${unsold} шт. остались нераспроданными.`);
+      } else if (drop.daysActive >= CFG.limits.maxDropDays) {
+        const unsold = drop.left;
+        addNews('Неликвид', `Дроп ${drop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
+        setBubble('Неликвид', `Срок дропа ${drop.name} вышел. ${unsold} шт. остались нераспроданными.`, '', true);
         playSfx('fail');
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('unsold');
-        state.activeDrop = null;
-        state.botAttackTicks = 0;
         dropEndedThisTick = true;
-        if (state.activeDrawer === 'drops') renderDrawer();
+      }
+    }
+
+    // Чистим завершённые дропы
+    if (dropEndedThisTick) {
+      state.activeDrops = (state.activeDrops || []).filter((d) => d.left > 0 && d.daysActive < CFG.limits.maxDropDays);
+      state.botAttackTicks = 0;
+      if (state.activeDrawer === 'drops') renderDrawer();
+    }
+
+    // Атака ботов: цель — самый ликвидный живой дроп
+    const botVictim = primaryDrop();
+    if (
+      botVictim &&
+      state.botAttackTicks === 0 &&
+      !state.botShield &&
+      (botVictim.format && botVictim.format.id) !== 'hunt' &&
+      state.hype >= (getDifficulty(state).botMinHype || CFG.bots.minHype) &&
+      botVictim.left > CFG.bots.minLeft &&
+      botVictim.daysActive >= 1 &&
+      (state.day - (state.lastBotAttackDay || 0)) >= CFG.bots.cooldownDays
+    ) {
+      state.botAttackTicks = CFG.bots.attackTicks;
+      state.lastBotAttackDay = state.day;
+      playSfx('botAttack');
+      if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('botAttack');
+      addNews('Угроза', `Высокий хайп без защиты привлёк ботов-реселлеров — цель: ${botVictim.name}!`);
+      setBubble(
+        'Атака ботов',
+        `Боты скупают ${botVictim.name}! Заблокируй их за ${CFG.bots.attackTicks} тика.`,
+        `<button class="btn-mini" id="bubble-ban-btn">Забанить ботов</button>`,
+        true
+      );
+      const banBtn = $('#bubble-ban-btn');
+      if (banBtn) {
+        banBtn.addEventListener('click', () => {
+          banBots();
+          renderHUD();
+          syncDrawerInPlace();
+        });
       }
     }
 
@@ -1759,7 +2176,9 @@
       state.overloadDays = 0;
     }
 
-    if (state.day % 5 === 0 && !state.activeDrop && !state.crafting) {
+    // Угасание хайпа: только когда нет ни продаж, ни производства, ни заказов в пути
+    const dropsLive = activeDrops().length;
+    if (state.day % 5 === 0 && dropsLive === 0 && !craftingBusy && state.deliveryQueue === 0) {
       state.hype = clamp(state.hype - 1);
     }
 
@@ -1767,41 +2186,54 @@
       maybeProactiveRoast();
     }
 
-    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    const seasonProgress = state.day / targetDays;
-    const minEventGap = Math.max(3, Math.floor(targetDays / 8));
+    // Дирижёр событий: разблокированные по состоянию, приоритетные
     const canTriggerEvent = !dropEndedThisTick
       && !state.activeEvent
       && state.botAttackTicks === 0
-      && (state.day - (state.lastEventDay || 0)) >= minEventGap;
+      && (state.day - (state.lastEventDay || 0)) >= 3;
 
     if (canTriggerEvent) {
-      const lastById = state.lastEventById || {};
-      const ev = DATA.semanticEvents.find((e) => {
-        if (e.repeatable) {
-          const cd = Math.max(6, Math.round(targetDays * (e.cooldownRatio || 0.25)));
-          const lastAt = lastById[e.id];
-          if (typeof lastAt === 'number' && (state.day - lastAt) < cd) return false;
-        } else if (state.seenEvents.includes(e.id)) {
-          return false;
-        }
-        return e.condition(state, seasonProgress);
-      });
+      const ev = semanticGates()[0];
       if (ev) triggerSemanticEvent(ev);
     }
 
-    const deadlineReached = !state.won && state.day >= targetDays;
-    if (state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || deadlineReached) {
+    const lastStage = STAGES[STAGES.length - 1];
+    const finalStageDone = state.stageIdx >= STAGES.length - 1
+      && lastStage.goals.every((g) => g.check(state));
+    const won = state.won || finalStageDone;
+    const burnoutDead = state.burnout >= lim.maxBurnout;
+    const seasonReached = state.day >= (state.profile?.targetDays || CFG.deadlines.defaultDays);
+    const catastrophic = state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || burnoutDead;
+    if (catastrophic || seasonReached) {
       state.gameOver = true;
-      setSpeed(0);
-      playSfx('gameOver');
-      const reason = state.cash < lim.bankruptCash
-        ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
+      state.seasonEnded = !catastrophic;
+      state.deathCause = state.cash < lim.bankruptCash
+        ? 'bankrupt'
         : state.loyalty <= lim.minLoyalty
-          ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
-          : `Срок сезона (${targetDays} дн.) истёк. Этапы не завершены вовремя.`;
-      addNews(deadlineReached ? 'Дедлайн' : 'Крах', reason);
-      setBubble(deadlineReached ? 'Срок истёк' : 'Бренд закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+          ? 'exile'
+          : burnoutDead
+            ? 'burnout'
+            : 'season_end';
+      if (state.proposals.length) {
+        const expiredCount = state.proposals.length;
+        state.expiredProposals = (state.expiredProposals || 0) + expiredCount;
+        state.proposals = [];
+        addNews(catastrophic ? 'Аннулировано' : 'Архив офферов', catastrophic ? `Бренд закрыт: ${expiredCount} открытых предложений аннулированы.` : `Срок сезона истёк: ${expiredCount} открытых предложений ушли в архив без ответа.`);
+      }
+      setSpeed(0);
+      playSfx(catastrophic ? 'gameOver' : 'achievement');
+      const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
+      const reason = catastrophic
+        ? state.deathCause === 'bankrupt'
+          ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
+          : state.deathCause === 'exile'
+            ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
+            : `Выгорание достигло предела (${state.burnout}%) — студия встала.`
+        : won
+          ? 'Сезон завершён: все этапы пройдены.'
+          : 'Сезон завершён: бренд уходит в архив.';
+      addNews(catastrophic ? 'Крах' : 'Сезон', reason);
+      setBubble(catastrophic ? 'Бренд закрыт' : 'Сезон закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
       const goBtn = $('#bubble-gameover-pp');
       if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
       if (!state.passportShown) {
@@ -1818,11 +2250,67 @@
 
   function formatEventText(str) {
     const nick = state.profile?.nickname || 'ANON';
+    const surname = (state.profile?.surname || '').trim();
     const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
     return String(str || '').replace(/\{nickname\}/g, nick).replace(/\{targetDays\}/g, String(td));
   }
 
+  // Полярность дельты зависит от метрики, а не от знака числа:
+  // «+усталость» — плохо, «−усталость» — хорошо; «+хайп» — хорошо, «−хайп» — плохо.
+  function deltaContextPolarity(context) {
+    const s = String(context || '').toLowerCase();
+    if (/(устал|выгоран|burnout|очеред|queue|штраф|fine|долг|debt|брак|списан|неликвид|убыт|потер|риск|оверпрайс|демпинг)/.test(s)) return -1;
+    if (/(хайп|hype|качеств|quality|лояльн|комьюнити|loyalty|спрос|demand|выручк|прибыл|доход|продаж|заказ|доставлен|отгруз|солдаут|охват|подписчик|награда|грант|прогресс|вдохновлен|дизайнер|мопед|курьер)/.test(s)) return 1;
+    return 0;
+  }
+
+  function classForDelta(sign, context, isMoney = false) {
+    if (isMoney) return sign === '+' ? 'fx-good' : 'fx-bad';
+    const positive = sign === '+';
+    const pol = deltaContextPolarity(context);
+    const good = pol === 0 ? positive : (pol === 1 ? positive : !positive);
+    return good ? 'fx-good' : 'fx-bad';
+  }
+
+  function deltaClassForText(text) {
+    const m = String(text).match(/([+\-−])\s?\d[\d\s\u00A0]*(?:[.,]\d+)?\s?(?:k ₽|M ₽|₽|%|шт\.?|дн\.?| дизайнер\w*| мопед\w*| курьер\w*)?/);
+    if (!m) return '';
+    const after = String(text).slice(m.index + m[0].length, m.index + m[0].length + 60);
+    return classForDelta(m[1], after, m[0].includes('₽'));
+  }
+
+  // Человекочитаемая подпись последствий выбора — единый формат из fx,
+  // чтобы числа в тексте и механике не расходились. Краска — по смыслу метрики.
+  function fxLabel(fx, opts = {}) {
+    if (!fx) return '';
+    const parts = [];
+    const push = (metric, val, text) => {
+      const cls = val === 0 ? '' : classForDelta(val > 0 ? '+' : '-', metric);
+      parts.push(`<span class="${cls}">${text}</span>`);
+    };
+    if (!opts.skipCash && fx.cash) push('деньги', fx.cash, `${fx.cash > 0 ? '+' : ''}${fmtMoney(fx.cash)}`);
+    if (fx.hype) push('хайп', fx.hype, `${fx.hype > 0 ? '+' : ''}${fx.hype}% Хайп`);
+    if (fx.quality) push('качество', fx.quality, `${fx.quality > 0 ? '+' : ''}${fx.quality}% Качество`);
+    if (fx.loyalty) push('лояльность', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Лояльность`);
+    if (fx.burnout) push('усталость', fx.burnout, `${fx.burnout > 0 ? '+' : ''}${fx.burnout}% Усталость`);
+    if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
+    if (fx.setFlag) parts.push('<span class="fx-branch">открывает ветку</span>');
+    return parts.join(' · ');
+  }
+
+  // Раскрашивает знаковые числа внутри HTML-текста по смыслу следующей метрики:
+  // «+усталость» красным, «−усталость» зелёным; «+хайп» зелёным, «−хайп» красным.
+  // Применять только к строкам без SVG-разметки.
+  function colorizeDeltas(text) {
+    return String(text).replace(/([+\-−])\s?(\d[\d\s\u00A0]*(?:[.,]\d+)?)\s?(k ₽|M ₽|₽|%|шт\.?|дн\.?| дизайнер\w*| мопед\w*| курьер\w*)?/g, (m, sign, num, unit, offset, string) => {
+      const after = String(string).slice(offset + m.length, offset + m.length + 60);
+      const cls = classForDelta(sign, after, String(unit || '').includes('₽'));
+      return `<span class="${cls}">${sign}${num}${unit ? ' ' + unit : ''}</span>`;
+    });
+  }
+
   function triggerSemanticEvent(ev, isRestore = false) {
+    state._prevSpeed = state.speed;
     setSpeed(0);
     const evTitle = formatEventText(ev.title);
     const evDesc = formatEventText(ev.desc);
@@ -1840,7 +2328,8 @@
       `${evTitle}. ${evDesc}`,
       ev.choices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
-        return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}</button>`;
+        const label = c.fxLabel || (c.fx ? fxLabel(c.fx) : '');
+        return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}${label ? ` <span class="muted">(${label})</span>` : ''}</button>`;
       }).join(''),
       true
     );
@@ -1857,10 +2346,35 @@
         if (ch.fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - ch.fx.clearQueue);
         if (ch.fx.dna) shiftDNA(ch.fx.dna);
         if (ch.setFlag && !state.flags.includes(ch.setFlag)) state.flags.push(ch.setFlag);
+        if (ch.setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
+          const hadB2bProp = state.proposals.some((p) => p.blockedByB2b);
+          if (hadB2bProp) {
+            state.proposals = state.proposals.filter((p) => !p.blockedByB2b);
+            state.hubDirty = true;
+            addNews('ihavefabrics', 'После публичного отказа ihavefabrics отозвала коммерческое предложение.');
+          }
+        }
+        if (ch.setFlag === 'china_burned' && state.factoryId === 'china_oem') {
+          state.factoryId = 'local_msk';
+          addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Цех Москва.');
+        }
         state.activeEvent = null;
         playSfx('action');
-        setBubble('.solutions', `Принято: «${ch.title}».`, '', true);
-        setSpeed(1);
+        if (state._pendingWinBubble) {
+          const winSummary = state._pendingWinBubble;
+          state._pendingWinBubble = null;
+          setBubble(
+            'Культовый статус',
+            `Все 4 этапа пройдены! (${winSummary}). Зафиксируйте финал и получите паспорт .solutions или продолжайте игру.`,
+            `<button class="btn-mini" id="bubble-passport-btn">Получить паспорт</button>`,
+            true
+          );
+          const ppBtn = $('#bubble-passport-btn');
+          if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
+        } else {
+          setBubble('.solutions', `Принято: «${ch.title}».`, '', true);
+        }
+        setSpeed(state._prevSpeed || 1);
         renderHUD();
         syncDrawerInPlace();
         saveState();
@@ -1868,25 +2382,38 @@
     });
   }
 
+  const MASCOT_TAP_PHRASES = [
+    'РАБОТАЙ',
+    'КРОИМ ДАЛЬШЕ',
+    'НЕ ТОРМОЗИ',
+    'ФОКУС НА ДРОП',
+    'ДЕЛАЕМ ШУМ',
+    'ШЬЁМ КАЧЕСТВО',
+    'ДВИГАЕМ БРЕНД',
+    'МЕНЬШЕ КЛИКОВ — БОЛЬШЕ ДЕЛА'
+  ];
+  let mascotTapSeq = 0;
+
   $('#character-wrap').addEventListener('click', () => {
     if (state.gameOver) return;
     if (window.MASCOT_API && window.MASCOT_API.wasRecentDrag && window.MASCOT_API.wasRecentDrag()) return;
-    if (state.crafting && state.craftTarget) {
-      if ((state.lastMascotCraftDay || 0) < state.day) {
-        state.lastMascotCraftDay = state.day;
-        state.craftProgress = Math.min(100, state.craftProgress + 3);
-        spawnFX('+3% ПОШИВ');
-        if (state.craftProgress >= 100) {
-          launchDropFromCraft();
-        }
+    if (state.crafting && state.craftTarget && (state.lastMascotCraftDay || 0) < state.day) {
+      state.lastMascotCraftDay = state.day;
+      state.craftProgress = Math.min(100, state.craftProgress + 3);
+      spawnFX('+3% ПОШИВ', '', { force: true });
+      if (state.craftProgress >= 100) {
+        launchDropFromCraft();
       }
-    } else if (state.lastMascotHypeDay < state.day) {
+    } else if (!state.crafting && state.lastMascotHypeDay < state.day) {
       state.lastMascotHypeDay = state.day;
       state.hype = clamp(state.hype + 1);
-      spawnFX('+1% ВДОХНОВЕНИЕ');
+      spawnFX('+1% ВДОХНОВЕНИЕ', '', { force: true });
     } else {
-      spawnFX('РАБОТАЕМ');
+      const phrase = MASCOT_TAP_PHRASES[mascotTapSeq % MASCOT_TAP_PHRASES.length];
+      mascotTapSeq += 1;
+      spawnFX(phrase, '', { force: true });
     }
+    if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('speech');
     renderHUD();
     syncDrawerInPlace();
     evaluateOnboarding();
@@ -2002,7 +2529,8 @@
     const issues = [];
 
     if (state.botAttackTicks > 0) {
-      const dName = state.activeDrop ? `«${state.activeDrop.name}»` : 'дроп';
+      const pd = primaryDrop();
+      const dName = pd ? `«${pd.name}»` : 'дроп';
       issues.push({
         key: 'bot_attack',
         sev: 100,
@@ -2018,10 +2546,10 @@
       issues.push({
         key: 'low_cash',
         sev: 90,
-        facts: state.activeDrop
+        facts: primaryDrop()
           ? [
             `в кассе ${fmtShort(state.cash)}, при расходе ${fmtShort(dailyCost)}/день жить ${cashDays} дн.`,
-            `осталось ${fmtShort(state.cash)} (${cashDays} дн. до нуля), вся надежда на «${state.activeDrop.name}»`
+            `осталось ${fmtShort(state.cash)} (${cashDays} дн. до нуля), вся надежда на «${primaryDrop().name}»`
           ]
           : [
             `бюджет ${fmtShort(state.cash)} — это ${cashDays} дн. до кассового разрыва, а цех пустой`,
@@ -2042,13 +2570,14 @@
       });
     }
 
-    if (state.activeDrop && state.activeDrop.isBadOverprice) {
+    const overPriced = activeDrops().find((d) => d.isBadOverprice);
+    if (overPriced) {
       issues.push({
         key: 'overprice',
         sev: 78,
         facts: [
-          `ценник ${fmtMoney(state.activeDrop.price)} за «${state.activeDrop.name}» — полный неадекват`,
-          `«${state.activeDrop.name}» по ${fmtMoney(state.activeDrop.price)} тупо никто не берёт`
+          `ценник ${fmtMoney(overPriced.price)} за «${overPriced.name}» — полный неадекват`,
+          `«${overPriced.name}» по ${fmtMoney(overPriced.price)} тупо никто не берёт`
         ]
       });
     }
@@ -2086,7 +2615,7 @@
       });
     }
 
-    if (!state.crafting && !state.activeDrop && state.day >= 3) {
+    if (!state.crafting && activeDrops().length === 0 && state.day >= 3) {
       issues.push({
         key: 'idle',
         sev: 55,
@@ -2124,11 +2653,12 @@
       const pName = state.craftTarget?.name || 'дроп';
       const opener = pick(OPENERS.poke_mid, 1);
       text = `${opener} я тут «${pName}» на ${Math.round(state.craftProgress)}% дошиваю, не заёбывай.`;
-    } else if (state.activeDrop) {
+    } else if (primaryDrop()) {
+      const pd = primaryDrop();
       key = 'active_drop';
       text = isPoke
-        ? `${pick(OPENERS.poke_mild, 1)} «${state.activeDrop.name}» в эфире (${state.activeDrop.left}/${state.activeDrop.total} шт.), в очереди ${state.deliveryQueue}. Не мешай, бля.`
-        : `«${state.activeDrop.name}» продаётся: осталось ${state.activeDrop.left} шт., в очереди ${state.deliveryQueue}.`;
+        ? `${pick(OPENERS.poke_mild, 1)} «${pd.name}» в эфире (${pd.left}/${pd.total} шт., витрина ${activeDrops().length}/${CFG.limits.maxActiveDrops}), в очереди ${state.deliveryQueue}. Не мешай, бля.`
+        : `«${pd.name}» продаётся: осталось ${pd.left} шт., в очереди ${state.deliveryQueue}.`;
     } else {
       text = isPoke
         ? `${pick(OPENERS.poke_mild, 1)} День ${state.day}, касса ${fmtShort(state.cash)}, хайп ${state.hype}%.`
@@ -2218,6 +2748,9 @@
   const bgmVolLabel = $('#bgm-vol-label');
   const bgmDownBtn = $('#btn-bgm-down');
   const bgmUpBtn = $('#btn-bgm-up');
+  const bgmTrackEl = $('#bgm-track');
+  const bgmPrevBtn = $('#btn-bgm-prev');
+  const bgmNextBtn = $('#btn-bgm-next');
 
   const syncSoundBtn = () => {
     if (!soundBtn || !window.SOUND_API) return;
@@ -2242,6 +2775,10 @@
       bgmStateEl.classList.toggle('is-off', off);
     }
     if (bgmVolLabel) bgmVolLabel.textContent = `${volPct}%`;
+    if (bgmTrackEl && window.SOUND_API.getBgmTrack) {
+      const t = window.SOUND_API.getBgmTrack();
+      bgmTrackEl.textContent = `${t.name} · ${t.index + 1}/${t.count}`;
+    }
   };
 
   if (soundBtn && audioPopover) {
@@ -2292,30 +2829,135 @@
       syncBgmBtn();
     });
   }
+  if (bgmPrevBtn) {
+    bgmPrevBtn.addEventListener('click', () => {
+      if (!window.SOUND_API) return;
+      window.SOUND_API.stepBgmTrack(-1);
+      syncBgmBtn();
+    });
+  }
+  if (bgmNextBtn) {
+    bgmNextBtn.addEventListener('click', () => {
+      if (!window.SOUND_API) return;
+      window.SOUND_API.stepBgmTrack(1);
+      syncBgmBtn();
+    });
+  }
 
   $('#btn-theme').addEventListener('click', () => {
     const h = document.documentElement;
     h.setAttribute('data-theme', h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
-  // ── 10 ENDINGS + DYNAMIC .SOLUTIONS PASSPORT ──────────────────────────
+  // ── ENDINGS + DYNAMIC .SOLUTIONS PASSPORT ─────────────────────────────
   function resolveEnding(s = state) {
     const sorted = [...DATA.endings].sort((a, b) => b.priority - a.priority);
-    return sorted.find((e) => e.match(s)) || DATA.endings[DATA.endings.length - 1];
+    return sorted.find((e) => e.match(s)) || DATA.endings.find((e) => e.id === 'season_archive') || DATA.endings[DATA.endings.length - 1];
+  }
+
+  function passportClamp(v, min = 0, max = 100) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function passportEvaluation(s = state, ending = null) {
+    const G = CFG.passportScore || {};
+    const W = G.weights || { stage: 22, brand: 26, economy: 22, operations: 18, narrative: 12 };
+    const bands = G.thresholds || [
+      { grade: 'S+', min: 93 }, { grade: 'S', min: 85 }, { grade: 'A', min: 71 },
+      { grade: 'B', min: 57 }, { grade: 'C', min: 43 }, { grade: 'D', min: 27 }, { grade: 'F', min: 0 }
+    ];
+    const lim = CFG.limits;
+    const diff = getDifficulty(s);
+    const targetDays = s.profile?.targetDays || CFG.deadlines.defaultDays;
+    const sys = s.sys || {};
+    const dropsCompleted = s.dropsCompleted || 0;
+    const dropsSold = s.dropsSold || 0;
+    const seasonDone = s.seasonEnded || s.deathCause === 'season_end' || s.deathCause === 'deadline' || (s.gameOver && s.day >= targetDays);
+
+    let stageScore = 0;
+    if (s.won) {
+      stageScore = 100;
+    } else {
+      const idx = Math.min(Math.max(s.stageIdx || 0, 0), STAGES.length - 1);
+      const st = STAGES[idx];
+      const done = st ? st.goals.filter((g) => g.check(s)).length : 0;
+      const frac = st && st.goals.length ? done / st.goals.length : 0;
+      stageScore = passportClamp(((idx + frac) / STAGES.length) * 100);
+    }
+
+    const loyaltyPenaltyBelow = G.loyaltyPenaltyBelow ?? 45;
+    const brandScore = passportClamp(
+      s.hype * 0.3 + s.quality * 0.3 + s.loyalty * 0.4 -
+      (s.loyalty < loyaltyPenaltyBelow ? (loyaltyPenaltyBelow - s.loyalty) * (G.loyaltyPenaltyPerPoint ?? 0.9) : 0)
+    );
+    const cappedBrand = (s.loyalty <= lim.minLoyalty || s.deathCause === 'exile') ? Math.min(brandScore, 26) : brandScore;
+
+    const insolvent = s.cash < lim.bankruptCash || s.deathCause === 'bankrupt';
+    const cashTerm = insolvent ? 0 : passportClamp((G.cashBase ?? 40) + (s.cash - diff.startCash) / (G.cashPerPoint ?? 100000), 0, 100);
+    const throughput = insolvent ? 0 : passportClamp(
+      dropsCompleted * (G.throughputDrop ?? 10) +
+      dropsSold / (G.throughputSoldDiv ?? 24) +
+      (s.b2bCount || 0) * (G.throughputB2B ?? 8) +
+      (sys.proposalsAccepted || 0) * (G.throughputProposal ?? 6),
+      0,
+      100
+    );
+    const economyScore = insolvent ? 0 : passportClamp(cashTerm * (G.cashTermWeight ?? 0.55) + throughput * (G.throughputWeight ?? 0.45));
+
+    let opsScore = 100;
+    const burnoutPenaltyStart = G.burnoutPenaltyStart ?? 70;
+    if (s.burnout > burnoutPenaltyStart) opsScore -= Math.min(42, (s.burnout - burnoutPenaltyStart) * (G.burnoutPenaltyPerPoint ?? 1.1));
+    if (s.deliveryQueue > 0) opsScore -= Math.min(G.queuePenaltyCap ?? 26, s.deliveryQueue / (G.queuePenaltyDiv ?? 5));
+    if (s.overloadDays > 0) opsScore -= Math.min(G.overloadPenaltyCap ?? 30, s.overloadDays * (G.overloadPenalty ?? 6));
+    opsScore -= Math.min(G.overpricePenaltyCap ?? 30, (sys.overpriceFails || 0) * (G.overpricePenalty ?? 9));
+    const qualityLow = G.qualityLow ?? 64;
+    if (s.quality < qualityLow) opsScore -= Math.min(G.qualityPenaltyCap ?? 28, (qualityLow - s.quality) * (G.qualityPenaltyPerPoint ?? 0.7));
+    opsScore += Math.min(G.qualityStreakBonusCap ?? 12, (sys.qualityStreak || 0) * (G.qualityStreakBonus ?? 4));
+    if ((sys.factoriesUsed || []).length >= 2) opsScore += G.multiFactoryBonus ?? 8;
+    opsScore += Math.min(G.mopedBonusCap ?? 10, (sys.mopedDelivered || 0) / (G.mopedBonusDiv ?? 45));
+    if (s.botShield) opsScore += G.shieldBonus ?? 6;
+    opsScore = passportClamp(opsScore);
+    if (s.burnout >= lim.maxBurnout || s.deathCause === 'burnout') opsScore = Math.min(opsScore, 28);
+    if (s.loyalty <= lim.minLoyalty || s.deathCause === 'exile') opsScore = Math.min(opsScore, 55);
+    if (insolvent) opsScore = Math.min(opsScore, 40);
+
+    const dna = s.brand?.dna || {};
+    const dnaVals = DATA.dnaAxes.map((k) => dna[k] || 50);
+    const dnaSpread = Math.max(...dnaVals) - Math.min(...dnaVals);
+    const narrativeScore = passportClamp(
+      (G.narrativeBase ?? 34) +
+      ((s.flags || []).length * (G.narrativePerFlag ?? 7)) +
+      (s.won ? (G.narrativeWonBonus ?? 18) : 0) +
+      (dnaSpread * (G.narrativeDnaSpread ?? 0.35)) +
+      (seasonDone && !s.won ? (G.narrativeSeasonBonus ?? 4) : 0)
+    );
+
+    const parts = { stage: stageScore, brand: cappedBrand, economy: economyScore, operations: opsScore, narrative: narrativeScore };
+    const score = passportClamp(
+      (stageScore * W.stage + cappedBrand * W.brand + economyScore * W.economy + opsScore * W.operations + narrativeScore * W.narrative) / 100,
+      0,
+      100
+    );
+    let grade = bands.length ? bands[bands.length - 1].grade : 'F';
+    for (const band of bands) {
+      if (score >= band.min) {
+        grade = band.grade;
+        break;
+      }
+    }
+    const cap = G.badEndingGradeCap || 'C';
+    if (ending && ending.tier === 'bad' && cap) {
+      const order = ['F', 'D', 'C', 'B', 'A', 'S', 'S+'];
+      if (order.indexOf(grade) > order.indexOf(cap)) grade = cap;
+    }
+    const labels = { stage: 'этапы', brand: 'бренд', economy: 'экономика', operations: 'операции', narrative: 'нарратив' };
+    const strong = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${labels[k]} ${Math.round(v)}`).join(' · ');
+    const weak = Object.entries(parts).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([k, v]) => `${labels[k]} ${Math.round(v)}`).join(' · ');
+    return { score: Math.round(score * 10) / 10, grade, parts, summary: `Баланс сезона ${Math.round(score)}/100: сильные — ${strong}; просели — ${weak}.` };
   }
 
   function calcPassportGrade(s, ending) {
-    if (ending.id === 'bankrupt_shadow' || ending.id === 'community_exile') return 'F';
-    if (ending.id === 'burnout_collapse') return 'C';
-    const diff = getDifficulty(s);
-    const targetDays = s.profile?.targetDays || CFG.deadlines.defaultDays;
-    const timeBonus = s.day <= targetDays ? 14 : -Math.min(18, Math.round((s.day - targetDays) * 0.8));
-    const raw = (s.hype * 0.25 + s.quality * 0.28 + s.loyalty * 0.28 + Math.min(30, s.cash / 200000) + timeBonus) * diff.scoreMult;
-    if (raw >= 105 && s.day <= targetDays) return 'S+';
-    if (raw >= 88) return 'S';
-    if (raw >= 72) return 'A';
-    if (raw >= 56) return 'B';
-    return 'C';
+    return passportEvaluation(s, ending).grade;
   }
 
   function buildSerial(s, ending) {
@@ -2444,7 +3086,14 @@
     ')': [[[3,0],[6,3],[6,11],[3,14]]],
     '/': [[[8,0],[1,14]]],
     '+': [[[4.5,3],[4.5,11]], [[1,7],[8,7]]],
-    '₽': [[[1,14],[1,0],[6,0],[9,2],[9,5],[6,7],[1,7]], [[0,10],[7,10]]]
+    '₽': [[[1,14],[1,0],[6,0],[9,2],[9,5],[6,7],[1,7]], [[0,10],[7,10]]],
+    ',': [[[4,12],[5.2,12],[4.2,15]]],
+    '!': [[[4.5,0],[4.5,9]], [[4,12.5],[5.2,12.5],[5.2,13.8],[4,13.8],[4,12.5]]],
+    '?': [[[1,3],[3,0],[7,0],[9,3],[9,5],[4.5,8],[4.5,10]], [[4,12.5],[5.2,12.5],[5.2,13.8],[4,13.8],[4,12.5]]],
+    '_': [[[0,14],[9,14]]],
+    "'": [[[4.5,0],[4.5,4]]],
+    '«': [[[4,4],[1,7],[4,10]], [[8,4],[5,7],[8,10]]],
+    '»': [[[1,4],[4,7],[1,10]], [[5,4],[8,7],[5,10]]]
   };
 
   function makeTrimPath(startF, endF) {
@@ -2621,7 +3270,11 @@
       const inkRgb = hexToLottieRgba('#141416').slice(0, 3);
       const mutedRgb = hexToLottieRgba('#393939').slice(0, 3);
       const lightRgb = hexToLottieRgba('#F2F2F1').slice(0, 3);
-      const hideLayers = new Set(['R  Outlines', 'Shape Layer 5', 'Shape Layer 3', 'Shape Layer 4']);
+      const hideLayers = new Set(['R  Outlines', 'Shape Layer 3', 'Shape Layer 4']);
+      const surname = String(payload.surname || '').trim();
+      const hasSurname = surname.length > 0;
+      const firstName = String(payload.nick || 'ANON').trim() || 'ANON';
+      const ceoY = hasSurname ? 50 : 40;
 
       let refLayer = null;
       comp0.layers = comp0.layers.map((layer) => {
@@ -2633,26 +3286,44 @@
           return makeLottieVectorTextLayer(layer, payload.serial, 0.46, mutedRgb, 1.25, { align: 'right', x: 174, y: -64, tStart: 64, tEnd: 96 });
         }
         if (layer.nm === 'SURNAME Outlines') {
-          return makeLottieVectorTextLayer(layer, payload.endingTitle.slice(0, 18), 0.66, inkRgb, 1.65, { align: 'left', x: -58, y: -18, tStart: 70, tEnd: 106 });
+          if (!hasSurname) {
+            layer.hd = true;
+            return layer;
+          }
+          const surnameScale = Math.min(0.95, 165 / Math.max(1, surname.length * 12.2));
+          return makeLottieVectorTextLayer(layer, surname, surnameScale, inkRgb, 1.85, { align: 'left', x: -58, y: -15, tStart: 70, tEnd: 106 });
         }
         if (layer.nm === 'NAME Outlines') {
-          return makeLottieVectorTextLayer(layer, `${payload.nick} · ${payload.diffName}`, 0.56, inkRgb, 1.45, { align: 'left', x: -58, y: 12, tStart: 78, tEnd: 114 });
+          const nameY = hasSurname ? 18 : 2;
+          const nameScale = Math.min(hasSurname ? 0.95 : 1.05, 165 / Math.max(1, firstName.length * 12.2));
+          return makeLottieVectorTextLayer(layer, firstName, nameScale, inkRgb, 1.85, { align: 'left', x: -58, y: nameY, tStart: hasSurname ? 78 : 70, tEnd: hasSurname ? 114 : 106 });
+        }
+        if (layer.nm === 'Shape Layer 5') {
+          layer.ks.p = { a: 0, k: [-47, ceoY + 2, 0] };
+          const strokeItem = (layer.shapes?.[0]?.it || []).find((it) => it.ty === 'st');
+          if (strokeItem && strokeItem.c) strokeItem.c = { a: 0, k: [...inkRgb, 1] };
+          return layer;
         }
         if (layer.nm === 'CEO Outlines') {
           refLayer = layer;
-          return makeLottieVectorTextLayer(layer, `${payload.grade} · ${payload.shortDays} · ${payload.cashText}`, 0.46, mutedRgb, 1.2, { align: 'left', x: -58, y: 38, tStart: 86, tEnd: 122 });
+          const ceoText = `CEO · ${payload.grade}`;
+          const ceoScale = Math.min(0.72, 130 / Math.max(1, ceoText.length * 12.2));
+          return makeLottieVectorTextLayer(layer, ceoText, ceoScale, inkRgb, 1.5, { align: 'left', x: -24, y: ceoY, tStart: 86, tEnd: 122 });
         }
         return layer;
       });
 
       if (refLayer) {
+        const statsY = hasSurname ? 74 : 66;
+        const statsText = `${payload.shortDays} · ${payload.cashText} · H${payload.hype} Q${payload.quality} L${payload.loyalty}`;
+        const statsScale = Math.min(0.38, 165 / Math.max(1, statsText.length * 12.2));
         const statsLayer = makeLottieVectorTextLayer(
           refLayer,
-          `H${payload.hype} Q${payload.quality} L${payload.loyalty} · ${payload.dnaShort}`,
-          0.40,
+          statsText,
+          statsScale,
           mutedRgb,
-          1.05,
-          { align: 'left', x: -58, y: 58, tStart: 94, tEnd: 130 }
+          1.0,
+          { align: 'left', x: -58, y: statsY, tStart: 94, tEnd: 130 }
         );
         statsLayer.ind = 98;
         statsLayer.nm = 'StatsVectorLine';
@@ -2677,18 +3348,20 @@
 
   function renderPassportFallback(box, payload) {
     if (!box) return;
+    const surname = String(payload.surname || '').trim();
+    const fullName = surname ? `${surname} ${payload.nick}` : payload.nick;
     const sigHtml = payload.signature
       ? `<img class="pp-fb-sig" src="${payload.signature}" alt="Подпись" />`
-      : `<span>${payload.nick}</span>`;
+      : `<span>${fullName}</span>`;
     box.innerHTML = `
       <div class="pp-fallback-card">
         <div class="pp-fb-top">
           <span>.SOLUTIONS PASSPORT · ${payload.serial}</span>
-          <span class="pp-fb-grade">GRADE ${payload.grade}</span>
+          <span class="pp-fb-grade">CEO · ${payload.grade}</span>
         </div>
         <div>
-          <div class="pp-fb-title">${payload.endingTitle}</div>
-          <div class="pp-fb-sub">${payload.nick} · ${payload.diffName} · ${payload.daysText}</div>
+          <div class="pp-fb-title">${fullName}</div>
+          <div class="pp-fb-sub">${payload.endingTitle} · ${payload.daysText}</div>
         </div>
         <div class="pp-fb-stats">
           <div><span>КЭШ</span><strong>${payload.cashText}</strong></div>
@@ -2784,6 +3457,7 @@
     const grade = calcPassportGrade(state, ending);
     const serial = buildSerial(state, ending);
     const nick = state.profile?.nickname || 'ANON';
+    const surname = (state.profile?.surname || '').trim();
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     const timeStatus = state.day <= targetDays ? 'В СРОК' : `ПРОСРОЧКА +${state.day - targetDays}`;
 
@@ -2796,12 +3470,6 @@
     modal.style.setProperty('--pp-foil', t.foil);
     modal.style.setProperty('--pp-foil-glow', `${t.accent}26`);
 
-    if ($('#pp-grade')) $('#pp-grade').textContent = `GRADE ${grade}`;
-    if ($('#pp-code')) $('#pp-code').textContent = ending.code;
-    if ($('#pp-rank')) $('#pp-rank').textContent = ending.rank;
-    if ($('#pp-ending-title')) $('#pp-ending-title').textContent = ending.title;
-    if ($('#pp-ending-desc')) $('#pp-ending-desc').textContent = ending.desc;
-
     const contBtn = $('#pp-continue');
     if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
     closePassportExportPreview();
@@ -2810,6 +3478,7 @@
       theme: t,
       serial,
       nick,
+      surname,
       diffName: diff.name,
       endingTitle: ending.title,
       rank: ending.rank,
@@ -2985,7 +3654,7 @@
     const prevText = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Подготовка...'; }
     try {
-      const c = await svgToCanvasFrame(svg, 1024, null);
+      const c = await svgToCanvasFrame(svg, 4096, null);
       const blob = await canvasToPngBlob(c);
       await deliverPassportBlob(blob, filename, 'image/png');
     } catch (_) {
@@ -2995,24 +3664,100 @@
   }
 
   function encodeGif89a(frames, width, height, delayCs = 8) {
-    // Build 256-color palette: 216 web-safe (6x6x6) + 40 grayscale
-    const palette = new Uint8Array(256 * 3);
-    let p = 0;
-    for (let r = 0; r < 6; r += 1) {
-      for (let g = 0; g < 6; g += 1) {
-        for (let b = 0; b < 6; b += 1) {
-          palette[p++] = r * 51;
-          palette[p++] = g * 51;
-          palette[p++] = b * 51;
-        }
+    // Adaptive 256-color palette via median-cut, sampled from all frames
+    const totalPx = frames.length * width * height;
+    const stride = Math.max(1, Math.ceil(totalPx / 160000));
+    const samp = [];
+    frames.forEach((rgba) => {
+      for (let i = 0; i < rgba.length; i += 4 * stride) {
+        samp.push(rgba[i], rgba[i + 1], rgba[i + 2]);
       }
+    });
+    const n = Math.floor(samp.length / 3);
+    const palette = new Uint8Array(256 * 3);
+    let usedColors = 0;
+    if (n > 1) {
+      const channelRange = (box) => {
+        const mn = [255, 255, 255];
+        const mx = [0, 0, 0];
+        for (let i = 0; i < box.length; i += 1) {
+          const o = box[i] * 3;
+          for (let c = 0; c < 3; c += 1) {
+            const v = samp[o + c];
+            if (v < mn[c]) mn[c] = v;
+            if (v > mx[c]) mx[c] = v;
+          }
+        }
+        return [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]];
+      };
+      const all = new Uint32Array(n);
+      for (let i = 0; i < n; i += 1) all[i] = i;
+      const boxes = [all];
+      while (boxes.length < 256) {
+        let best = -1;
+        let bestVol = 0;
+        let bestCh = 0;
+        let bestLen = 1;
+        for (let i = 0; i < boxes.length; i += 1) {
+          const box = boxes[i];
+          if (box.length < 2) continue;
+          const r = channelRange(box);
+          const vol = r[0] * r[1] * r[2];
+          if (vol > bestVol || (vol === bestVol && box.length > bestLen)) {
+            best = i;
+            bestVol = vol;
+            bestLen = box.length;
+            bestCh = r.indexOf(Math.max(r[0], r[1], r[2]));
+          }
+        }
+        if (best < 0 || bestVol === 0) break;
+        const box = boxes[best];
+        const sorted = Array.from(box).sort((a, b) => samp[a * 3 + bestCh] - samp[b * 3 + bestCh]);
+        const half = sorted.length >> 1;
+        boxes.splice(best, 1,
+          Uint32Array.from(sorted.slice(0, half)),
+          Uint32Array.from(sorted.slice(half)));
+      }
+      let pc = 0;
+      boxes.forEach((box) => {
+        if (pc >= 256) return;
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        for (let i = 0; i < box.length; i += 1) {
+          const o = box[i] * 3;
+          sr += samp[o];
+          sg += samp[o + 1];
+          sb += samp[o + 2];
+        }
+        const m = box.length || 1;
+        palette[pc * 3] = Math.round(sr / m);
+        palette[pc * 3 + 1] = Math.round(sg / m);
+        palette[pc * 3 + 2] = Math.round(sb / m);
+        pc += 1;
+      });
+      usedColors = pc;
     }
-    for (let i = 0; i < 40; i += 1) {
-      const v = Math.round((i / 39) * 255);
-      palette[p++] = v;
-      palette[p++] = v;
-      palette[p++] = v;
+    for (let i = usedColors; i < 256; i += 1) {
+      palette[i * 3] = palette[i * 3 + 1] = palette[i * 3 + 2] = 128;
     }
+
+    const colorCache = new Map();
+    const nearestIndex = (r, g, b) => {
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      if (colorCache.has(key)) return colorCache.get(key);
+      let bi = 0;
+      let bd = Infinity;
+      for (let i = 0; i < 256; i += 1) {
+        const dr = r - palette[i * 3];
+        const dg = g - palette[i * 3 + 1];
+        const db = b - palette[i * 3 + 2];
+        const d = dr * dr + dg * dg + db * db;
+        if (d < bd) { bd = d; bi = i; }
+      }
+      colorCache.set(key, bi);
+      return bi;
+    };
 
     const out = [];
     const writeStr = (s) => { for (let i = 0; i < s.length; i += 1) out.push(s.charCodeAt(i)); };
@@ -3100,14 +3845,7 @@
 
       const indexed = new Uint8Array(width * height);
       for (let i = 0; i < indexed.length; i += 1) {
-        const r = rgba[i * 4];
-        const g = rgba[i * 4 + 1];
-        const b = rgba[i * 4 + 2];
-        if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10) {
-          indexed[i] = 216 + Math.round((r / 255) * 39);
-        } else {
-          indexed[i] = Math.round(r / 51) * 36 + Math.round(g / 51) * 6 + Math.round(b / 51);
-        }
+        indexed[i] = nearestIndex(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
       }
       const lzw = lzwEncode(indexed);
       for (let i = 0; i < lzw.length; i += 1) out.push(lzw[i]);
@@ -3126,7 +3864,7 @@
     const prevText = btn ? btn.textContent : '';
     if (btn) { btn.disabled = true; btn.textContent = 'Рендер GIF...'; }
     try {
-      const size = 400;
+      const size = 1080;
       const total = anim.totalFrames || 180;
       const step = Math.max(1, Math.floor(total / 24));
       const frames = [];
@@ -3176,6 +3914,1046 @@
       closePassportExportPreview();
       $('#passport-modal').classList.add('hidden');
       openSetupModal();
+    });
+  }
+
+  // ── AWARD TOAST NOTIFICATIONS & ADAPTIVE .TGS STICKER EXPORT ──────────────
+  const awardToastQueue = [];
+  let awardToastShowing = false;
+
+  function showAwardToast(ach) {
+    if (!ach) return;
+    awardToastQueue.push(ach);
+    if (!awardToastShowing) processAwardToastQueue();
+  }
+
+  function processAwardToastQueue() {
+    const host = $('#award-toast-host');
+    if (!host || awardToastQueue.length === 0) {
+      awardToastShowing = false;
+      return;
+    }
+    awardToastShowing = true;
+    const ach = awardToastQueue.shift();
+    const toast = document.createElement('div');
+    toast.className = 'award-toast';
+    toast.innerHTML = `
+      <div class="award-toast-body">
+        <span class="award-toast-kicker">Награда</span>
+        <span class="award-toast-title">${ach.title}</span>
+      </div>
+      <div class="award-toast-actions">
+        <button type="button" class="award-toast-btn" data-aw-open>Стикер</button>
+        <button type="button" class="award-toast-close" data-aw-close aria-label="Закрыть">✕</button>
+      </div>
+    `;
+    host.appendChild(toast);
+
+    let closed = false;
+    const closeToast = () => {
+      if (closed) return;
+      closed = true;
+      toast.classList.add('leaving');
+      setTimeout(() => {
+        toast.remove();
+        processAwardToastQueue();
+      }, 250);
+    };
+
+    const timer = setTimeout(closeToast, 5400);
+    toast.querySelector('[data-aw-close]').addEventListener('click', () => {
+      clearTimeout(timer);
+      closeToast();
+    });
+    toast.querySelector('[data-aw-open]').addEventListener('click', () => {
+      clearTimeout(timer);
+      closeToast();
+      openAwardStickerModal(ach.id);
+    });
+  }
+
+  let awardStickerBaseJson = null;
+  let awardLottieAnim = null;
+  let activeAwardObj = null;
+  let activeAwardAnimData = null;
+  let activeAwardBlobUrl = null;
+  let activeAwardFile = null;
+
+  function wrapAwardTitleLines(title, maxCharsPerLine = 13) {
+    const words = String(title || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length <= 1) return [String(title || '').trim()];
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i += 1) {
+      const w = words[i];
+      const candidate = current ? `${current} ${w}` : w;
+      if (candidate.length <= maxCharsPerLine || !current) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = w;
+      }
+    }
+    if (current) lines.push(current);
+    if (lines.length > 2) {
+      return [lines[0], lines.slice(1).join(' ')];
+    }
+    return lines;
+  }
+
+  function buildStickerTextShapes(lines, opts) {
+    const {
+      centerX = -1.8,
+      baseY = 0,
+      lineHeight = 28,
+      scaleFactor = 1.6,
+      rgb = [0.333, 0.333, 0.333],
+      shadowRgb = [0.22, 0.22, 0.22],
+      strokeW = 3.2,
+      shadowOffset = [1.6, 2.0]
+    } = opts || {};
+
+    const advance = 12.2;
+    const shapes = [];
+    const totalH = (lines.length - 1) * lineHeight;
+    const startBlockY = baseY - totalH / 2;
+
+    const addPass = (passName, colorRgb, w, oxShift, oyShift) => {
+      const passItems = [];
+      lines.forEach((rawLine, lineIdx) => {
+        const str = String(rawLine || '').toUpperCase();
+        const totalW = Math.max(1, str.length * advance - 3);
+        const startX = -totalW / 2;
+        const lineY = startBlockY + lineIdx * lineHeight;
+
+        for (let i = 0; i < str.length; i += 1) {
+          const ch = str[i];
+          const strokes = VECTOR_GLYPHS[ch];
+          if (!strokes) continue;
+          const ox = startX + i * advance;
+          strokes.forEach((pts, sIdx) => {
+            const mapped = pts.map(([px, py]) => [
+              Math.round((centerX + (ox + px) * scaleFactor + oxShift) * 10) / 10,
+              Math.round((lineY + (py - 7) * scaleFactor + oyShift) * 10) / 10
+            ]);
+            passItems.push({
+              ty: 'gr',
+              nm: `${passName}_${lineIdx}_${i}_${sIdx}`,
+              it: [
+                {
+                  ind: 0,
+                  ty: 'sh',
+                  ix: 1,
+                  ks: {
+                    a: 0,
+                    k: {
+                      i: mapped.map(() => [0, 0]),
+                      o: mapped.map(() => [0, 0]),
+                      v: mapped,
+                      c: false
+                    }
+                  }
+                },
+                {
+                  ty: 'st',
+                  c: { a: 0, k: [...colorRgb, 1] },
+                  o: { a: 0, k: 100 },
+                  w: { a: 0, k: w },
+                  lc: 2,
+                  lj: 2,
+                  nm: 'Stroke'
+                },
+                {
+                  ty: 'tr',
+                  p: { a: 0, k: [0, 0] },
+                  a: { a: 0, k: [0, 0] },
+                  s: { a: 0, k: [100, 100] },
+                  r: { a: 0, k: 0 },
+                  o: { a: 0, k: 100 }
+                }
+              ]
+            });
+          });
+        }
+      });
+      return passItems;
+    };
+
+    if (shadowRgb) {
+      shapes.push(...addPass('Shadow', shadowRgb, strokeW + 0.6, shadowOffset[0], shadowOffset[1]));
+    }
+    shapes.push(...addPass('Main', rgb, strokeW, 0, 0));
+    return shapes;
+  }
+
+  function makeSparkleLayer(ind, parentInd, x, y, size, colorRgb, coreRgb, tStart, tPeak, tEnd) {
+    const r = size;
+    const c = Math.round(r * 0.22 * 10) / 10;
+    const h = Math.round(r * 0.55 * 10) / 10;
+    const ir = Math.round(r * 0.52 * 10) / 10;
+    const ic = Math.round(ir * 0.22 * 10) / 10;
+    const ih = Math.round(ir * 0.55 * 10) / 10;
+    return {
+      ddd: 0,
+      ind,
+      ty: 4,
+      nm: `AwardSparkle_${ind}`,
+      parent: parentInd,
+      sr: 1,
+      ks: {
+        o: {
+          a: 1,
+          k: [
+            { t: 0, s: [0], h: 1 },
+            { t: tStart, s: [0], e: [100], i: { x: [0.3], y: [1] }, o: { x: [0.4], y: [0] } },
+            { t: tPeak, s: [100], e: [0], i: { x: [0.4], y: [1] }, o: { x: [0.3], y: [0] } },
+            { t: tEnd, s: [0] }
+          ]
+        },
+        r: {
+          a: 1,
+          k: [
+            { t: tStart, s: [-22], e: [28], i: { x: [0.4], y: [1] }, o: { x: [0.4], y: [0] } },
+            { t: tEnd, s: [28] }
+          ]
+        },
+        p: { a: 0, k: [x, y, 0] },
+        a: { a: 0, k: [0, 0, 0] },
+        s: {
+          a: 1,
+          k: [
+            { t: tStart, s: [0, 0, 100], e: [120, 120, 100], i: { x: [0.25, 0.25, 0.25], y: [1, 1, 1] }, o: { x: [0.35, 0.35, 0.35], y: [0, 0, 0] } },
+            { t: tPeak, s: [120, 120, 100], e: [0, 0, 100], i: { x: [0.4, 0.4, 0.4], y: [1, 1, 1] }, o: { x: [0.3, 0.3, 0.3], y: [0, 0, 0] } },
+            { t: tEnd, s: [0, 0, 100] }
+          ]
+        }
+      },
+      ao: 0,
+      shapes: [
+        {
+          ty: 'gr',
+          nm: 'StarOuter',
+          it: [
+            {
+              ind: 0,
+              ty: 'sh',
+              ix: 1,
+              ks: {
+                a: 0,
+                k: {
+                  i: [[-c, h], [-h, -c], [c, -h], [h, c]],
+                  o: [[c, h], [-h, c], [-c, -h], [h, -c]],
+                  v: [[0, -r], [r, 0], [0, r], [-r, 0]],
+                  c: true
+                }
+              }
+            },
+            {
+              ty: 'fl',
+              c: { a: 0, k: [...colorRgb, 1] },
+              o: { a: 0, k: 100 },
+              r: 1,
+              nm: 'Fill'
+            },
+            {
+              ty: 'st',
+              c: { a: 0, k: [0.14, 0.14, 0.16, 1] },
+              o: { a: 0, k: 45 },
+              w: { a: 0, k: 1.4 },
+              lc: 2,
+              lj: 2,
+              nm: 'Stroke'
+            },
+            {
+              ty: 'tr',
+              p: { a: 0, k: [0, 0] },
+              a: { a: 0, k: [0, 0] },
+              s: { a: 0, k: [100, 100] },
+              r: { a: 0, k: 0 },
+              o: { a: 0, k: 100 }
+            }
+          ]
+        },
+        {
+          ty: 'gr',
+          nm: 'StarCore',
+          it: [
+            {
+              ind: 0,
+              ty: 'sh',
+              ix: 1,
+              ks: {
+                a: 0,
+                k: {
+                  i: [[-ic, ih], [-ih, -ic], [ic, -ih], [ih, ic]],
+                  o: [[ic, ih], [-ih, ic], [-ic, -ih], [ih, -ic]],
+                  v: [[0, -ir], [ir, 0], [0, ir], [-ir, 0]],
+                  c: true
+                }
+              }
+            },
+            {
+              ty: 'fl',
+              c: { a: 0, k: [...coreRgb, 1] },
+              o: { a: 0, k: 95 },
+              r: 1,
+              nm: 'Fill'
+            },
+            {
+              ty: 'tr',
+              p: { a: 0, k: [0, 0] },
+              a: { a: 0, k: [0, 0] },
+              s: { a: 0, k: [100, 100] },
+              r: { a: 0, k: 0 },
+              o: { a: 0, k: 100 }
+            }
+          ]
+        }
+      ],
+      ip: 0,
+      op: 180,
+      st: 0,
+      bm: 0
+    };
+  }
+
+  function makeEnvelopeGradientShineLayer(ind, parentInd, envelopeLayer, rankRgb, shinePalette, isLimited) {
+    const bodyGroup = (envelopeLayer?.shapes || []).find((g) => g.nm === 'Group 9_3xcVf9KhwO') ||
+      (envelopeLayer?.shapes || []).find((g) => Array.isArray(g.it) && g.it.some((it) => it.ty === 'sh'));
+    const bodyShape = bodyGroup ? (bodyGroup.it || []).find((it) => it.ty === 'sh') : null;
+    const bodyTr = bodyGroup ? (bodyGroup.it || []).find((it) => it.ty === 'tr') : null;
+    if (!bodyShape) return null;
+
+    const sweepRgb = rankRgb || shinePalette.sweep || [1, 0.9, 0.55];
+    const glintRgb = shinePalette.glint || [1, 0.98, 0.9];
+    const r0 = Math.round(sweepRgb[0] * 1000) / 1000;
+    const g0 = Math.round(sweepRgb[1] * 1000) / 1000;
+    const b0 = Math.round(sweepRgb[2] * 1000) / 1000;
+    const r1 = Math.round(glintRgb[0] * 1000) / 1000;
+    const g1 = Math.round(glintRgb[1] * 1000) / 1000;
+    const b1 = Math.round(glintRgb[2] * 1000) / 1000;
+    const peakA = isLimited ? 0.82 : 0.65;
+
+    // 4 color stops + 4 alpha stops (transparent -> rank color -> bright glint -> rank color -> transparent)
+    const gradStops = [
+      0.0, r0, g0, b0,
+      0.35, r0, g0, b0,
+      0.5, r1, g1, b1,
+      0.65, r0, g0, b0,
+      1.0, r0, g0, b0,
+      // alpha stops:
+      0.0, 0,
+      0.30, peakA * 0.45,
+      0.5, peakA,
+      0.70, peakA * 0.45,
+      1.0, 0
+    ];
+
+    return {
+      ddd: 0,
+      ind,
+      ty: 4,
+      nm: 'AwardEnvelopeShine',
+      parent: parentInd,
+      sr: 1,
+      ks: {
+        o: { a: 0, k: 100 },
+        r: { a: 0, k: 0 },
+        p: { a: 0, k: [0, 0, 0] },
+        a: { a: 0, k: [0, 0, 0] },
+        s: { a: 0, k: [100, 100, 100] }
+      },
+      ao: 0,
+      shapes: [
+        {
+          ty: 'gr',
+          nm: 'EnvelopeShineGrad',
+          it: [
+            JSON.parse(JSON.stringify(bodyShape)),
+            {
+              ty: 'gf',
+              o: { a: 0, k: 100 },
+              r: 1,
+              bm: 0,
+              g: {
+                p: 5,
+                k: { a: 0, k: gradStops }
+              },
+              s: {
+                a: 1,
+                k: [
+                  { t: 12, s: [-420, -180], e: [120, 40], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 54, s: [120, 40], h: 1 },
+                  { t: 96, s: [-420, -180], e: [140, 60], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 146, s: [140, 60] }
+                ]
+              },
+              e: {
+                a: 1,
+                k: [
+                  { t: 12, s: [-140, -60], e: [400, 160], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 54, s: [400, 160], h: 1 },
+                  { t: 96, s: [-140, -60], e: [420, 180], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 146, s: [420, 180] }
+                ]
+              },
+              t: 1,
+              nm: 'ShineGradient'
+            },
+            {
+              ty: 'tr',
+              p: { a: 0, k: [0, 0] },
+              a: { a: 0, k: [0, 0] },
+              s: { a: 0, k: [100, 100] },
+              r: { a: 0, k: 0 },
+              o: { a: 0, k: 100 }
+            }
+          ]
+        },
+        {
+          ty: 'gr',
+          nm: 'EnvelopeRadialGlow',
+          it: [
+            JSON.parse(JSON.stringify(bodyShape)),
+            {
+              ty: 'gf',
+              o: { a: 0, k: isLimited ? 55 : 40 },
+              r: 1,
+              bm: 0,
+              g: {
+                p: 3,
+                k: {
+                  a: 0,
+                  k: [
+                    0.0, r1, g1, b1,
+                    0.5, r0, g0, b0,
+                    1.0, r0, g0, b0,
+                    0.0, 0.85,
+                    0.55, 0.4,
+                    1.0, 0
+                  ]
+                }
+              },
+              s: { a: 0, k: [0, 0] },
+              e: {
+                a: 1,
+                k: [
+                  { t: 10, s: [90, 0], e: [240, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 55, s: [240, 0], e: [110, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 95, s: [110, 0], e: [250, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
+                  { t: 150, s: [250, 0] }
+                ]
+              },
+              t: 2,
+              nm: 'RadialGlow'
+            },
+            bodyTr ? JSON.parse(JSON.stringify(bodyTr)) : {
+              ty: 'tr',
+              p: { a: 0, k: [0, 0] },
+              a: { a: 0, k: [0, 0] },
+              s: { a: 0, k: [100, 100] },
+              r: { a: 0, k: 0 },
+              o: { a: 0, k: 100 }
+            }
+          ]
+        }
+      ],
+      ip: 0,
+      op: 180,
+      st: 0,
+      bm: 0
+    };
+  }
+
+  function tintEnvelopeAccent(envelopeLayer, rankRgb, mix = 0.55) {
+    if (!envelopeLayer || !Array.isArray(envelopeLayer.shapes)) return;
+    const blend = (c) => [
+      Math.round((c[0] * (1 - mix) + rankRgb[0] * mix) * 1000) / 1000,
+      Math.round((c[1] * (1 - mix) + rankRgb[1] * mix) * 1000) / 1000,
+      Math.round((c[2] * (1 - mix) + rankRgb[2] * mix) * 1000) / 1000,
+      1
+    ];
+    envelopeLayer.shapes.forEach((g) => {
+      if (!g || !Array.isArray(g.it)) return;
+      g.it.forEach((it) => {
+        if (it && it.ty === 'st' && it.c && Array.isArray(it.c.k) && it.c.k.length >= 3) {
+          it.c.k = blend(it.c.k);
+        }
+      });
+    });
+  }
+
+  function makeRankPillShape(centerX, y, width, height, fillRgb) {
+    return {
+      ty: 'gr',
+      nm: 'RankStatusPill',
+      it: [
+        {
+          ty: 'rc',
+          d: 1,
+          s: { a: 0, k: [width, height] },
+          p: { a: 0, k: [centerX, y] },
+          r: { a: 0, k: Math.round(height / 2) },
+          nm: 'PillRect'
+        },
+        {
+          ty: 'fl',
+          c: { a: 0, k: [...fillRgb, 1] },
+          o: { a: 0, k: 100 },
+          r: 1,
+          nm: 'PillFill'
+        },
+        {
+          ty: 'st',
+          c: { a: 0, k: [0.14, 0.14, 0.16, 1] },
+          o: { a: 0, k: 85 },
+          w: { a: 0, k: 2.0 },
+          lc: 2,
+          lj: 2,
+          nm: 'PillStroke'
+        },
+        {
+          ty: 'tr',
+          p: { a: 0, k: [0, 0] },
+          a: { a: 0, k: [0, 0] },
+          s: { a: 0, k: [100, 100] },
+          r: { a: 0, k: 0 },
+          o: { a: 0, k: 100 }
+        }
+      ]
+    };
+  }
+
+  function createSparklePathData(radius, innerRatio = 0.22) {
+    const r = radius;
+    const ir = radius * innerRatio;
+    const d = ir * 0.7;
+    return {
+      c: true,
+      v: [
+        [0, -r], [ir, -ir], [r, 0], [ir, ir],
+        [0, r], [-ir, ir], [-r, 0], [-ir, -ir]
+      ],
+      i: [
+        [0, 0], [-d, 0], [0, 0], [0, -d],
+        [0, 0], [d, 0], [0, 0], [0, d]
+      ],
+      o: [
+        [0, 0], [0, d], [0, 0], [-d, 0],
+        [0, 0], [0, -d], [0, 0], [d, 0]
+      ]
+    };
+  }
+
+  function buildSparkleKeyframes(startFrame, peakFrame, endFrame, maxScale, rotStart, rotEnd) {
+    const easeIn = { x: [0.2, 0.2, 1], y: [0.8, 0.8, 1] };
+    const easeOut = { x: [0.4, 0.4, 1], y: [0, 0, 1] };
+    const s = [
+      { t: 0, s: [0, 0, 100] },
+      { t: startFrame, s: [0, 0, 100], i: { x: [0.15, 0.15, 1], y: [1, 1, 1] }, o: { x: [0.35, 0.35, 1], y: [0, 0, 1] } },
+      { t: peakFrame, s: [maxScale, maxScale, 100], i: easeOut, o: easeIn },
+      { t: endFrame, s: [0, 0, 100] }
+    ];
+    const o = [
+      { t: 0, s: [0] },
+      { t: startFrame, s: [0], i: { x: [0.2], y: [1] }, o: { x: [0.3], y: [0] } },
+      { t: peakFrame, s: [100], i: { x: [0.4], y: [1] }, o: { x: [0.6], y: [0] } },
+      { t: endFrame, s: [0] }
+    ];
+    const r = [
+      { t: startFrame, s: [rotStart], i: { x: [0.3], y: [1] }, o: { x: [0.3], y: [0] } },
+      { t: endFrame, s: [rotEnd] }
+    ];
+    return { s, o, r };
+  }
+
+  function buildRankSparkleLayers(rankId, rankInfo) {
+    const shine = (rankInfo && rankInfo.shine) || {
+      sweep: [0.93, 0.95, 0.98],
+      glint: [1, 1, 1],
+      sparkle: [0.89, 0.91, 0.94]
+    };
+
+    const presets = {
+      easy: {
+        sweeps: [
+          { width: 24, opacity: 14, start: 22, end: 92, color: shine.sweep }
+        ],
+        sparkles: [
+          { x: 112, y: 126, size: 16, start: 18, peak: 52, end: 88, scale: 95, rot: [0, 35], color: shine.glint },
+          { x: 398, y: 372, size: 14, start: 96, peak: 132, end: 168, scale: 90, rot: [15, -20], color: shine.sparkle }
+        ]
+      },
+      weak_mid: {
+        sweeps: [
+          { width: 30, opacity: 18, start: 18, end: 88, color: shine.sweep }
+        ],
+        sparkles: [
+          { x: 108, y: 128, size: 18, start: 12, peak: 46, end: 82, scale: 100, rot: [0, 45], color: shine.glint },
+          { x: 404, y: 148, size: 14, start: 58, peak: 92, end: 128, scale: 92, rot: [-15, 25], color: shine.sparkle },
+          { x: 386, y: 386, size: 16, start: 104, peak: 138, end: 174, scale: 96, rot: [10, -35], color: shine.sweep }
+        ]
+      },
+      medium: {
+        sweeps: [
+          { width: 38, opacity: 24, start: 16, end: 86, color: shine.sweep }
+        ],
+        sparkles: [
+          { x: 102, y: 124, size: 20, start: 10, peak: 42, end: 78, scale: 105, rot: [0, 50], color: shine.glint },
+          { x: 410, y: 136, size: 16, start: 44, peak: 76, end: 112, scale: 95, rot: [-20, 30], color: shine.sparkle },
+          { x: 118, y: 390, size: 15, start: 82, peak: 116, end: 150, scale: 95, rot: [15, -30], color: shine.sweep },
+          { x: 396, y: 376, size: 19, start: 112, peak: 144, end: 176, scale: 102, rot: [-10, 40], color: shine.glint }
+        ]
+      },
+      good: {
+        sweeps: [
+          { width: 44, opacity: 28, start: 14, end: 82, color: shine.sweep },
+          { width: 14, opacity: 34, start: 24, end: 90, color: shine.glint }
+        ],
+        sparkles: [
+          { x: 96, y: 122, size: 22, start: 8, peak: 40, end: 76, scale: 108, rot: [0, 60], color: shine.glint },
+          { x: 414, y: 128, size: 18, start: 34, peak: 66, end: 102, scale: 100, rot: [-25, 35], color: shine.sparkle },
+          { x: 86, y: 274, size: 14, start: 64, peak: 96, end: 130, scale: 95, rot: [10, -40], color: shine.sweep },
+          { x: 418, y: 368, size: 20, start: 92, peak: 126, end: 160, scale: 105, rot: [-15, 45], color: shine.glint },
+          { x: 124, y: 404, size: 16, start: 118, peak: 148, end: 176, scale: 98, rot: [20, -30], color: shine.sparkle }
+        ]
+      },
+      top: {
+        sweeps: [
+          { width: 48, opacity: 32, start: 12, end: 78, color: shine.sweep },
+          { width: 16, opacity: 42, start: 20, end: 86, color: shine.glint }
+        ],
+        sparkles: [
+          { x: 94, y: 118, size: 24, start: 6, peak: 38, end: 74, scale: 112, rot: [0, 75], color: shine.glint },
+          { x: 416, y: 122, size: 20, start: 26, peak: 58, end: 94, scale: 105, rot: [-20, 50], color: shine.sparkle },
+          { x: 78, y: 256, size: 16, start: 52, peak: 84, end: 118, scale: 100, rot: [15, -45], color: shine.sweep },
+          { x: 432, y: 262, size: 15, start: 74, peak: 106, end: 140, scale: 98, rot: [-15, 45], color: shine.glint },
+          { x: 118, y: 404, size: 19, start: 96, peak: 128, end: 162, scale: 106, rot: [25, -40], color: shine.sparkle },
+          { x: 398, y: 392, size: 22, start: 114, peak: 146, end: 177, scale: 110, rot: [-10, 60], color: shine.glint }
+        ]
+      },
+      limited: {
+        sweeps: [
+          { width: 56, opacity: 36, start: 10, end: 74, color: shine.sweep },
+          { width: 18, opacity: 48, start: 18, end: 82, color: shine.glint },
+          { width: 34, opacity: 28, start: 98, end: 160, color: shine.sparkle }
+        ],
+        sparkles: [
+          { x: 92, y: 112, size: 26, start: 4, peak: 36, end: 72, scale: 116, rot: [0, 90], color: shine.glint },
+          { x: 420, y: 116, size: 23, start: 20, peak: 52, end: 88, scale: 110, rot: [-30, 60], color: shine.sparkle },
+          { x: 256, y: 74, size: 18, start: 38, peak: 70, end: 104, scale: 104, rot: [0, 65], color: shine.sweep },
+          { x: 74, y: 248, size: 17, start: 54, peak: 86, end: 120, scale: 102, rot: [20, -55], color: shine.glint },
+          { x: 438, y: 252, size: 17, start: 70, peak: 102, end: 136, scale: 102, rot: [-20, 55], color: shine.sparkle },
+          { x: 110, y: 406, size: 22, start: 88, peak: 120, end: 154, scale: 108, rot: [15, -60], color: shine.glint },
+          { x: 404, y: 398, size: 24, start: 104, peak: 136, end: 170, scale: 114, rot: [-15, 70], color: shine.sparkle },
+          { x: 256, y: 434, size: 16, start: 122, peak: 150, end: 178, scale: 100, rot: [0, -50], color: shine.sweep }
+        ]
+      }
+    };
+
+    const profile = presets[rankId] || presets.easy;
+    const fgLayers = [];
+    const sweepGroups = [];
+
+    (profile.sweeps || []).forEach((sw, idx) => {
+      const mid = Math.round((sw.start + sw.end) / 2);
+      const beamW = sw.width * 2.6;
+      const maxA = Math.min(0.85, (sw.opacity || 25) / 100);
+      const c1 = sw.color || shine.sweep;
+      const c2 = shine.glint || [1, 1, 1];
+      const c3 = shine.sparkle || c1;
+      sweepGroups.push({
+        ty: 'gr',
+        nm: `SweepBeam_${idx + 1}`,
+        it: [
+          {
+            ty: 'rc',
+            nm: 'BeamRect',
+            d: 1,
+            s: { a: 0, k: [beamW, 860] },
+            p: { a: 0, k: [0, 0] },
+            r: { a: 0, k: 0 }
+          },
+          {
+            ty: 'gf',
+            nm: 'GradientFill',
+            o: { a: 0, k: 100 },
+            r: 1,
+            t: 1,
+            s: { a: 0, k: [-beamW / 2, 0] },
+            e: { a: 0, k: [beamW / 2, 0] },
+            g: {
+              p: 3,
+              k: {
+                a: 0,
+                k: [
+                  0, ...c1,
+                  0.5, ...c2,
+                  1, ...c3,
+                  0, 0,
+                  0.5, maxA,
+                  1, 0
+                ]
+              }
+            }
+          },
+          {
+            ty: 'tr',
+            p: {
+              a: 1,
+              k: [
+                { t: 0, s: [-160, -160] },
+                { t: sw.start, s: [-160, -160], i: { x: [0.22], y: [1] }, o: { x: [0.32], y: [0] } },
+                { t: sw.end, s: [672, 672] }
+              ]
+            },
+            a: { a: 0, k: [0, 0] },
+            s: { a: 0, k: [100, 100] },
+            r: { a: 0, k: -45 },
+            o: {
+              a: 1,
+              k: [
+                { t: 0, s: [0] },
+                { t: sw.start, s: [0], i: { x: [0.25], y: [1] }, o: { x: [0.35], y: [0] } },
+                { t: mid, s: [100], i: { x: [0.4], y: [1] }, o: { x: [0.6], y: [0] } },
+                { t: sw.end, s: [0] }
+              ]
+            }
+          }
+        ]
+      });
+    });
+
+    const sweepLayer = sweepGroups.length ? {
+      ddd: 0,
+      ind: 90,
+      ty: 4,
+      nm: `RankSweep_${rankId}`,
+      sr: 1,
+      tt: 1,
+      ks: {
+        o: { a: 0, k: 100 },
+        r: { a: 0, k: 0 },
+        p: { a: 0, k: [0, 0, 0] },
+        a: { a: 0, k: [0, 0, 0] },
+        s: { a: 0, k: [100, 100, 100] }
+      },
+      ao: 0,
+      shapes: sweepGroups,
+      ip: 0,
+      op: 180,
+      st: 0,
+      bm: 0
+    } : null;
+
+    profile.sparkles.forEach((sp, idx) => {
+      const kf = buildSparkleKeyframes(sp.start, sp.peak, sp.end, sp.scale, sp.rot[0], sp.rot[1]);
+      fgLayers.push({
+        ddd: 0,
+        ind: 100 + idx,
+        ty: 4,
+        nm: `RankSparkle_${rankId}_${idx + 1}`,
+        sr: 1,
+        ks: {
+          o: { a: 1, k: kf.o },
+          r: { a: 1, k: kf.r },
+          p: { a: 0, k: [sp.x, sp.y, 0] },
+          a: { a: 0, k: [0, 0, 0] },
+          s: { a: 1, k: kf.s }
+        },
+        ao: 0,
+        shapes: [
+          {
+            ty: 'gr',
+            nm: 'SparkleGroup',
+            it: [
+              {
+                ty: 'sh',
+                nm: 'Star4',
+                ks: { a: 0, k: createSparklePathData(sp.size, 0.22) },
+                d: 1
+              },
+              {
+                ty: 'fl',
+                nm: 'Fill',
+                c: { a: 0, k: [...sp.color, 1] },
+                o: { a: 0, k: 100 },
+                r: 1
+              },
+              {
+                ty: 'tr',
+                p: { a: 0, k: [0, 0] },
+                a: { a: 0, k: [0, 0] },
+                s: { a: 0, k: [100, 100] },
+                r: { a: 0, k: 0 },
+                o: { a: 0, k: 100 }
+              }
+            ]
+          }
+        ],
+        ip: 0,
+        op: 180,
+        st: 0,
+        bm: 0
+      });
+    });
+
+    return { fgLayers, bgLayers };
+  }
+
+  function prepareAdaptiveAwardStickerJson(baseJson, ach) {
+    const cloned = JSON.parse(JSON.stringify(baseJson));
+    const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
+    if (!comp0 || !Array.isArray(comp0.layers)) return cloned;
+
+    const atIdx = comp0.layers.findIndex((l) => l.ind === 7 || l.nm === '@');
+    const atLayer = atIdx >= 0 ? comp0.layers[atIdx] : null;
+    if (!atLayer) return cloned;
+
+    const lines = wrapAwardTitleLines(ach.title, 13);
+    const maxLen = Math.max(...lines.map((l) => l.length), 6);
+    const titleScale = Math.min(2.0, Math.max(1.05, 255 / Math.max(1, maxLen * 12.2)));
+    const titleStroke = Math.max(2.6, Math.round(titleScale * 2.0 * 10) / 10);
+    const lineHeight = Math.round(titleScale * 18.0);
+    const titleBaseY = 18;
+
+    const titleShapes = buildStickerTextShapes(lines, {
+      centerX: -1.8,
+      baseY: titleBaseY,
+      lineHeight,
+      scaleFactor: titleScale,
+      rgb: [0.24, 0.24, 0.27],
+      shadowRgb: [0.15, 0.15, 0.18],
+      strokeW: titleStroke,
+      shadowOffset: [1.2, 1.6]
+    });
+
+    atLayer.nm = `Award_${ach.id}`;
+    atLayer.shapes = titleShapes;
+
+    const rankId = ach.rank || 'easy';
+    const rankInfo = (DATA.achievementRanks && DATA.achievementRanks[rankId]) || (DATA.achievementRanks && DATA.achievementRanks.easy);
+    const { fgLayers, bgLayers } = buildRankSparkleLayers(rankId, rankInfo);
+    if (fgLayers.length) comp0.layers.unshift(...fgLayers);
+    if (bgLayers.length) comp0.layers.push(...bgLayers);
+
+    return cloned;
+  }
+
+  function closeAwardExportPreview() {
+    const preview = $('#aw-export-preview');
+    const img = $('#aw-export-img');
+    if (preview) preview.classList.add('hidden');
+    if (img) img.removeAttribute('src');
+    if (activeAwardBlobUrl) {
+      URL.revokeObjectURL(activeAwardBlobUrl);
+      activeAwardBlobUrl = null;
+    }
+    activeAwardFile = null;
+  }
+
+  function showAwardExportPreview(blob, filename, mimeType) {
+    closeAwardExportPreview();
+    const preview = $('#aw-export-preview');
+    const img = $('#aw-export-img');
+    const link = $('#aw-export-link');
+    const shareBtn = $('#aw-export-share');
+    if (!preview || !img) return false;
+
+    const blobUrl = URL.createObjectURL(blob);
+    activeAwardBlobUrl = blobUrl;
+    activeAwardFile = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+
+    if (mimeType.startsWith('image/')) {
+      img.src = blobUrl;
+      img.style.display = 'block';
+    } else {
+      img.style.display = 'none';
+    }
+    if (link) {
+      link.href = blobUrl;
+      link.download = filename;
+    }
+    if (shareBtn) {
+      const canShareFile = Boolean(activeAwardFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeAwardFile] }));
+      shareBtn.classList.toggle('hidden', !canShareFile);
+    }
+    preview.classList.remove('hidden');
+    return true;
+  }
+
+  async function deliverAwardBlob(blob, filename, mimeType) {
+    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+    const mobile = isMobileDevice();
+
+    if (mobile && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: activeAwardObj ? activeAwardObj.title : 'Награда .solutions' });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    if (mobile && mimeType.startsWith('image/')) {
+      if (showAwardExportPreview(blob, filename, mimeType)) {
+        const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        if (!isIOS && activeAwardBlobUrl) triggerDomDownload(activeAwardBlobUrl, filename);
+        return;
+      }
+    }
+
+    const url = URL.createObjectURL(blob);
+    triggerDomDownload(url, filename);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  async function gzipJsonToTgsBlob(jsonObj) {
+    const jsonStr = JSON.stringify(jsonObj);
+    if (typeof CompressionStream !== 'undefined') {
+      const stream = new Blob([jsonStr], { type: 'application/json' })
+        .stream()
+        .pipeThrough(new CompressionStream('gzip'));
+      const buf = await new Response(stream).arrayBuffer();
+      return new Blob([buf], { type: 'application/x-tgsticker' });
+    }
+    return new Blob([jsonStr], { type: 'application/json' });
+  }
+
+  async function openAwardStickerModal(achId) {
+    const ach = DATA.achievements.find((a) => a.id === achId);
+    const modal = $('#award-sticker-modal');
+    const box = $('#aw-lottie');
+    if (!ach || !modal || !box) return;
+
+    activeAwardObj = ach;
+    const rInfo = (DATA.achievementRanks && DATA.achievementRanks[ach.rank]) || { label: 'Награда', color: '#f5b841' };
+    const rankEl = $('#aw-modal-rank');
+    const titleEl = $('#aw-modal-title');
+    if (rankEl) {
+      rankEl.textContent = rInfo.label;
+      rankEl.style.setProperty('--aw-color', rInfo.color);
+    }
+    if (titleEl) titleEl.textContent = ach.title;
+
+    closeAwardExportPreview();
+    modal.classList.remove('hidden');
+
+    if (awardLottieAnim) {
+      awardLottieAnim.destroy();
+      awardLottieAnim = null;
+    }
+    box.innerHTML = '';
+
+    try {
+      if (!awardStickerBaseJson) {
+        if (window.LOTTIE_DATA && window.LOTTIE_DATA.award_sticker) {
+          awardStickerBaseJson = window.LOTTIE_DATA.award_sticker;
+        } else {
+          const res = await fetch('assets/lottie/award_sticker.json');
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          awardStickerBaseJson = await res.json();
+        }
+      }
+      activeAwardAnimData = prepareAdaptiveAwardStickerJson(awardStickerBaseJson, ach);
+      if (window.lottie) {
+        awardLottieAnim = window.lottie.loadAnimation({
+          container: box,
+          renderer: 'svg',
+          loop: true,
+          autoplay: true,
+          animationData: activeAwardAnimData
+        });
+        awardLottieAnim.addEventListener('DOMLoaded', () => {
+          if (awardLottieAnim) awardLottieAnim.goToAndPlay(0, true);
+        });
+      }
+    } catch (_) {}
+  }
+
+  function closeAwardStickerModal() {
+    closeAwardExportPreview();
+    const modal = $('#award-sticker-modal');
+    if (modal) modal.classList.add('hidden');
+    if (awardLottieAnim) {
+      awardLottieAnim.destroy();
+      awardLottieAnim = null;
+    }
+  }
+
+  async function downloadAwardTGS() {
+    if (!activeAwardObj || !activeAwardAnimData) return;
+    const btn = $('#aw-download-tgs');
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Сборка .TGS...'; }
+    try {
+      const blob = await gzipJsonToTgsBlob(activeAwardAnimData);
+      const filename = `solutions-award-${activeAwardObj.id}.tgs`;
+      await deliverAwardBlob(blob, filename, 'application/x-tgsticker');
+    } catch (_) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
+  }
+
+  async function downloadAwardPNG() {
+    const svg = $('#aw-lottie svg');
+    if (!svg || !activeAwardObj) return;
+    const btn = $('#aw-download-png');
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Подготовка...'; }
+    try {
+      const c = await svgToCanvasFrame(svg, 2048, null);
+      const blob = await canvasToPngBlob(c);
+      const filename = `solutions-award-${activeAwardObj.id}.png`;
+      await deliverAwardBlob(blob, filename, 'image/png');
+    } catch (_) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
+  }
+
+  async function downloadAwardGIF() {
+    const anim = awardLottieAnim;
+    const svg = $('#aw-lottie svg');
+    const btn = $('#aw-download-gif');
+    if (!anim || !svg || !activeAwardObj) return;
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Рендер GIF...'; }
+    try {
+      const size = 512;
+      const total = anim.totalFrames || 180;
+      const step = Math.max(1, Math.floor(total / 24));
+      const frames = [];
+      anim.pause();
+      for (let f = 0; f < total; f += step) {
+        anim.goToAndStop(f, true);
+        const c = await svgToCanvasFrame(svg, size, '#121214');
+        frames.push(c.getContext('2d').getImageData(0, 0, size, size).data);
+      }
+      anim.play();
+      const blob = encodeGif89a(frames, size, size, 8);
+      const filename = `solutions-award-${activeAwardObj.id}.gif`;
+      await deliverAwardBlob(blob, filename, 'image/gif');
+    } catch (_) {
+      anim.play();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
+  }
+
+  if ($('#aw-modal-close')) $('#aw-modal-close').addEventListener('click', closeAwardStickerModal);
+  if ($('#aw-close-btn')) $('#aw-close-btn').addEventListener('click', closeAwardStickerModal);
+  if ($('#aw-download-tgs')) $('#aw-download-tgs').addEventListener('click', downloadAwardTGS);
+  if ($('#aw-download-png')) $('#aw-download-png').addEventListener('click', downloadAwardPNG);
+  if ($('#aw-download-gif')) $('#aw-download-gif').addEventListener('click', downloadAwardGIF);
+  if ($('#aw-export-close')) $('#aw-export-close').addEventListener('click', closeAwardExportPreview);
+  if ($('#aw-export-share')) {
+    $('#aw-export-share').addEventListener('click', async () => {
+      if (!activeAwardFile || !navigator.share) return;
+      try {
+        await navigator.share({ files: [activeAwardFile], title: activeAwardObj ? activeAwardObj.title : 'Стикер .solutions' });
+      } catch (_) {}
     });
   }
 
@@ -3251,6 +5029,7 @@
     const saved = loadProfile() || (state.profile && state.profile.started ? state.profile : null);
     if (saved) {
       if ($('#setup-nick')) $('#setup-nick').value = saved.nickname || '';
+      if ($('#setup-surname')) $('#setup-surname').value = saved.surname || '';
       if (saved.difficulty) setupDiffId = saved.difficulty;
     }
 
@@ -3316,12 +5095,14 @@
   if ($('#setup-start')) {
     $('#setup-start').addEventListener('click', () => {
       const nick = ($('#setup-nick').value || '').trim() || 'ANON';
+      const surname = ($('#setup-surname')?.value || '').trim();
       const targetDays = Number($('#setup-days').value) || CFG.deadlines.defaultDays;
       const sigCanvas = $('#setup-sig-canvas');
       const signature = (sigCanvas && setupSigDirty) ? sigCanvas.toDataURL('image/png') : '';
 
       const profile = {
         nickname: nick,
+        surname,
         difficulty: setupDiffId,
         targetDays,
         signature,
@@ -3356,10 +5137,16 @@
     openSetupModal();
   } else if (state.gameOver) {
     setSpeed(0);
-    const reason = state.cash < CFG.limits.bankruptCash
+    const catastrophic = state.deathCause === 'bankrupt' || (!state.deathCause && state.cash < CFG.limits.bankruptCash);
+    const seasonEnd = state.deathCause === 'season_end' || state.deathCause === 'deadline';
+    const reason = catastrophic
       ? `Кассовый разрыв: долги превысили ${fmtShort(CFG.limits.bankruptCash)}.`
-      : `Комьюнити отвернулось от бренда (Лояльность <= ${CFG.limits.minLoyalty}%).`;
-    setBubble('Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+      : seasonEnd
+        ? (state.won ? 'Сезон завершён: все этапы пройдены.' : 'Сезон завершён: бренд уходит в архив.')
+        : state.deathCause === 'burnout'
+          ? `Выгорание достигло предела (${state.burnout}%) — студия встала.`
+          : `Комьюнити отвернулось от бренда (Лояльность <= ${CFG.limits.minLoyalty}%).`;
+    setBubble(seasonEnd ? 'Сезон закрыт' : 'Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
     const goBtn = $('#bubble-gameover-pp');
     if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
   } else if (state.activeEvent) {

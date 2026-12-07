@@ -213,6 +213,11 @@
     if (verticalHit) {
       body.vsy = Math.max(-1.8, Math.min(1.8, body.vsy - 0.65 * s));
       body.vsx = Math.max(-1.8, Math.min(1.8, body.vsx + 0.6 * s));
+    }
+
+    if (typeof window.MASCOT_SHAKE_SNOW === 'function') {
+      const rapidBoost = dtPoke < 260 ? 0.16 : 0.06;
+      window.MASCOT_SHAKE_SNOW(rapidBoost * s);
     } else {
       body.vsx = Math.max(-1.8, Math.min(1.8, body.vsx - 0.55 * s));
       body.vsy = Math.max(-1.8, Math.min(1.8, body.vsy + 0.48 * s));
@@ -283,9 +288,9 @@
           setEmotion('angry', Infinity);
         }
       } else if (prevMood === 'alert' && mascotState.emotion === 'angry') {
-        // Плавно гасим гнев после снятия алерта — не мгновенно
+        // РџР»Р°РІРЅРѕ РіР°СЃРёРј РіРЅРµРІ РїРѕСЃР»Рµ СЃРЅСЏС‚РёСЏ Р°Р»РµСЂС‚Р° вЂ” РЅРµ РјРіРЅРѕРІРµРЅРЅРѕ
         mascotState.emotionUntil = performance.now() + 800;
-        mascotState.emotion = 'neutral'; // разрешаем fade
+        mascotState.emotion = 'neutral'; // СЂР°Р·СЂРµС€Р°РµРј fade
       }
     },
     touch() {
@@ -419,7 +424,7 @@
     mascotState.pointer.downY = p.y;
     mascotState.pointer.dragDist = 0;
     mascotState.lastInteractionAt = now;
-    // Захватить указатель — drag работает даже за пределами canvas
+    // Р—Р°С…РІР°С‚РёС‚СЊ СѓРєР°Р·Р°С‚РµР»СЊ вЂ” drag СЂР°Р±РѕС‚Р°РµС‚ РґР°Р¶Рµ Р·Р° РїСЂРµРґРµР»Р°РјРё canvas
     canvas.setPointerCapture(e.pointerId);
     applyPoke(p.x, p.y, 0.62);
     playSfx('poke', { strength: 0.62 });
@@ -438,6 +443,10 @@
       body.vx += vx * 1.25;
       body.vy += vy * 1.25;
       body.vtilt += vx * 0.01;
+      const dragSpeed = Math.hypot(vx, vy);
+      if (dragSpeed > 7 && typeof window.MASCOT_SHAKE_SNOW === 'function') {
+        window.MASCOT_SHAKE_SNOW(Math.min(0.28, (dragSpeed - 7) * 0.014));
+      }
       for (let i = 0; i < N; i++) {
         const nx = nodes[i].bx + nodes[i].dx + body.x;
         const ny = nodes[i].by + nodes[i].dy + body.y;
@@ -684,12 +693,12 @@
       body.targetSx = 0.985 - Math.sin(t * 2.6) * 0.015;
       body.targetY = Math.sin(t * 2.2) * 1.4;
     } else if (isCraft) {
-      // Focused work rhythm — slight forward lean bob, like nodding while concentrating
+      // Focused work rhythm вЂ” slight forward lean bob, like nodding while concentrating
       body.targetSy = 0.985 + Math.sin(t * 3.8) * 0.022;
       body.targetSx = 1.012 - Math.sin(t * 3.8) * 0.016;
       body.targetY = 1.5 + Math.sin(t * 2.8) * 2.2;
     } else if (isAlert) {
-      // Urgent micro-tremor — fast vibration but stays upright
+      // Urgent micro-tremor вЂ” fast vibration but stays upright
       body.targetSy = 0.98 + Math.sin(t * 11.0) * 0.018;
       body.targetSx = 1.02 - Math.sin(t * 11.0) * 0.015;
       body.targetY = Math.sin(t * 8.5) * 2.8;
@@ -1015,6 +1024,150 @@
     });
   }
 
+  const snowCap = {
+    level: 0.0,
+    targetLevel: 0.02,
+    chunks: [],
+  };
+
+  window.MASCOT_SNOW_HIT = () => {
+    if (window.SNOW_ACCUMULATION_ENABLED === false) return;
+    snowCap.targetLevel = Math.min(1, snowCap.targetLevel + 0.010);
+  };
+
+  window.MASCOT_SHAKE_SNOW = (amount = 0.12) => {
+    if (snowCap.level < 0.05) return;
+    const drop = Math.min(snowCap.level, amount);
+    snowCap.targetLevel = Math.max(0, snowCap.targetLevel - drop);
+    snowCap.level = Math.max(0, snowCap.level - drop * 0.65);
+
+    const head = mascotState.headTop || { x: 105, y: 26 };
+    const count = Math.min(14, Math.max(2, Math.round(drop * 42)));
+    for (let i = 0; i < count; i++) {
+      if (snowCap.chunks.length > 55) snowCap.chunks.shift();
+      snowCap.chunks.push({
+        x: head.x + (Math.random() - 0.5) * 44,
+        y: head.y + (Math.random() - 0.5) * 10,
+        vx: body.vx * 0.35 + (Math.random() - 0.5) * 95,
+        vy: body.vy * 0.2 - 20 - Math.random() * 55,
+        r: 0.7 + Math.random() * 1.1,
+        alpha: 0.8 + Math.random() * 0.2,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.5,
+      });
+    }
+  };
+
+  function updateAndDrawSnowChunks(dt) {
+    for (let i = snowCap.chunks.length - 1; i >= 0; i--) {
+      const c = snowCap.chunks[i];
+      c.life += dt;
+      if (c.life >= c.maxLife || c.y > H + 10) {
+        snowCap.chunks.splice(i, 1);
+        continue;
+      }
+      c.vx *= Math.pow(0.25, dt);
+      c.vy += 240 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+
+      const fade = 1 - Math.pow(c.life / c.maxLife, 2);
+      ctx.save();
+      ctx.globalAlpha = c.alpha * fade;
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowColor = 'rgba(130, 168, 210, 0.35)';
+      ctx.shadowBlur = 2;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function renderSnowCap(worldPts, dt) {
+    if (window.SNOW_ACCUMULATION_ENABLED === false) {
+      snowCap.targetLevel = 0;
+      snowCap.level = 0;
+      snowCap.chunks.length = 0;
+      return;
+    }
+    // Slowly and naturally accumulate snow on the mascot's crown (~65-80s to full drift)
+    snowCap.targetLevel = Math.min(1, snowCap.targetLevel + dt * 0.008);
+    snowCap.level += (snowCap.targetLevel - snowCap.level) * Math.min(1, dt * 2.5);
+
+    const t = snowCap.level;
+    if (t < 0.015) {
+      updateAndDrawSnowChunks(dt);
+      return;
+    }
+
+    const p22 = worldPts[22]; // temple left
+    const p23 = worldPts[23]; // crown left
+    const p0  = worldPts[0];  // crown top
+    const p1  = worldPts[1];  // crown right
+    const p2  = worldPts[2];  // temple right
+
+    const spread = Math.min(1, t * 1.35);
+    const thick = (0.8 + 6.8 * Math.pow(t, 0.85)) * body.sy;
+
+    const leftPt = {
+      x: p0.x + (p22.x - p0.x) * spread,
+      y: p0.y + (p22.y - p0.y) * spread + 1.5 * spread,
+    };
+    const rightPt = {
+      x: p0.x + (p2.x - p0.x) * spread,
+      y: p0.y + (p2.y - p0.y) * spread + 1.5 * spread,
+    };
+
+    ctx.save();
+
+    // Soft contact shadow where snow rests on the head
+    ctx.save();
+    ctx.strokeStyle = `rgba(25, 48, 82, ${0.18 * Math.min(1, t * 1.6)})`;
+    ctx.lineWidth = 2.8 * Math.min(1, t * 1.6);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(leftPt.x + 2, leftPt.y + 1.5);
+    ctx.quadraticCurveTo(p0.x, p0.y + 2.8, rightPt.x - 2, rightPt.y + 1.5);
+    ctx.stroke();
+    ctx.restore();
+
+    // Natural, smooth snowdrift resting on top of the head
+    const snowGrad = ctx.createLinearGradient(p0.x, p0.y - thick, p0.x, leftPt.y + 2);
+    snowGrad.addColorStop(0, '#ffffff');
+    snowGrad.addColorStop(0.6, '#edf4fd');
+    snowGrad.addColorStop(1, '#c5dcf2');
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(30, 58, 98, 0.18)';
+    ctx.shadowBlur = 2.5;
+    ctx.shadowOffsetY = 1;
+
+    ctx.beginPath();
+    ctx.moveTo(leftPt.x, leftPt.y);
+    ctx.quadraticCurveTo(
+      p23.x - 1, p23.y - thick * 0.68,
+      p0.x, p0.y - thick
+    );
+    ctx.quadraticCurveTo(
+      p1.x + 1, p1.y - thick * 0.68,
+      rightPt.x, rightPt.y
+    );
+    ctx.quadraticCurveTo(p1.x, p1.y + 2.2, p0.x, p0.y + 1.6);
+    ctx.quadraticCurveTo(p23.x, p23.y + 2.2, leftPt.x, leftPt.y);
+    ctx.closePath();
+
+    ctx.fillStyle = snowGrad;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Falling fine snow dust when shaken/clicked
+    updateAndDrawSnowChunks(dt);
+  }
+
+
   function render(now) {
     const dt = Math.min(0.033, (now - lastTime) / 1000);
     lastTime = now;
@@ -1166,6 +1319,8 @@
     ctx.fill();
 
     ctx.restore();
+
+    renderSnowCap(worldPts, dt);
 
     const headDx = (nodes[0].dx + nodes[3].dx + nodes[21].dx) * 0.33;
     const headDy = (nodes[0].dy + nodes[3].dy + nodes[21].dy) * 0.33;

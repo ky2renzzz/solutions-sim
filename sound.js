@@ -36,8 +36,18 @@
   let hatNoise = null;
   let hatFilter = null;
 
-  /* --- SEAMLESS DUAL-DECK CROSSFADING BGM (assets/xtal.mp3) --- */
-  const BGM_SRC = 'assets/xtal.mp3';
+  /* --- SEAMLESS DUAL-DECK CROSSFADING BGM --- */
+  const BGM_TRACK_KEY = 'solutions_sim_bgm_track';
+  const BGM_TRACKS = [
+    { name: 'xtal', src: 'assets/xtal.mp3' },
+    { name: 'tag', src: 'assets/tag.mp3' }
+  ];
+  let bgmTrackIdx = 0;
+  try {
+    const saved = Number(localStorage.getItem(BGM_TRACK_KEY));
+    if (Number.isInteger(saved) && saved >= 0 && saved < BGM_TRACKS.length) bgmTrackIdx = saved;
+  } catch (_) {}
+  const currentBgmSrc = () => BGM_TRACKS[bgmTrackIdx].src;
   const FADE_IN_MS = 3200;
   const FADE_OUT_MS = 500;
   const CROSSFADE_MS = 8500;
@@ -51,7 +61,7 @@
   let useWebAudioGain = false;
 
   function createDeck() {
-    const audio = new Audio(BGM_SRC);
+    const audio = new Audio(currentBgmSrc());
     audio.preload = 'auto';
     audio.loop = false;
     audio.playsInline = true;
@@ -372,6 +382,35 @@
     stepBgmVolume(delta) {
       return API.setBgmVolume(bgmVolume + delta);
     },
+    getBgmTrack() {
+      return { index: bgmTrackIdx, name: BGM_TRACKS[bgmTrackIdx].name, count: BGM_TRACKS.length };
+    },
+    setBgmTrack(index) {
+      const next = ((Number(index) % BGM_TRACKS.length) + BGM_TRACKS.length) % BGM_TRACKS.length;
+      if (next === bgmTrackIdx) return API.getBgmTrack();
+      bgmTrackIdx = next;
+      try {
+        localStorage.setItem(BGM_TRACK_KEY, String(bgmTrackIdx));
+      } catch (_) {}
+      [deckA, deckB].forEach((d) => {
+        if (d.fadeRaf) cancelAnimationFrame(d.fadeRaf);
+        d.fadeRaf = 0;
+        d.audio.pause();
+        d.audio.src = currentBgmSrc();
+        d.audio.load();
+        applyDeckGain(d, 0);
+        d.audio.currentTime = 0;
+      });
+      activeDeck = deckA;
+      standbyDeck = deckB;
+      crossfading = false;
+      bgmStarted = false;
+      syncBgmState();
+      return API.getBgmTrack();
+    },
+    stepBgmTrack(delta) {
+      return API.setBgmTrack(bgmTrackIdx + delta);
+    },
 
     play(name, opts = {}) {
       if (!canPlay()) return;
@@ -554,6 +593,13 @@
           keySynth.volume.value = -16;
           keySynth.triggerAttackRelease('E5', 0.09, now + 0.015);
           keySynth.triggerAttackRelease('A4', 0.12, now + 0.075);
+          break;
+        }
+        case 'chime': {
+          if (!throttle('chime', 120)) return;
+          keySynth.volume.value = -17;
+          keySynth.triggerAttackRelease('B5', 0.14, now);
+          keySynth.triggerAttackRelease('E6', 0.22, now + 0.055);
           break;
         }
         case 'win': {

@@ -4,30 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>.solutions — Brand Simulator</title>
+  <link rel="icon" type="image/webp" href="assets/logo.webp" />
+  <link rel="apple-touch-icon" href="assets/logo.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
-  <div class="bg-grid" aria-hidden="true"></div>
 
   <!-- MINIMAL TOP BAR -->
   <header class="header">
     <div class="header-inner">
       <div class="brand">
-        <span class="dot"></span>
+        <img src="assets/logo.webp" alt=".solutions" class="brand-logo" />
         <span class="logo">.solutions</span>
         <span id="hud-day" class="turn-badge">День 01</span>
         <div class="speed-group">
           <button id="spd-0" class="spd-btn" title="Пауза" aria-label="Пауза">
-            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4" y="3" width="2.8" height="10" rx="0.8"/><rect x="9.2" y="3" width="2.8" height="10" rx="0.8"/></svg>
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.2" width="2.6" height="9.6" rx="0.7"/><rect x="9.4" y="3.2" width="2.6" height="9.6" rx="0.7"/></svg>
           </button>
           <button id="spd-1" class="spd-btn active" title="Обычная скорость" aria-label="Обычная скорость">
-            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2a.6.6 0 0 1 .9-.5l7.5 4.8a.6.6 0 0 1 0 1l-7.5 4.8a.6.6 0 0 1-.9-.5V3.2z"/></svg>
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 3.4l7.5 4.6-7.5 4.6V3.4z"/></svg>
           </button>
           <button id="spd-2" class="spd-btn" title="Быстро 2x" aria-label="Быстро 2x">
-            <svg class="ui-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2 3.5a.5.5 0 0 1 .8-.4l5.2 4.5a.5.5 0 0 1 0 .8L2.8 12.9a.5.5 0 0 1-.8-.4v-9zm6.5 0a.5.5 0 0 1 .8-.4l5.2 4.5a.5.5 0 0 1 0 .8l-5.2 4.5a.5.5 0 0 1-.8-.4v-9z"/></svg>
+            <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.8l5 4.2-5 4.2V3.8z"/><path d="M8.5 3.8l5 4.2-5 4.2V3.8z"/></svg>
           </button>
         </div>
       </div>
@@ -62,8 +63,18 @@
                 <button id="btn-bgm-up" class="audio-step-btn" type="button" title="Громче" aria-label="Громче">+</button>
               </div>
             </div>
+            <div class="audio-row">
+              <div class="audio-stepper">
+                <button id="btn-bgm-prev" class="audio-step-btn" type="button" title="Предыдущий трек" aria-label="Предыдущий трек">‹</button>
+                <span id="bgm-track" class="audio-vol">xtal</span>
+                <button id="btn-bgm-next" class="audio-step-btn" type="button" title="Следующий трек" aria-label="Следующий трек">›</button>
+              </div>
+            </div>
           </div>
         </div>
+        <button id="btn-snow" class="icon-btn" title="Накапливание снега: Вкл" aria-label="Накапливание снега" aria-pressed="true">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2.8 5l10.4 6M13.2 5L2.8 11"/></svg>
+        </button>
         <button id="btn-theme" class="icon-btn" title="Инвертировать цвета" aria-label="Сменить тему">
           <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11V2.5z" fill="currentColor" stroke="none"/></svg>
         </button>
@@ -72,10 +83,67 @@
         </button>
       </div>
     </div>
+    <div id="ny-garland" class="ny-garland" aria-hidden="true"></div>
   </header>
+
+  <!-- AMBIENT NEW YEAR SPARKLES -->
+  <div id="ny-sparkles" class="ny-sparkles" aria-hidden="true"></div>
 
   <!-- STRICTLY CENTERED HUB-AND-SPOKE STAGE -->
   <main class="main-stage">
+    <!-- HANGING NEW YEAR ORNAMENTS (NO TREE) -->
+    <div class="ny-ornaments" aria-hidden="true">
+      <button type="button" class="ny-ornament ny-orn-l1" tabindex="-1" title="">
+        <span class="ny-thread"></span>
+        <svg class="ny-orn-svg" viewBox="0 0 44 54" width="38" height="47" fill="none">
+          <rect x="18" y="4" width="8" height="5" rx="1.2" class="ny-cap"/>
+          <circle cx="22" cy="3.5" r="2.2" class="ny-ring"/>
+          <circle cx="22" cy="29" r="17.5" class="ny-glass"/>
+          <circle cx="22" cy="29" r="17.5" class="ny-stroke"/>
+          <path d="M13 20a12 12 0 0 1 8-3.5" class="ny-glint" stroke-linecap="round"/>
+          <g class="ny-accent-stroke" stroke-linecap="round">
+            <path d="M22 20v18M14.2 24.5l15.6 9M29.8 24.5l-15.6 9"/>
+            <path d="M20 22l2-2 2 2M20 36l2 2 2-2"/>
+          </g>
+        </svg>
+      </button>
+
+      <button type="button" class="ny-ornament ny-orn-l2" tabindex="-1" title="">
+        <span class="ny-thread"></span>
+        <svg class="ny-orn-svg" viewBox="0 0 34 44" width="28" height="36" fill="none">
+          <circle cx="17" cy="4" r="2" class="ny-ring"/>
+          <path d="M17 7 L19.8 18.2 L31 21 L19.8 23.8 L17 35 L14.2 23.8 L3 21 L14.2 18.2 Z" class="ny-gold-fill"/>
+          <path d="M17 7 L19.8 18.2 L31 21 L19.8 23.8 L17 35 L14.2 23.8 L3 21 L14.2 18.2 Z" class="ny-gold-stroke"/>
+          <path d="M17 13.5 L20 21 L17 28.5 L14 21 Z" class="ny-glint"/>
+        </svg>
+      </button>
+
+      <button type="button" class="ny-ornament ny-orn-r1" tabindex="-1" title="">
+        <span class="ny-thread"></span>
+        <svg class="ny-orn-svg" viewBox="0 0 42 52" width="36" height="45" fill="none">
+          <rect x="17" y="4" width="8" height="5" rx="1.2" class="ny-cap"/>
+          <circle cx="21" cy="3.5" r="2.2" class="ny-ring"/>
+          <circle cx="21" cy="28" r="16" class="ny-glass"/>
+          <circle cx="21" cy="28" r="16" class="ny-stroke"/>
+          <path d="M6.2 24.5h29.6M6.2 31.5h29.6" class="ny-gold-stroke"/>
+          <circle cx="13" cy="28" r="1.1" class="ny-gold-dot"/>
+          <circle cx="21" cy="28" r="1.3" class="ny-gold-dot"/>
+          <circle cx="29" cy="28" r="1.1" class="ny-gold-dot"/>
+          <path d="M13 19a11 11 0 0 1 7-3" class="ny-glint" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <button type="button" class="ny-ornament ny-orn-r2" tabindex="-1" title="">
+        <span class="ny-thread"></span>
+        <svg class="ny-orn-svg" viewBox="0 0 32 48" width="26" height="40" fill="none">
+          <circle cx="16" cy="4" r="2" class="ny-ring"/>
+          <path d="M16 7 L26 22 L16 42 L6 22 Z" class="ny-glass"/>
+          <path d="M16 7 L26 22 L16 42 L6 22 Z" class="ny-stroke"/>
+          <path d="M16 7 L16 42 M6 22 L26 22" class="ny-accent-stroke"/>
+          <path d="M16 13 L21 22 L16 32" class="ny-glint" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
     <div class="radial-grid">
       <!-- LEFT WING: 3 CLEAN NODES -->
       <nav class="wing wing-left" aria-label="Производство и доставка">
@@ -107,12 +175,13 @@
             <div id="bubble-text" class="bubble-text">
               Привет. Студия готова. Выбери раздел вокруг меня — все процессы управляются отсюда.
             </div>
+            <div id="bubble-actions" class="bubble-actions hidden"></div>
           </div>
-          <div id="bubble-actions" class="bubble-actions hidden"></div>
         </div>
 
         <!-- 3D LIQUID-GOO MASCOT -->
         <div class="character-wrap" id="character-wrap" title="Кликните на персонажа">
+          <div id="fx-mascot" class="fx-mascot"></div>
           <canvas id="mascot-canvas" width="440" height="500"></canvas>
           <div class="floor-shadow"></div>
         </div>
@@ -170,20 +239,25 @@
       <div class="setup-head">
         <span class="setup-logo">.SOLUTIONS // КОНТРАКТ ОСНОВАТЕЛЯ</span>
         <h2 id="setup-title">Настройка сезона бренда</h2>
-        <p class="muted">Задайте параметры старта. Никнейм, сложность, срок и подпись определят ваш путь и финальный паспорт.</p>
+        <p class="muted">Задайте параметры старта. Имя, фамилия, сложность, срок и подпись определят ваш путь и финальный паспорт.</p>
       </div>
 
       <div class="setup-grid">
         <label class="setup-field">
-          <span class="setup-label">Никнейм основателя</span>
-          <input id="setup-nick" type="text" maxlength="18" placeholder="Например: KAI или ANON" autocomplete="off" />
+          <span class="setup-label">Имя (или никнейм)</span>
+          <input id="setup-nick" type="text" maxlength="18" placeholder="Например: KAI или Илья" autocomplete="off" />
         </label>
 
-        <div class="setup-field">
-          <span class="setup-label">Целевой срок прохождения: <strong id="setup-days-val">40 дней</strong></span>
-          <input id="setup-days" type="range" min="20" max="70" step="5" value="40" />
-          <div id="setup-days-presets" class="pill-list"></div>
-        </div>
+        <label class="setup-field">
+          <span class="setup-label">Фамилия <span class="muted">(необязательно)</span></span>
+          <input id="setup-surname" type="text" maxlength="20" placeholder="Не указывать — скроется" autocomplete="off" />
+        </label>
+      </div>
+
+      <div class="setup-field">
+        <span class="setup-label">Целевой срок сезона: <strong id="setup-days-val">60 дней</strong></span>
+        <input id="setup-days" type="range" min="25" max="90" step="5" value="60" />
+        <div id="setup-days-presets" class="pill-list"></div>
       </div>
 
       <div class="setup-field">
@@ -209,7 +283,7 @@
       <div class="setup-head">
         <span class="setup-badge">КРАТКИЙ БРИФ</span>
         <h2>Как работает .solutions</h2>
-        <p class="muted">Твоя цель — пройти все <strong>4 этапа</strong> до конца сезона и не обанкротиться.</p>
+        <p class="muted">Твоя цель — прожить сезон до конца и собрать бренд. Этапы, сделки и кризисы повлияют на финальный паспорт.</p>
       </div>
 
       <div class="ob-brief-grid">
@@ -280,12 +354,44 @@
     </div>
   </div>
 
+  <!-- AWARD TOAST NOTIFICATION -->
+  <div id="award-toast-host" class="award-toast-host" aria-live="polite"></div>
+
+  <!-- AWARD STICKER EXPORT MODAL (ADAPTIVE .TGS STICKER) -->
+  <div id="award-sticker-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Стикер награды .solutions">
+    <div class="sim-modal-card passport-wrap">
+      <div id="award-sticker-card" class="passport-sticker-stage">
+        <div id="aw-lottie" class="pp-lottie-full" aria-label="Анимированный стикер награды"></div>
+      </div>
+
+      <div class="pp-actions">
+        <button type="button" id="aw-download-gif" class="btn-primary">Сохранить GIF</button>
+        <button type="button" id="aw-download-png" class="opt-pill">Сохранить PNG</button>
+        <button type="button" id="aw-close-btn" class="opt-pill">Закрыть</button>
+      </div>
+
+      <div id="aw-export-preview" class="pp-export-preview hidden" aria-live="polite">
+        <div class="pp-export-head">
+          <span class="muted">Удерживайте картинку, чтобы сохранить, или нажмите кнопку ниже</span>
+          <button type="button" id="aw-export-close" class="icon-btn" aria-label="Закрыть превью">✕</button>
+        </div>
+        <img id="aw-export-img" class="pp-export-img" alt="Стикер награды .solutions" />
+        <div class="pp-export-btns">
+          <button type="button" id="aw-export-share" class="btn-primary">Поделиться / Сохранить</button>
+          <a id="aw-export-link" class="opt-pill" download="solutions-award.tgs">Скачать файл</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="vendor/lottie.min.js"></script>
   <script src="assets/lottie/lottie-bundle.js"></script>
   <script src="vendor/tone.min.js"></script>
   <script src="sound.js"></script>
-  <script src="data.js"></script>
-  <script src="mascot.js"></script>
-  <script src="engine.js"></script>
+  <script src="data.js?v=11"></script>
+  <script src="mascot.js?v=17"></script>
+  <script src="snow.js?v=22"></script>
+  <script src="ny-decor.js?v=1"></script>
+  <script src="engine.js?v=16"></script>
 </body>
 </html>
