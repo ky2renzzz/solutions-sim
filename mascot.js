@@ -12,10 +12,13 @@
   const shadowEl = document.querySelector('.floor-shadow');
   const arenaEl = document.querySelector('.mascot-arena');
 
-  // Logical coordinate space is 210x238; supersample to 4x-6x DPR for crisp vector-like edges
+  // Logical coordinate space is 210x238; supersample for crisp vector-like edges (tuned for mobile GPU)
   const W = 210;
   const H = 238;
-  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 4), 6);
+  const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const dpr = isCoarsePointer
+    ? Math.min(Math.max(window.devicePixelRatio || 1, 2), 3)
+    : Math.min(Math.max(window.devicePixelRatio || 1, 3), 5);
   canvas.width = W * dpr;
   canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -416,6 +419,7 @@
     const now = performance.now();
     const p = toCanvasCoords(e);
     mascotState.pointer.down = true;
+    mascotState.pointer.inside = true;
     mascotState.pointer.x = p.x;
     mascotState.pointer.y = p.y;
     mascotState.pointer.prevX = p.x;
@@ -425,7 +429,7 @@
     mascotState.pointer.dragDist = 0;
     mascotState.lastInteractionAt = now;
     // Р—Р°С…РІР°С‚РёС‚СЊ СѓРєР°Р·Р°С‚РµР»СЊ вЂ” drag СЂР°Р±РѕС‚Р°РµС‚ РґР°Р¶Рµ Р·Р° РїСЂРµРґРµР»Р°РјРё canvas
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     applyPoke(p.x, p.y, 0.62);
     playSfx('poke', { strength: 0.62 });
   });
@@ -475,11 +479,12 @@
     mascotState.pointer.prevY = p.y;
   });
 
-  canvas.addEventListener('pointerup', () => {
+  canvas.addEventListener('pointerup', (e) => {
     if (!mascotState.pointer.down) return;
     const now = performance.now();
     const isDrag = mascotState.pointer.dragDist > 10;
     mascotState.pointer.down = false;
+    if (e && e.pointerType === 'touch') mascotState.pointer.inside = false;
 
     if (isDrag) {
       mascotState.lastDragAt = now;
@@ -530,6 +535,11 @@
   });
 
   canvas.addEventListener('pointerleave', () => {
+    mascotState.pointer.inside = false;
+  });
+
+  canvas.addEventListener('pointercancel', () => {
+    mascotState.pointer.down = false;
     mascotState.pointer.inside = false;
   });
 
@@ -1346,8 +1356,18 @@
 
     renderEnvParticles();
 
-    requestAnimationFrame(render);
+    if (!document.hidden) {
+      rafId = requestAnimationFrame(render);
+    } else {
+      rafId = 0;
+    }
   }
 
-  requestAnimationFrame(render);
+  let rafId = requestAnimationFrame(render);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !rafId) {
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(render);
+    }
+  });
 })();

@@ -295,10 +295,20 @@
       }
     }
 
-    requestAnimationFrame(tick);
+    if (!document.hidden) {
+      snowRafId = requestAnimationFrame(tick);
+    } else {
+      snowRafId = 0;
+    }
   }
 
   window.addEventListener('resize', resize, { passive: true });
   resize();
-  requestAnimationFrame(tick);
+  let snowRafId = requestAnimationFrame(tick);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !snowRafId) {
+      lastTime = performance.now();
+      snowRafId = requestAnimationFrame(tick);
+    }
+  });
 })();
