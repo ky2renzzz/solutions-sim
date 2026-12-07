@@ -755,11 +755,16 @@
     }, safeDuration);
   }
 
+  let bubbleHeightTimer = 0;
   function setBubble(tag, text, actionsHtml = '', force = false) {
     // Не перезаписывать активную кнопку бана ботов или сюжетного события без force
     if (!force && (state.botAttackTicks > 0 || state.activeEvent)) return;
     const bubble = $('#speech-bubble');
+    const prevH = bubble ? bubble.getBoundingClientRect().height : 0;
     if (bubble) {
+      clearTimeout(bubbleHeightTimer);
+      bubble.style.height = '';
+      bubble.style.overflow = '';
       bubble.classList.remove('bubble-pop');
       bubble.offsetHeight;
       bubble.classList.add('bubble-pop');
@@ -777,6 +782,19 @@
     } else {
       actEl.innerHTML = '';
       actEl.classList.add('hidden');
+    }
+    if (bubble && prevH > 0) {
+      const targetH = bubble.scrollHeight;
+      if (Math.abs(targetH - prevH) > 2) {
+        bubble.style.overflow = 'hidden';
+        bubble.style.height = `${prevH}px`;
+        bubble.offsetHeight;
+        bubble.style.height = `${targetH}px`;
+        bubbleHeightTimer = setTimeout(() => {
+          bubble.style.height = '';
+          bubble.style.overflow = '';
+        }, 380);
+      }
     }
   }
 
@@ -894,6 +912,22 @@
     spawnFX('Бот забанен');
     playSfx('banBots');
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('banBots');
+  }
+
+  let drawerToastTimer = 0;
+  function showDrawerFeedback(text) {
+    const body = $('#drawer-body');
+    if (!body || !state.activeDrawer) return;
+    const old = body.querySelector('.drawer-fx-toast');
+    if (old) old.remove();
+    const toast = document.createElement('div');
+    toast.className = 'drawer-fx-toast';
+    toast.textContent = text;
+    body.prepend(toast);
+    clearTimeout(drawerToastTimer);
+    drawerToastTimer = setTimeout(() => {
+      if (toast.parentNode) toast.remove();
+    }, 1800);
   }
 
   function performAction(actionId) {
@@ -1016,6 +1050,9 @@
     if (act.cooldownDays) {
       if (!state.actionCooldowns) state.actionCooldowns = {};
       state.actionCooldowns[actionId] = state.day + act.cooldownDays;
+    }
+    if (state.activeDrawer) {
+      setTimeout(() => showDrawerFeedback(`✓ ${act.label}`), 0);
     }
     return true;
   }

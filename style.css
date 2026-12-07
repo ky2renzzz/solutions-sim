@@ -556,7 +556,7 @@ body {
   gap: 7px;
   transform-origin: bottom center;
   animation: fadeSlide 0.35s var(--spring-soft) both;
-  transition: border-color 0.3s var(--ease);
+  transition: border-color 0.3s var(--ease), height 0.36s var(--ease);
 }
 
 .speech-bubble::after {
@@ -1723,6 +1723,36 @@ button, .menu-btn, .icon-btn, .spd-btn, .audio-row-btn, .audio-step-btn,
   .audio-row-btn:hover,
   .audio-step-btn:hover {
     transform: none;
+  }
+}
+
+.drawer-fx-toast {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  align-self: center;
+  margin-bottom: -4px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-inv);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: fadeSlide 0.25s var(--ease) both;
+}
+
+@media (max-width: 620px) {
+  .drawer-backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgba(0, 0, 0, 0.62);
+  }
+  .ob-guide-pill,
+  .award-toast {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 }
 

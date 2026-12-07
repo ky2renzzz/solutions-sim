@@ -43,12 +43,12 @@
   const ctx = canvas.getContext('2d');
   let W = window.innerWidth;
   let H = window.innerHeight;
-  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let dpr = window.innerWidth <= 620 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
   function resize() {
     W = window.innerWidth;
     H = window.innerHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = window.innerWidth <= 620 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(W * dpr);
     canvas.height = Math.floor(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -216,7 +216,7 @@
     const dt = Math.min(0.05, (now - lastTime) / 1000);
     lastTime = now;
 
-    if (now - lastSync > 320) {
+    if (now - lastSync > (W <= 620 ? 700 : 320)) {
       syncWidgets(false);
       const mc = document.getElementById('mascot-canvas');
       mascotRect = mc ? mc.getBoundingClientRect() : null;
