@@ -1430,7 +1430,7 @@
       const calcDropMetrics = () => {
         const pr = CFG.pricing;
         const logis = getLogistics();
-        const qty = draftQtyClamped;
+        const qty = Math.min(state.draftQty, fac.maxBatch);
         const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
         const totalCost = unitCost * qty;
         const launchFee = fmt.launchFee || 0;
@@ -5192,33 +5192,11 @@
     }
     document.addEventListener('wheel', (e) => {
       const el = getBody();
-      if (!el || !el.contains(e.target) && e.target !== el) return;
+      if (!el || (!el.contains(e.target) && e.target !== el)) return;
       e.preventDefault();
       vel += e.deltaY * 0.52;
       vel = Math.max(-38, Math.min(38, vel));
       if (!rafId) rafId = requestAnimationFrame(step);
     }, { passive: false });
-    document.addEventListener('touchstart', (e) => {
-      const el = getBody();
-      if (!el || (!el.contains(e.target) && e.target !== el)) return;
-      touching = true;
-      lastY = e.touches[0].clientY;
-      vel = 0;
-      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
-    }, { passive: true });
-    document.addEventListener('touchmove', (e) => {
-      if (!touching) return;
-      const el = getBody();
-      if (!el) return;
-      const dy = lastY - e.touches[0].clientY;
-      lastY = e.touches[0].clientY;
-      vel = dy * 1.1;
-      el.scrollTop += dy;
-    }, { passive: true });
-    document.addEventListener('touchend', () => {
-      if (!touching) return;
-      touching = false;
-      if (!rafId) rafId = requestAnimationFrame(step);
-    });
   })();
 })();
