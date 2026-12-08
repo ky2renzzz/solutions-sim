@@ -3,29 +3,7 @@
    ========================================================================== */
 
 (() => {
-  window.SNOW_ACCUMULATION_ENABLED = localStorage.getItem('solutions_snow_accum') !== '0';
-
-  const snowBtn = document.getElementById('btn-snow');
-  const syncSnowBtn = () => {
-    if (!snowBtn) return;
-    const on = window.SNOW_ACCUMULATION_ENABLED;
-    snowBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    snowBtn.title = on ? 'Накапливание снега: Вкл' : 'Накапливание снега: Выкл';
-    snowBtn.style.opacity = on ? '1' : '0.45';
-  };
-  syncSnowBtn();
-  if (snowBtn) {
-    snowBtn.addEventListener('click', () => {
-      window.SNOW_ACCUMULATION_ENABLED = !window.SNOW_ACCUMULATION_ENABLED;
-      localStorage.setItem('solutions_snow_accum', window.SNOW_ACCUMULATION_ENABLED ? '1' : '0');
-      if (!window.SNOW_ACCUMULATION_ENABLED) {
-        for (const entry of widgetMap.values()) {
-          entry.heights.fill(0);
-        }
-      }
-      syncSnowBtn();
-    });
-  }
+  window.SNOW_ACCUMULATION_ENABLED = false;
 
   const canvas = document.createElement('canvas');
   canvas.id = 'snow-canvas';
