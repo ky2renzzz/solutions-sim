@@ -1339,10 +1339,20 @@ body {
 }
 
 .pp-share-row {
+  display: flex;
+  margin-top: 12px;
+}
+.pp-share-row .pp-tg-btn {
+  width: 100%;
+}
+.pp-tg-menu {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 6px;
+  margin-top: 6px;
+}
+.pp-tg-menu.hidden {
+  display: none;
 }
 .pp-tg-btn {
   display: inline-flex;

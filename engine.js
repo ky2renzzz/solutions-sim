@@ -3839,7 +3839,9 @@
   function closePassportExportPreview() {
     const preview = $('#pp-export-preview');
     const img = $('#pp-export-img');
+    const tgMenu = $('#pp-tg-menu');
     if (preview) preview.classList.add('hidden');
+    if (tgMenu) tgMenu.classList.add('hidden');
     if (img) img.removeAttribute('src');
     if (activeExportBlobUrl) {
       URL.revokeObjectURL(activeExportBlobUrl);
@@ -4192,18 +4194,65 @@
       } catch (_) {}
     }
 
-    // Outside Telegram Mini App: copy text+link and open native Telegram Story composer (tg://post)
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(`${text}\n${gameUrl}`).catch(() => {});
-    }
-    window.location.href = 'tg://post';
+    sharePassportToTelegramChat();
   }
 
-  if ($('#pp-tg-story')) {
-    $('#pp-tg-story').addEventListener('click', sharePassportToTelegramStory);
+  async function sharePassportUnifiedTelegram() {
+    const tg = window.Telegram && window.Telegram.WebApp;
+    const hasMiniAppStory = Boolean(
+      tg && typeof tg.shareToStory === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('7.8'))
+    );
+
+    // Inside Telegram Mini App: let user pick Story OR Chat/Group directly
+    if (hasMiniAppStory) {
+      const menu = $('#pp-tg-menu');
+      if (menu) {
+        menu.classList.toggle('hidden');
+        playSfx('action');
+        return;
+      }
+    }
+
+    // On mobile browsers: Web Share API lets Telegram offer both "Post to Story" and "Send to Chat"
+    if (isMobileDevice() && navigator.share) {
+      try {
+        const svg = $('#pp-lottie svg');
+        if (svg && navigator.canShare) {
+          const canvas = await svgToCanvasFrame(svg, 900, '#08080a');
+          const blob = await canvasToPngBlob(canvas);
+          const file = new File([blob], 'solutions-passport.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              files: [file],
+              title: 'Паспорт .solutions',
+              text: `${buildPassportShareText()}\n${getGameShareUrl()}`
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    // Desktop / fallback: directly open Telegram Forward to... (chats, groups, channels, Saved Messages)
+    sharePassportToTelegramChat();
   }
+
   if ($('#pp-tg-share')) {
-    $('#pp-tg-share').addEventListener('click', sharePassportToTelegramChat);
+    $('#pp-tg-share').addEventListener('click', sharePassportUnifiedTelegram);
+  }
+  if ($('#pp-tg-story')) {
+    $('#pp-tg-story').addEventListener('click', () => {
+      if ($('#pp-tg-menu')) $('#pp-tg-menu').classList.add('hidden');
+      sharePassportToTelegramStory();
+    });
+  }
+  if ($('#pp-tg-chat')) {
+    $('#pp-tg-chat').addEventListener('click', () => {
+      if ($('#pp-tg-menu')) $('#pp-tg-menu').classList.add('hidden');
+      sharePassportToTelegramChat();
+    });
   }
   if ($('#pp-continue')) {
     $('#pp-continue').addEventListener('click', () => {

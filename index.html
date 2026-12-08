@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -331,14 +331,14 @@
       </div>
 
       <div class="pp-share-row">
-        <button type="button" id="pp-tg-story" class="btn-primary pp-tg-btn">
-          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5.2v5.6M5.2 8h5.6"/></svg>
-          <span>История в Telegram</span>
-        </button>
-        <button type="button" id="pp-tg-share" class="opt-pill pp-tg-btn">
+        <button type="button" id="pp-tg-share" class="btn-primary pp-tg-btn">
           <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.5L6.8 9.2"/><path d="M13.5 2.5L9.4 13.5l-2.6-4.3-4.3-2.6 11-4.1z"/></svg>
-          <span>В чат / группу</span>
+          <span>Поделиться в Telegram</span>
         </button>
+      </div>
+      <div id="pp-tg-menu" class="pp-tg-menu hidden" role="menu" aria-label="Куда отправить в Telegram">
+        <button type="button" id="pp-tg-story" class="opt-pill pp-tg-btn">В историю Telegram</button>
+        <button type="button" id="pp-tg-chat" class="opt-pill pp-tg-btn">В чат / группу</button>
       </div>
 
       <div class="pp-actions">
@@ -400,6 +400,6 @@
   <script src="mascot.js?v=19"></script>
   <script src="snow.js?v=26"></script>
   <script src="ny-decor.js?v=2"></script>
-  <script src="engine.js?v=25"></script>
+  <script src="engine.js?v=26"></script>
 </body>
 </html>
