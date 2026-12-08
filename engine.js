@@ -4102,6 +4102,17 @@
       setSpeed(1);
     });
   }
+  function getGameShareUrl() {
+    if (window.location && /^https?:/i.test(window.location.protocol) && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname)) {
+      return `${window.location.origin}${window.location.pathname}`;
+    }
+    return 'https://ky2renzzz.github.io/solutions-sim/';
+  }
+
+  function getDisplayShareLink(url) {
+    return String(url || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  }
+
   function buildPassportShareText() {
     const nick = state.profile?.nickname || 'ANON';
     const status = state.won ? 'Сезон пройден' : 'Архив бренда';
@@ -4114,43 +4125,220 @@
     ].join('\n');
   }
 
-  async function sharePassportToTelegram() {
-    const text = buildPassportShareText();
-    const url = window.location.href;
-    const tgApp = window.Telegram && window.Telegram.WebApp;
-
-    if (tgApp && typeof tgApp.shareToStory === 'function') {
-      try {
-        tgApp.shareToStory(url, { text });
-        return;
-      } catch (_) {}
-    }
-
-    if (navigator.share) {
-      try {
-        if (activeExportFile) {
-          await navigator.share({
-            files: [activeExportFile],
-            title: 'Паспорт .solutions',
-            text
-          });
-          return;
-        }
-        await navigator.share({
-          title: 'Паспорт .solutions',
-          text,
-          url
-        });
-        return;
-      } catch (_) {}
-    }
-
-    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
-    window.open(tgUrl, '_blank', 'noopener,noreferrer');
+  function drawRoundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
   }
 
+  async function renderPassportStoryBlob() {
+    const svg = $('#pp-lottie svg');
+    if (!svg) return null;
+    const passportCanvas = await svgToCanvasFrame(svg, 960, null);
+
+    const W = 1080;
+    const H = 1920;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    // Base background
+    ctx.fillStyle = '#070709';
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle radial glow
+    const grad = ctx.createRadialGradient(W / 2, 680, 60, W / 2, 680, 760);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle editorial grid
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.03)';
+    ctx.lineWidth = 1;
+    for (let gx = 72; gx < W; gx += 72) {
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, H);
+      ctx.stroke();
+    }
+    for (let gy = 72; gy < H; gy += 72) {
+      ctx.beginPath();
+      ctx.moveTo(0, gy);
+      ctx.lineTo(W, gy);
+      ctx.stroke();
+    }
+
+    const padX = 84;
+    const innerW = W - padX * 2;
+    const nick = (state.profile?.nickname || 'ANON').trim();
+    const surname = (state.profile?.surname || '').trim();
+    const fullName = surname ? `${nick} ${surname}` : nick;
+    const statusLabel = state.won ? 'СЕЗОН ПРОЙДЕН' : 'АРХИВ БРЕНДА';
+    const shareUrl = getGameShareUrl();
+    const displayUrl = getDisplayShareLink(shareUrl);
+
+    // Top badge
+    drawRoundRectPath(ctx, padX, 92, 316, 46, 23);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = '#f0f0f2';
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('.SOLUTIONS // PASSPORT', padX + 22, 116);
+
+    // Top-right status pill
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    const stW = Math.ceil(ctx.measureText(statusLabel).width) + 40;
+    drawRoundRectPath(ctx, W - padX - stW, 92, stW, 46, 23);
+    ctx.fillStyle = state.won ? 'rgba(255, 255, 255, 0.94)' : 'rgba(255, 255, 255, 0.08)';
+    ctx.fill();
+    ctx.fillStyle = state.won ? '#070709' : '#d0d0d6';
+    ctx.fillText(statusLabel, W - padX - stW + 20, 116);
+
+    // Founder title & day
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 54px system-ui, -apple-system, sans-serif';
+    ctx.fillText(fullName.slice(0, 20), padX, 204);
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+    ctx.font = '500 22px "JetBrains Mono", monospace';
+    ctx.fillText(`ДЕНЬ ${String(state.day).padStart(2, '0')} · ДРОПОВ: ${state.dropsCount} · НАГРАД: ${(state.achievements || []).length}/${DATA.achievements.length}`, padX, 254);
+
+    // Centerpiece Passport card
+    const stageY = 304;
+    drawRoundRectPath(ctx, padX, stageY, innerW, innerW, 38);
+    ctx.fillStyle = 'rgba(18, 18, 22, 0.92)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    const artPad = 36;
+    const artSize = innerW - artPad * 2;
+    ctx.drawImage(passportCanvas, padX + artPad, stageY + artPad, artSize, artSize);
+
+    // 4 Metrics row
+    const statsY = stageY + innerW + 38;
+    const gap = 16;
+    const cardW = (innerW - gap * 3) / 4;
+    const cardH = 132;
+    const metrics = [
+      { k: 'БЮДЖЕТ', v: fmtShort(state.cash) },
+      { k: 'ХАЙП', v: `${state.hype}%` },
+      { k: 'КАЧЕСТВО', v: `${state.quality}%` },
+      { k: 'КОМЬЮНИТИ', v: `${state.loyalty}%` }
+    ];
+    metrics.forEach((m, i) => {
+      const cx = padX + i * (cardW + gap);
+      drawRoundRectPath(ctx, cx, statsY, cardW, cardH, 22);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.font = '600 17px "JetBrains Mono", monospace';
+      ctx.fillText(m.k, cx + 20, statsY + 40);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 32px "JetBrains Mono", monospace';
+      ctx.fillText(m.v, cx + 20, statsY + 90);
+    });
+
+    // Bottom clean game link card
+    const footY = 1630;
+    const footH = 176;
+    drawRoundRectPath(ctx, padX, footY, innerW, footH, 28);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.font = '600 18px "JetBrains Mono", monospace';
+    ctx.fillText('ЗАПУСТИ СВОЙ БРЕНД В .SOLUTIONS', padX + 34, footY + 56);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 28px "JetBrains Mono", monospace';
+    const maxLink = displayUrl.length > 36 ? `${displayUrl.slice(0, 35)}…` : displayUrl;
+    ctx.fillText(maxLink, padX + 34, footY + 114);
+
+    // Right CTA pill inside footer
+    const ctaW = 196;
+    const ctaH = 62;
+    const ctaX = padX + innerW - ctaW - 30;
+    const ctaY = footY + (footH - ctaH) / 2;
+    drawRoundRectPath(ctx, ctaX, ctaY, ctaW, ctaH, 31);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.fillStyle = '#070709';
+    ctx.font = '700 20px "JetBrains Mono", monospace';
+    ctx.fillText('ИГРАТЬ →', ctaX + 40, ctaY + 32);
+
+    return await canvasToPngBlob(canvas);
+  }
+
+  async function sharePassportStory() {
+    const btn = $('#pp-share-story');
+    const prevText = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Готовим 9:16...'; }
+    try {
+      const blob = await renderPassportStoryBlob();
+      if (!blob) return;
+      const nick = (state.profile?.nickname || 'founder').toLowerCase().replace(/[^a-z0-9а-я]/gi, '_') || 'founder';
+      const filename = `solutions-story-${nick}.png`;
+      const shareUrl = getGameShareUrl();
+      const text = `${buildPassportShareText()}\n\nИграть: ${shareUrl}`;
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+        try {
+          await navigator.share({ files: [file], title: 'История .solutions', text });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      // Desktop / fallback: show 9:16 Story preview with direct download & Telegram open
+      showPassportExportPreview(blob, filename, 'image/png');
+      const hint = $('#pp-export-hint');
+      if (hint) {
+        hint.textContent = 'Карточка 9:16 готова — сохрани PNG и выложи в Историю Telegram (ссылка уже на постере)';
+      }
+    } catch (_) {
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = prevText; }
+    }
+  }
+
+  function sharePassportToTelegramGroup() {
+    const shareUrl = getGameShareUrl();
+    const text = buildPassportShareText();
+    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(text)}`;
+    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
+    if (!win) {
+      window.location.href = tgUrl;
+    }
+  }
+
+  if ($('#pp-share-story')) {
+    $('#pp-share-story').addEventListener('click', sharePassportStory);
+  }
   if ($('#pp-share-tg')) {
-    $('#pp-share-tg').addEventListener('click', sharePassportToTelegram);
+    $('#pp-share-tg').addEventListener('click', sharePassportToTelegramGroup);
   }
   if ($('#pp-download')) {
     $('#pp-download').addEventListener('click', downloadPassportPNG);
