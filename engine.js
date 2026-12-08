@@ -4205,57 +4205,62 @@
     sharePassportToTelegramChat();
   }
 
-  function drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, frameRatio = 1) {
-    const accent = meta.accent || '#68b5ff';
-    const bg = meta.bg || '#07090e';
-    const ink = meta.ink || '#f4f4f6';
-
-    // 1. Deep atmospheric background
+  function drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, t = 0) {
+    // Pure dark .solutions monochrome palette (no banding, crisp silver-white light)
     const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, '#05060a');
-    bgGrad.addColorStop(0.55, bg);
-    bgGrad.addColorStop(1, '#090d16');
+    bgGrad.addColorStop(0, '#040406');
+    bgGrad.addColorStop(0.5, '#090a0e');
+    bgGrad.addColorStop(1, '#101218');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // 2. Bottom radial spotlight glow + conical beam (Portals-inspired, .solutions palette)
-    const beamGlow = ctx.createRadialGradient(W / 2, H * 0.92, 10, W / 2, H * 0.62, W * 0.85);
-    beamGlow.addColorStop(0, `${accent}70`);
-    beamGlow.addColorStop(0.45, `${accent}24`);
-    beamGlow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = beamGlow;
+    // Smooth radial spotlight from bottom pedestal
+    const rad = ctx.createRadialGradient(W * 0.5, H * 0.88, 10, W * 0.5, H * 0.58, W * 0.78);
+    rad.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
+    rad.addColorStop(0.42, 'rgba(220, 226, 240, 0.08)');
+    rad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = rad;
     ctx.fillRect(0, 0, W, H);
 
+    // Soft conical light beam rising from pedestal
     ctx.save();
-    const coneGrad = ctx.createLinearGradient(W / 2, H * 0.95, W / 2, H * 0.25);
-    coneGrad.addColorStop(0, `${accent}48`);
-    coneGrad.addColorStop(0.6, `${accent}14`);
-    coneGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = coneGrad;
+    const cone = ctx.createLinearGradient(W * 0.5, H * 0.92, W * 0.5, H * 0.28);
+    cone.addColorStop(0, 'rgba(255, 255, 255, 0.16)');
+    cone.addColorStop(0.55, 'rgba(255, 255, 255, 0.04)');
+    cone.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = cone;
     ctx.beginPath();
-    ctx.moveTo(W * 0.34, H * 0.96);
-    ctx.lineTo(W * 0.66, H * 0.96);
-    ctx.lineTo(W * 0.96, H * 0.28);
-    ctx.lineTo(W * 0.04, H * 0.28);
+    ctx.moveTo(W * 0.36, H * 0.92);
+    ctx.lineTo(W * 0.64, H * 0.92);
+    ctx.lineTo(W * 0.92, H * 0.28);
+    ctx.lineTo(W * 0.08, H * 0.28);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    // 3. Subtle 4-point sparkles
-    const sparkles = [
-      [0.22, 0.33, 10, 0],
-      [0.78, 0.36, 8, 1.1],
-      [0.16, 0.68, 12, 2.2],
-      [0.84, 0.72, 11, 3.1],
-      [0.5, 0.42, 7, 4.0]
+    // Subtle rising dust motes + 4-point stars (Portals composition, .solutions restraint)
+    const dust = [
+      [0.24, 0.36, 2.2, 0.2], [0.76, 0.38, 2.0, 1.4], [0.18, 0.58, 2.5, 2.5],
+      [0.82, 0.62, 2.0, 3.6], [0.35, 0.78, 1.8, 4.1], [0.66, 0.74, 2.2, 5.0],
+      [0.44, 0.34, 1.6, 0.9], [0.58, 0.82, 1.8, 2.1]
     ];
-    sparkles.forEach(([sx, sy, sr, phase]) => {
-      const pulse = 0.55 + 0.45 * Math.sin(frameRatio * Math.PI * 2 + phase);
+    dust.forEach(([dx, dy, dr, ph]) => {
+      const yShift = ((t + ph / 6.28) % 1) * 0.06;
+      const alpha = 0.2 + 0.35 * Math.sin(t * Math.PI * 2 + ph);
+      ctx.fillStyle = `rgba(255, 255, 255, ${Math.max(0.08, alpha).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(W * dx, H * (dy - yShift), dr * (W / 540), 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    const stars = [[0.2, 0.34, 9, 0.4], [0.81, 0.43, 7, 2.1], [0.17, 0.72, 10, 3.8], [0.83, 0.69, 8, 5.2]];
+    stars.forEach(([sx, sy, sr, ph]) => {
+      const pulse = 0.6 + 0.4 * Math.sin(t * Math.PI * 2 + ph);
       const x = W * sx;
       const y = H * sy;
-      const r = sr * (0.85 + 0.25 * pulse);
+      const r = sr * (W / 540) * (0.85 + 0.25 * pulse);
       ctx.save();
-      ctx.globalAlpha = 0.45 + 0.45 * pulse;
+      ctx.globalAlpha = 0.4 + 0.45 * pulse;
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
       ctx.moveTo(x, y - r);
@@ -4267,104 +4272,157 @@
       ctx.restore();
     });
 
-    // 4. Top brand header
+    // Top brand header (clean sans-serif)
     ctx.textAlign = 'center';
-    ctx.fillStyle = 'rgba(255,255,255,0.78)';
-    ctx.font = `700 ${Math.round(W * 0.036)}px "JetBrains Mono", monospace`;
-    ctx.fillText('.solutions', W / 2, H * 0.078);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.82)';
+    ctx.font = `600 ${Math.round(W * 0.038)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillText('.solutions', W / 2, H * 0.082);
 
-    // 5. Big bold Ending Title
-    ctx.fillStyle = ink;
-    const titleSize = meta.endingTitle.length > 16 ? Math.round(W * 0.068) : Math.round(W * 0.082);
-    ctx.font = `700 ${titleSize}px "JetBrains Mono", monospace`;
-    ctx.fillText(meta.endingTitle, W / 2, H * 0.155);
+    // Big bold Ending Title
+    ctx.fillStyle = '#ffffff';
+    const titleSize = meta.endingTitle.length > 18 ? Math.round(W * 0.064) : Math.round(W * 0.076);
+    ctx.font = `700 ${titleSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillText(meta.endingTitle, W / 2, H * 0.16);
 
-    // 6. Frosted Pill Badge (Grade + Cash + Hype)
+    // Clean frosted pill badge
     const badgeText = `${meta.grade}  ·  ${meta.cashText}  ·  ХАЙП ${meta.hype}%`;
-    ctx.font = `600 ${Math.round(W * 0.032)}px "JetBrains Mono", monospace`;
-    const bw = Math.min(W * 0.84, ctx.measureText(badgeText).width + W * 0.09);
-    const bh = H * 0.056;
+    ctx.font = `600 ${Math.round(W * 0.031)}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    const bw = Math.min(W * 0.84, ctx.measureText(badgeText).width + W * 0.1);
+    const bh = H * 0.054;
     const bx = (W - bw) / 2;
-    const by = H * 0.19;
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.strokeStyle = `${accent}66`;
-    ctx.lineWidth = 1.5;
+    const by = H * 0.195;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+    ctx.lineWidth = Math.max(1, W * 0.002);
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, bh / 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = accent;
+    ctx.fillStyle = '#e8ecf4';
     ctx.fillText(badgeText, W / 2, by + bh * 0.65);
 
-    // 7. Illuminated Passport Sticker in center-bottom
-    const cardSize = W * 0.68;
+    // Levitating Passport Sticker in the spotlight
+    const floatY = Math.sin(t * Math.PI * 2) * (H * 0.011);
+    const cardSize = W * 0.72;
     const cardX = (W - cardSize) / 2;
-    const cardY = H * 0.285;
+    const cardY = H * 0.285 + floatY;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowBlur = W * 0.06;
+    ctx.shadowOffsetY = H * 0.018;
     ctx.drawImage(cardCanvas, cardX, cardY, cardSize, cardSize);
+    ctx.restore();
 
-    // 8. Bottom pedestal line + Founder signature / serial
-    ctx.fillStyle = `${accent}55`;
+    // Bottom minimal glass pedestal
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = Math.max(1, W * 0.002);
     ctx.beginPath();
-    ctx.roundRect(W * 0.3, H * 0.915, W * 0.4, 4, 2);
+    ctx.roundRect(W * 0.34, H * 0.905, W * 0.32, H * 0.012, 6);
     ctx.fill();
+    ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.62)';
-    ctx.font = `500 ${Math.round(W * 0.025)}px "JetBrains Mono", monospace`;
+    // Founder name + serial
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.56)';
+    ctx.font = `500 ${Math.round(W * 0.026)}px "JetBrains Mono", monospace`;
     ctx.fillText(`${meta.nick}${meta.surname ? ` ${meta.surname}` : ''}  ·  ${meta.serial}`, W / 2, H * 0.955);
   }
 
-  async function buildPassportPosterGifBlob() {
-    const anim = passportLottieAnim;
-    const svg = $('#pp-lottie svg');
-    if (!anim || !svg) return null;
-
+  function getPosterMeta() {
     const ending = resolveEnding(state);
     const grade = calcPassportGrade(state, ending);
     const serial = buildSerial(state, ending);
     const nick = state.profile?.nickname || 'ANON';
     const surname = (state.profile?.surname || '').trim();
-    const t = ending.theme || {};
-    const meta = {
+    return {
       endingTitle: ending.title,
       grade: `ГРЕЙД ${grade}`,
       cashText: fmtShort(state.cash),
       hype: state.hype,
       nick,
       surname,
-      serial,
-      bg: t.bg || '#080a10',
-      ink: t.ink || '#f4f4f6',
-      accent: t.accent || '#7cc4ff'
+      serial
     };
+  }
 
-    const W = 540;
-    const H = 675;
-    const total = anim.totalFrames || 180;
-    const frameCount = 16;
-    const startFrame = Math.floor(total * 0.25);
-    const span = Math.max(1, total - 1 - startFrame);
-    const frames = [];
-
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = W;
-    outCanvas.height = H;
-    const ctx = outCanvas.getContext('2d');
-
-    anim.pause();
-    try {
-      for (let i = 0; i < frameCount; i += 1) {
-        const ratio = i / (frameCount - 1);
-        const f = Math.min(total - 1, Math.round(startFrame + ratio * span));
-        anim.goToAndStop(f, true);
-        const cardCanvas = await svgToCanvasFrame(svg, 420, null);
-        drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, ratio);
-        frames.push(ctx.getImageData(0, 0, W, H).data);
-      }
-    } finally {
-      anim.play();
+  async function captureFinalPassportCard(size = 960) {
+    const anim = passportLottieAnim;
+    const svg = $('#pp-lottie svg');
+    if (!svg) return null;
+    if (anim) {
+      const finalFrame = Math.max(0, Math.floor((anim.totalFrames || 180) - 1));
+      anim.pause();
+      anim.goToAndStop(finalFrame, true);
     }
-    return encodeGif89a(frames, W, H, 9);
+    const cardCanvas = await svgToCanvasFrame(svg, size, null);
+    if (anim) anim.play();
+    return cardCanvas;
+  }
+
+  async function buildPassportPosterVideoOrPng() {
+    const cardCanvas = await captureFinalPassportCard(960);
+    if (!cardCanvas) return null;
+    const meta = getPosterMeta();
+
+    const W = 720;
+    const H = 900;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    const mimeCandidates = [
+      'video/mp4;codecs=avc1.42E01E',
+      'video/mp4',
+      'video/webm;codecs=vp9',
+      'video/webm'
+    ];
+    const supportedMime = typeof MediaRecorder !== 'undefined' && typeof canvas.captureStream === 'function'
+      ? mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m))
+      : null;
+
+    if (supportedMime) {
+      try {
+        const stream = canvas.captureStream(30);
+        const recorder = new MediaRecorder(stream, { mimeType: supportedMime, videoBitsPerSecond: 3200000 });
+        const chunks = [];
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+        const durationMs = 2400;
+        const startTs = performance.now();
+        drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, 0);
+        recorder.start();
+
+        await new Promise((resolve) => {
+          const step = (now) => {
+            const elapsed = now - startTs;
+            const ratio = Math.min(1, elapsed / durationMs);
+            drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, ratio);
+            if (elapsed < durationMs) {
+              requestAnimationFrame(step);
+            } else {
+              recorder.onstop = resolve;
+              recorder.stop();
+            }
+          };
+          requestAnimationFrame(step);
+        });
+
+        const ext = supportedMime.includes('mp4') ? 'mp4' : 'webm';
+        const baseMime = supportedMime.split(';')[0];
+        const blob = new Blob(chunks, { type: baseMime });
+        if (blob.size > 1024) {
+          return { blob, filename: `solutions-passport.${ext}`, mimeType: baseMime };
+        }
+      } catch (_) {}
+    }
+
+    // Fallback: 24-bit high-res PNG (zero banding)
+    drawSpotlightPosterFrame(ctx, W, H, cardCanvas, meta, 0.25);
+    const blob = await canvasToPngBlob(canvas);
+    return { blob, filename: 'solutions-passport.png', mimeType: 'image/png' };
   }
 
   async function sharePassportUnifiedTelegram() {
@@ -4386,16 +4444,16 @@
     const prevHtml = btn ? btn.innerHTML : '';
     if (btn) {
       btn.disabled = true;
-      btn.textContent = 'Рендер анимации...';
+      btn.textContent = 'Создание видео...';
     }
     try {
-      const blob = await buildPassportPosterGifBlob();
-      if (!blob) {
+      const res = await buildPassportPosterVideoOrPng();
+      if (!res) {
         sharePassportToTelegramChat();
         return;
       }
-      const filename = 'solutions-passport.gif';
-      const file = typeof File !== 'undefined' ? new File([blob], filename, { type: 'image/gif' }) : null;
+      const { blob, filename, mimeType } = res;
+      const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
       const text = `${buildPassportShareText()}\n${getGameShareUrl()}`;
 
       if (isMobileDevice() && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -4411,11 +4469,12 @@
         }
       }
 
-      // Desktop / fallback: show animated GIF poster + direct Telegram Chat/Group link
-      showPassportExportPreview(blob, filename, 'image/gif');
-      const hint = $('#pp-export-hint');
-      if (hint) {
-        hint.textContent = 'Анимированный стикер-постер готов — скачай GIF или отправь ссылку в Telegram.';
+      if (mimeType === 'image/png') {
+        showPassportExportPreview(blob, filename, mimeType);
+      } else {
+        const url = URL.createObjectURL(blob);
+        triggerDomDownload(url, filename);
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
       const menu = $('#pp-tg-menu');
       if (menu) menu.classList.remove('hidden');
