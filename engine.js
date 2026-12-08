@@ -1814,7 +1814,11 @@
         spawnFX(`-${fmtShort(cur.upfrontCost)}`);
         playSfx('craftStart');
         if (state.speed === 0 && !tutorialState.active) setSpeed(1);
-        renderHUD();
+        if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
         renderDrawer();
         if (tutorialState.active) {
           const curStep = TUTORIAL_STEPS[tutorialState.stepIdx];
@@ -1869,7 +1873,11 @@
           state.factoryId = b.dataset.fac;
           state.draftQty = Math.min(state.draftQty, getFactory().maxBatch);
           addNews('Цех', `Подрядчик для следующих дропов: ${getFactory().name}.`);
-          renderHUD();
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
           renderDrawer();
         });
       });
@@ -1877,7 +1885,11 @@
       const bindTeamAct = (sel, actId) => {
         $(sel).addEventListener('click', () => {
           if (performAction(actId)) {
-            renderHUD();
+            if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
             renderDrawer();
           }
         });
@@ -1915,7 +1927,11 @@
           if (state.gameOver) return;
           state.logisticsId = b.dataset.log;
           addNews('Логистика', `Канал доставки изменён на: ${getLogistics().name}.`);
-          renderHUD();
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
           renderDrawer();
         });
       });
@@ -1985,7 +2001,11 @@
           const ns = getBrandStrategy(state);
           addNews('Бренд', `Ребрендинг: курс перестроен на «${ns.name}» (-${sw.loyaltyHit}% Комьюнити, кулдаун ${sw.cooldownDays} дн.).`);
           setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}. Аудитория в шоке — лояльность просела.`);
-          renderHUD();
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
           renderDrawer();
         });
       });
@@ -2150,7 +2170,11 @@
         const th = threats.find((x) => x.id === b.dataset.threat);
         if (th) {
           th.action();
-          renderHUD();
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
           renderHubDrawer(body);
         }
       });
@@ -2181,7 +2205,11 @@
         addNews('СДЕЛКА', `Принято предложение: ${p.title}.`);
         spawnFX('СДЕЛКА ПРИНЯТА');
         playSfx('action');
-        renderHUD();
+        if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
         renderHubDrawer(body);
         saveState();
       });
@@ -2194,7 +2222,11 @@
         if (!pr || pr.locked) return;
         state.proposals = state.proposals.filter((x) => x.id !== pr.id);
         playSfx('reject');
-        renderHUD();
+        if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
         renderHubDrawer(body);
         saveState();
       });
@@ -2354,7 +2386,11 @@
       if (banBtn) {
         banBtn.addEventListener('click', () => {
           banBots();
-          renderHUD();
+          if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
           syncDrawerInPlace();
         });
       }
@@ -2454,7 +2490,11 @@
       }
     }
 
-    renderHUD();
+    if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
     syncDrawerInPlace();
     saveState();
   }
@@ -2586,7 +2626,11 @@
           setBubble('.solutions', `Принято: «${ch.title}».`, '', true);
         }
         setSpeed(state._prevSpeed || 1);
-        renderHUD();
+        if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
         syncDrawerInPlace();
         saveState();
       });
@@ -2625,7 +2669,11 @@
       spawnFX(phrase, '', { force: true });
     }
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('speech');
-    renderHUD();
+    if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
     syncDrawerInPlace();
     saveState();
   });
@@ -4095,46 +4143,192 @@
     }
   }
 
+  function getGameShareUrl() {
+    if (window.location.protocol && window.location.protocol.startsWith('http')) {
+      return `${window.location.origin}${window.location.pathname}`;
+    }
+    return 'https://ky2renzzz.github.io/solutions-sim/';
+  }
+
+  function buildPassportShareText() {
+    const ending = resolveEnding(state);
+    const grade = calcPassportGrade(state, ending);
+    const nick = state.profile?.nickname || 'ANON';
+    const surname = (state.profile?.surname || '').trim();
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    return `Паспорт .solutions — «${ending.title}» (${grade}) · ${nick}${surname ? ` ${surname}` : ''}\nДень ${state.day}/${targetDays} · ${fmtShort(state.cash)} · Хайп ${state.hype}% · Качество ${state.quality}%`;
+  }
+
+  async function buildPassportStoryPngBlob() {
+    const svg = $('#pp-lottie svg');
+    if (!svg) return null;
+    const ending = resolveEnding(state);
+    const grade = calcPassportGrade(state, ending);
+    const serial = buildSerial(state, ending);
+    const nick = state.profile?.nickname || 'ANON';
+    const surname = (state.profile?.surname || '').trim();
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const t = ending.theme || { bg: '#08080a', card: '#111114', ink: '#f4f4f6', muted: '#9a9aa4', accent: '#ffffff' };
+
+    const W = 1080;
+    const H = 1920;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = t.bg || '#08080a';
+    ctx.fillRect(0, 0, W, H);
+
+    const grad = ctx.createRadialGradient(W / 2, H * 0.44, 60, W / 2, H * 0.44, 720);
+    grad.addColorStop(0, `${t.accent || '#ffffff'}22`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(48, 48, W - 96, H - 96);
+
+    ctx.fillStyle = t.muted || '#9a9aa4';
+    ctx.font = '600 26px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('.SOLUTIONS // BRAND PASSPORT', W / 2, 136);
+
+    ctx.fillStyle = t.ink || '#f4f4f6';
+    ctx.font = '700 44px "JetBrains Mono", monospace';
+    ctx.fillText(ending.title.toUpperCase(), W / 2, 200);
+
+    ctx.fillStyle = t.muted || '#9a9aa4';
+    ctx.font = '500 24px "JetBrains Mono", monospace';
+    ctx.fillText(`${nick}${surname ? ` ${surname}` : ''}  ·  ${serial}  ·  ${grade}`, W / 2, 248);
+
+    const cardCanvas = await svgToCanvasFrame(svg, 860, null);
+    ctx.drawImage(cardCanvas, (W - 860) / 2, 310, 860, 860);
+
+    const stats = [
+      ['ДЕНЬ', `${state.day}/${targetDays}`],
+      ['БЮДЖЕТ', fmtShort(state.cash)],
+      ['ХАЙП', `${state.hype}%`],
+      ['КАЧЕСТВО', `${state.quality}%`]
+    ];
+    const boxW = 216;
+    const gap = 16;
+    const startX = (W - (boxW * 4 + gap * 3)) / 2;
+    stats.forEach(([k, v], i) => {
+      const bx = startX + i * (boxW + gap);
+      const by = 1230;
+      ctx.fillStyle = 'rgba(255,255,255,0.04)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, 132, 18);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = t.muted || '#9a9aa4';
+      ctx.font = '600 20px "JetBrains Mono", monospace';
+      ctx.fillText(k, bx + boxW / 2, by + 48);
+
+      ctx.fillStyle = t.ink || '#f4f4f6';
+      ctx.font = '700 32px "JetBrains Mono", monospace';
+      ctx.fillText(v, bx + boxW / 2, by + 96);
+    });
+
+    ctx.fillStyle = t.ink || '#f4f4f6';
+    ctx.font = '600 30px "JetBrains Mono", monospace';
+    ctx.fillText('Собери свой бренд в .solutions', W / 2, 1690);
+
+    const cleanHost = getGameShareUrl().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    ctx.fillStyle = t.muted || '#9a9aa4';
+    ctx.font = '500 24px "JetBrains Mono", monospace';
+    ctx.fillText(cleanHost, W / 2, 1742);
+
+    return canvasToPngBlob(canvas);
+  }
+
+  function sharePassportToTelegramChat() {
+    const gameUrl = getGameShareUrl();
+    const text = buildPassportShareText();
+    const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(gameUrl)}&text=${encodeURIComponent(text)}`;
+    const tg = window.Telegram && window.Telegram.WebApp;
+    playSfx('action');
+    if (tg && typeof tg.openTelegramLink === 'function') {
+      tg.openTelegramLink(shareUrl);
+    } else {
+      window.open(shareUrl, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  async function sharePassportToTelegramStory() {
+    const btn = $('#pp-tg-story');
+    const gameUrl = getGameShareUrl();
+    const text = buildPassportShareText();
+    const tg = window.Telegram && window.Telegram.WebApp;
+    playSfx('action');
+
+    if (tg && typeof tg.shareToStory === 'function' && (!tg.isVersionAtLeast || tg.isVersionAtLeast('7.8'))) {
+      try {
+        const storyMediaUrl = new URL('assets/story-cover.png', gameUrl).href;
+        tg.shareToStory(storyMediaUrl, {
+          text: text.slice(0, 200),
+          widget_link: {
+            url: gameUrl,
+            name: 'Играть в .solutions'
+          }
+        });
+        return;
+      } catch (_) {}
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+      const blob = await buildPassportStoryPngBlob();
+      if (!blob) return;
+      const filename = 'solutions-story.png';
+      const file = typeof File !== 'undefined' ? new File([blob], filename, { type: 'image/png' }) : null;
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(`${text}\n${gameUrl}`).catch(() => {});
+      }
+
+      if (isMobileDevice() && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'Паспорт .solutions',
+            text: `${text}\n${gameUrl}`
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      showPassportExportPreview(blob, filename, 'image/png');
+      const hint = $('#pp-export-hint');
+      if (hint) {
+        hint.textContent = 'Story 9:16 готова — сохрани картинку и выложи в историю Telegram (ссылка скопирована).';
+      }
+    } catch (_) {
+      sharePassportToTelegramChat();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  if ($('#pp-tg-story')) {
+    $('#pp-tg-story').addEventListener('click', sharePassportToTelegramStory);
+  }
+  if ($('#pp-tg-share')) {
+    $('#pp-tg-share').addEventListener('click', sharePassportToTelegramChat);
+  }
   if ($('#pp-continue')) {
     $('#pp-continue').addEventListener('click', () => {
       closePassportExportPreview();
       $('#passport-modal').classList.add('hidden');
       setSpeed(1);
     });
-  }
-  function buildPassportShareText() {
-    const nick = state.profile?.nickname || 'ANON';
-    const status = state.won ? 'Сезон пройден' : 'Архив бренда';
-    const achCount = (state.achievements || []).length;
-    return [
-      `.solutions — Паспорт основателя (${nick})`,
-      `Итог: ${status} · День ${state.day} · Дропов: ${state.dropsCount}`,
-      `Бюджет: ${fmtShort(state.cash)} · Хайп: ${state.hype}% · Качество: ${state.quality}% · Комьюнити: ${state.loyalty}%`,
-      `Награды: ${achCount}/${DATA.achievements.length}`
-    ].join('\n');
-  }
-
-  function sharePassportToTelegram() {
-    const text = buildPassportShareText();
-    const url = window.location.href;
-    const tgApp = window.Telegram && window.Telegram.WebApp;
-
-    if (tgApp && typeof tgApp.shareToStory === 'function') {
-      try {
-        tgApp.shareToStory(url, { text });
-        return;
-      } catch (_) {}
-    }
-
-    const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
-    const win = window.open(tgUrl, '_blank', 'noopener,noreferrer');
-    if (!win) {
-      window.location.assign(tgUrl);
-    }
-  }
-
-  if ($('#pp-share-tg')) {
-    $('#pp-share-tg').addEventListener('click', sharePassportToTelegram);
   }
   if ($('#pp-download')) {
     $('#pp-download').addEventListener('click', downloadPassportPNG);
@@ -5360,7 +5554,11 @@
       $('#setup-modal').classList.add('hidden');
       closeDrawer();
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
-      renderHUD();
+      if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
+
+  renderHUD();
       playSfx('reset');
       if (!tutorialState.welcomeSeen) {
         openTutorialWelcome();
@@ -5376,6 +5574,10 @@
   $('#btn-reset').addEventListener('click', () => {
     openSetupModal();
   });
+
+  if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.ready === 'function') {
+    try { window.Telegram.WebApp.ready(); } catch (_) {}
+  }
 
   renderHUD();
   if (!state.profile || !state.profile.started) {
