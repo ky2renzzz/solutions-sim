@@ -4192,8 +4192,11 @@
       } catch (_) {}
     }
 
-    // Outside Telegram Mini App: open official Telegram share widget directly
-    sharePassportToTelegramChat();
+    // Outside Telegram Mini App: copy text+link and open native Telegram Story composer (tg://post)
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(`${text}\n${gameUrl}`).catch(() => {});
+    }
+    window.location.href = 'tg://post';
   }
 
   if ($('#pp-tg-story')) {
