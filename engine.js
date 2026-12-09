@@ -350,12 +350,13 @@
         });
         return;
       }
-      if (state.activeDrawer === 'drops' && !onboardState.done.includes('ob_start_craft')) {
+      if (!onboardState.done.includes('ob_start_craft')) {
         showOnboardStep('ob_start_craft', {
           tag: 'ШАГ 2/4 · ЗАПУСК',
           text: 'Настрой формат, тираж и цену (ближе к рек. = выше спрос), затем жми «Заказать отшив».',
           pulse: '#d-launch',
-          actionLabel: 'Понятно'
+          actionLabel: state.activeDrawer === 'drops' ? 'Понятно' : 'Открыть «Дропы»',
+          onAction: () => { if (state.activeDrawer !== 'drops') openDrawer('drops'); }
         });
         return;
       }
@@ -1483,6 +1484,7 @@
       return;
     }
     state.activeDrawer = tab;
+    if (tab === 'drops') markOnboardDone('ob_open_drops');
     document.querySelectorAll('.menu-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.panel === tab);
     });

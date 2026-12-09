@@ -1587,14 +1587,14 @@ body {
 
 /* ── Onboarding: ask + brief (minimal) ─────────────────────────────── */
 .ob-ask-card {
-  max-width: 320px;
-  padding: 26px 22px 20px;
+  max-width: 400px;
+  padding: 34px 30px 26px;
   text-align: center;
 }
 .ob-ask-sticker {
-  width: 104px;
-  height: 104px;
-  margin: 0 auto 10px;
+  width: 150px;
+  height: 150px;
+  margin: 0 auto 14px;
 }
 .ob-ask-sticker svg {
   width: 100%;
@@ -1602,23 +1602,23 @@ body {
   display: block;
 }
 .ob-ask-title {
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: 0.01em;
-  margin-bottom: 5px;
+  margin-bottom: 7px;
 }
 .ob-ask-desc {
-  font-size: 12px;
-  line-height: 1.45;
-  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 20px;
 }
 .ob-ask-actions {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   justify-content: center;
 }
-.ob-ask-actions .btn-primary { flex: 1 1 auto; }
-.ob-ask-actions .opt-pill { flex: 0 0 auto; }
+.ob-ask-actions .btn-primary { flex: 1 1 auto; padding: 12px 18px; font-size: 14px; }
+.ob-ask-actions .opt-pill { flex: 0 0 auto; padding: 12px 18px; font-size: 14px; }
 
 .ob-brief-card {
   max-width: 400px;
