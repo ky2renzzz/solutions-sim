@@ -284,10 +284,14 @@
 
   if ($('#ob-ask-yes')) {
     $('#ob-ask-yes').addEventListener('click', () => {
+      onboardState.done = [];
+      onboardState.skipped = false;
+      onboardState.activeId = null;
+      saveOnboard(onboardState);
       const ask = $('#ob-ask-modal');
       if (ask) ask.classList.add('hidden');
       const brief = $('#ob-brief-modal');
-      if (brief) {
+      if (brief && !onboardState.briefSeen) {
         setSpeed(0);
         brief.classList.remove('hidden');
       } else {
@@ -5213,14 +5217,10 @@
       renderHUD();
       playSfx('reset');
       const askModal = $('#ob-ask-modal');
-      const briefModal = $('#ob-brief-modal');
-      if (!onboardState.briefSeen && !onboardState.skipped && askModal) {
+      if (askModal) {
         setSpeed(0);
         askModal.classList.remove('hidden');
         mountOnboardSticker();
-      } else if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
-        setSpeed(0);
-        briefModal.classList.remove('hidden');
       } else {
         setSpeed(1);
         evaluateOnboarding();
