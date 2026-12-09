@@ -1587,14 +1587,14 @@ body {
 
 /* ── Onboarding: ask + brief (minimal) ─────────────────────────────── */
 .ob-ask-card {
-  max-width: 400px;
-  padding: 34px 30px 26px;
+  max-width: 480px;
+  padding: 44px 38px 32px;
   text-align: center;
 }
 .ob-ask-sticker {
-  width: 150px;
-  height: 150px;
-  margin: 0 auto 14px;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto 16px;
 }
 .ob-ask-sticker svg {
   width: 100%;
@@ -1602,23 +1602,27 @@ body {
   display: block;
 }
 .ob-ask-title {
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: 0.01em;
-  margin-bottom: 7px;
+  margin-bottom: 8px;
 }
 .ob-ask-desc {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
-  margin: 0 0 20px;
+  margin: 0 0 24px;
 }
 .ob-ask-actions {
   display: flex;
   gap: 10px;
   justify-content: center;
 }
-.ob-ask-actions .btn-primary { flex: 1 1 auto; padding: 12px 18px; font-size: 14px; }
-.ob-ask-actions .opt-pill { flex: 0 0 auto; padding: 12px 18px; font-size: 14px; }
+.ob-ask-actions .btn-primary { flex: 1 1 auto; padding: 14px 22px; font-size: 15px; }
+.ob-ask-actions .opt-pill { flex: 0 0 auto; padding: 14px 22px; font-size: 15px; }
+@media (max-width: 620px) {
+  .ob-ask-card { max-width: 340px; padding: 32px 24px 24px; }
+  .ob-ask-sticker { width: 140px; height: 140px; }
+}
 
 .ob-brief-card {
   max-width: 400px;
