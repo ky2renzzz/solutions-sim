@@ -256,6 +256,60 @@
     });
   }
 
+  let onboardStickerAnim = null;
+  let onboardStickerJson = null;
+  async function mountOnboardSticker() {
+    const box = $('#ob-ask-sticker');
+    if (!box || !window.lottie) return;
+    if (onboardStickerAnim) {
+      try { onboardStickerAnim.destroy(); } catch (_) {}
+      onboardStickerAnim = null;
+    }
+    box.innerHTML = '';
+    try {
+      if (!onboardStickerJson) {
+        const res = await fetch('assets/lottie/onboarding.json');
+        if (!res.ok) return;
+        onboardStickerJson = await res.json();
+      }
+      onboardStickerAnim = window.lottie.loadAnimation({
+        container: box,
+        renderer: 'svg',
+        loop: true,
+        autoplay: true,
+        animationData: onboardStickerJson
+      });
+    } catch (_) {}
+  }
+
+  if ($('#ob-ask-yes')) {
+    $('#ob-ask-yes').addEventListener('click', () => {
+      const ask = $('#ob-ask-modal');
+      if (ask) ask.classList.add('hidden');
+      const brief = $('#ob-brief-modal');
+      if (brief) {
+        setSpeed(0);
+        brief.classList.remove('hidden');
+      } else {
+        setSpeed(1);
+        evaluateOnboarding();
+      }
+      playSfx('action');
+    });
+  }
+
+  if ($('#ob-ask-no')) {
+    $('#ob-ask-no').addEventListener('click', () => {
+      onboardState.skipped = true;
+      saveOnboard(onboardState);
+      const ask = $('#ob-ask-modal');
+      if (ask) ask.classList.add('hidden');
+      setSpeed(1);
+      playSfx('drawerClose');
+      evaluateOnboarding();
+    });
+  }
+
   function evaluateOnboarding() {
     if (onboardState.skipped || !state.profile || !state.profile.started) {
       hideGuidePill();
@@ -263,7 +317,8 @@
     }
     const setupModal = $('#setup-modal');
     const briefModal = $('#ob-brief-modal');
-    if ((setupModal && !setupModal.classList.contains('hidden')) || (briefModal && !briefModal.classList.contains('hidden'))) {
+    const askModal = $('#ob-ask-modal');
+    if ((setupModal && !setupModal.classList.contains('hidden')) || (briefModal && !briefModal.classList.contains('hidden')) || (askModal && !askModal.classList.contains('hidden'))) {
       hideGuidePill();
       return;
     }
@@ -5157,8 +5212,13 @@
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
       renderHUD();
       playSfx('reset');
+      const askModal = $('#ob-ask-modal');
       const briefModal = $('#ob-brief-modal');
-      if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
+      if (!onboardState.briefSeen && !onboardState.skipped && askModal) {
+        setSpeed(0);
+        askModal.classList.remove('hidden');
+        mountOnboardSticker();
+      } else if (!onboardState.briefSeen && !onboardState.skipped && briefModal) {
         setSpeed(0);
         briefModal.classList.remove('hidden');
       } else {

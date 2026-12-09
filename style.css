@@ -1585,43 +1585,69 @@ body {
   opacity: 1;
 }
 
-.ob-brief-card {
-  max-width: 520px;
+/* ── Onboarding: ask + brief (minimal) ─────────────────────────────── */
+.ob-ask-card {
+  max-width: 320px;
+  padding: 26px 22px 20px;
+  text-align: center;
 }
-.ob-brief-grid {
+.ob-ask-sticker {
+  width: 104px;
+  height: 104px;
+  margin: 0 auto 10px;
+}
+.ob-ask-sticker svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.ob-ask-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  margin-bottom: 5px;
+}
+.ob-ask-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0 0 16px;
+}
+.ob-ask-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.ob-ask-actions .btn-primary { flex: 1 1 auto; }
+.ob-ask-actions .opt-pill { flex: 0 0 auto; }
+
+.ob-brief-card {
+  max-width: 400px;
+  padding: 22px 20px 18px;
+}
+.ob-brief-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 14px 0 18px;
+  gap: 6px;
+  margin: 14px 0 16px;
 }
 .ob-brief-item {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 12px;
-  padding: 11px 13px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
 }
 .ob-brief-item strong {
-  display: block;
-  font-size: 13px;
-  margin-bottom: 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-.ob-brief-item p {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-}
-.ob-num {
-  flex: 0 0 auto;
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 7px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+.ob-brief-item span {
+  font-size: 11.5px;
+  text-align: right;
 }
 
 .ob-guide-pill {
@@ -1630,18 +1656,18 @@ body {
   bottom: 16px;
   transform: translateX(-50%);
   z-index: 42;
-  width: min(560px, calc(100vw - 24px));
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: rgba(16, 16, 20, 0.94);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  width: min(520px, calc(100vw - 24px));
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(14, 14, 18, 0.9);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   animation: ppCardEnter 0.36s var(--ease) both;
 }
 .ob-guide-pill.hidden {
@@ -1655,14 +1681,14 @@ body {
 }
 .ob-guide-step {
   font-family: var(--mono, monospace);
-  font-size: 10px;
+  font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  opacity: 0.6;
+  opacity: 0.5;
 }
 .ob-guide-text {
-  font-size: 12.5px;
-  line-height: 1.38;
+  font-size: 12px;
+  line-height: 1.35;
 }
 .ob-guide-actions {
   display: flex;
