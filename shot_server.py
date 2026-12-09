@@ -26,5 +26,9 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-with socketserver.TCPServer(('127.0.0.1', 8123), H) as s:
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+with Server(('127.0.0.1', 8123), H) as s:
     s.serve_forever()

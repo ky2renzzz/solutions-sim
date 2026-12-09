@@ -184,109 +184,362 @@
 
   let onboardState = loadOnboard();
 
-  function clearOnboardPulse() {
-    document.querySelectorAll('.ob-pulse').forEach((el) => el.classList.remove('ob-pulse'));
-  }
-
-  function hideGuidePill() {
-    const pill = $('#ob-guide-pill');
-    if (pill) pill.classList.add('hidden');
-    clearOnboardPulse();
-    onboardState.activeId = null;
-  }
-
-  function setOnboardPulse(selector) {
-    clearOnboardPulse();
-    if (!selector) return;
-    const el = document.querySelector(selector);
-    if (el) el.classList.add('ob-pulse');
-  }
-
-  function markOnboardDone(id) {
-    if (!onboardState.done.includes(id)) {
-      onboardState.done.push(id);
-      saveOnboard(onboardState);
+  function hideModalSmooth(modal, onDone) {
+    if (!modal || modal.classList.contains('hidden')) {
+      if (onDone) onDone();
+      return;
     }
-    if (onboardState.activeId === id) {
-      hideGuidePill();
+    if (modal.classList.contains('is-leaving')) return;
+    modal.classList.add('is-leaving');
+    setTimeout(() => {
+      modal.classList.remove('is-leaving');
+      modal.classList.add('hidden');
+      if (onDone) onDone();
+    }, 260);
+  }
+
+  const TOUR_STEPS = [
+    {
+      target: '.hud-stats',
+      sub: 'Верхняя панель · 1 из 8',
+      title: 'Пульс бренда в реальном времени',
+      text: 'Здесь бюджет, хайп, качество, комьюнити и усталость студии. Следи за балансом: если усталость перевалит за 75%, пошив замедлится вдвое.',
+      emoji: 'tour_got_it'
+    },
+    {
+      target: '[data-panel="drops"]',
+      sub: 'Дропы · 2 из 8',
+      title: 'Запуск вещей и тиражей',
+      text: 'Выбирай айтем, формат релиза, тираж и цену. Чем ближе цена к рекомендованной, тем выше спрос. После заказа дроп уходит в отшив.',
+      emoji: 'tour_thinking'
+    },
+    {
+      target: '[data-panel="team"]',
+      sub: 'Студия · 3 из 8',
+      title: 'Дизайнеры, фабрика и отдых',
+      text: 'Нанимай дизайнеров для ускорения пошива и открытия новых этапов. Когда команда устаёт — устраивай отдых, чтобы не сгореть.',
+      emoji: 'tour_sleeping'
+    },
+    {
+      target: '[data-panel="logistics"]',
+      sub: 'Доставка · 4 из 8',
+      title: 'Мопеды и очередь заказов',
+      text: 'Когда дроп в продаже, заказы падают в очередь. Если накопится больше 80 — начнутся возвраты. Докупай курьеров, чтобы успевать.',
+      emoji: 'tour_got_it'
+    },
+    {
+      target: '[data-panel="community"]',
+      sub: 'Бренд · 5 из 8',
+      title: 'ДНК марки и Telegram',
+      text: 'Настраивай позиционирование, веди канал бренда и усиливай связь с аудиторией. Сильный ДНК поднимает лояльность и спрос на дропы.',
+      emoji: 'tour_butterflies'
+    },
+    {
+      target: '[data-panel="hub"]',
+      sub: 'Сводка · 6 из 8',
+      title: 'Сделки, угрозы и новости рынка',
+      text: 'Сюда приходят контракты, кризисы, атаки ботов и инфоповоды. Реагируй вовремя, чтобы забирать выгодные предложения и гасить риски.',
+      emoji: 'tour_nerd'
+    },
+    {
+      target: '[data-panel="awards"]',
+      sub: 'Награды · 7 из 8',
+      title: 'Достижения и статусы',
+      text: 'Собирай ачивки за солдауты, качество, рекордный хайп и хитрые решения — каждая награда открывает стикеры и повышает статус марки.',
+      emoji: 'tour_cool'
+    },
+    {
+      target: '#stage-tracker',
+      sub: 'Этапы · 8 из 8',
+      title: 'Путь к финальному паспорту',
+      text: 'Выполняй условия этапов, переживи сезон и собери анимированный паспорт .solutions. Включай 2x вверху, когда захочешь ускорить время.',
+      emoji: 'tour_zipped'
     }
-  }
+  ];
 
-  function showOnboardStep(id, cfg) {
-    if (onboardState.skipped || onboardState.done.includes(id)) return false;
-    const pill = $('#ob-guide-pill');
-    const stepEl = $('#ob-guide-step');
-    const textEl = $('#ob-guide-text');
-    const actEl = $('#ob-guide-act');
-    if (!pill || !stepEl || !textEl || !actEl) return false;
+  let tourActive = false;
+  let tourIdx = 0;
+  let tourUpdateTimer = null;
+  let tourEmojiAnim = null;
+  let tourEmojiKey = null;
+  const tourEmojiCache = {};
 
-    onboardState.activeId = id;
-    setOnboardPulse(cfg.pulse);
-    stepEl.textContent = cfg.tag || 'Подсказка';
-    textEl.textContent = cfg.text;
-    actEl.textContent = cfg.actionLabel || 'Понятно';
-    actEl.onclick = () => {
-      markOnboardDone(id);
-      playSfx('action');
-      if (cfg.onAction) cfg.onAction();
-      evaluateOnboarding();
-    };
-    pill.classList.remove('hidden');
-    return true;
-  }
-
-  if ($('#ob-guide-close')) {
-    $('#ob-guide-close').addEventListener('click', () => {
-      onboardState.skipped = true;
-      saveOnboard(onboardState);
-      hideGuidePill();
-      playSfx('drawerClose');
-    });
-  }
-
-  if ($('#ob-brief-go')) {
-    $('#ob-brief-go').addEventListener('click', () => {
-      onboardState.briefSeen = true;
-      saveOnboard(onboardState);
-      playSfx('action');
-      const modal = $('#ob-brief-modal');
-      const card = modal && modal.querySelector('.sim-modal-card');
-      const finish = () => {
-        if (modal) modal.classList.add('hidden');
-        if (card) card.classList.remove('ob-leave');
-        setSpeed(1);
-        evaluateOnboarding();
-      };
-      if (card) {
-        card.classList.add('ob-leave');
-        setTimeout(finish, 240);
-      } else {
-        finish();
-      }
-    });
-  }
-
-  const onboardStickerJsonCache = {};
-  async function mountOnboardSticker(boxSel = '#ob-ask-sticker', jsonUrl = 'assets/lottie/onboarding.json') {
-    const box = $(boxSel);
+  async function mountTourEmoji(key) {
+    const box = $('#ob-tour-emoji');
     if (!box || !window.lottie) return;
-    if (box.__stickerAnim) {
-      try { box.__stickerAnim.destroy(); } catch (_) {}
-      box.__stickerAnim = null;
+    if (tourEmojiKey === key && tourEmojiAnim) {
+      try { tourEmojiAnim.goToAndPlay(0, true); } catch (_) {}
+      return;
+    }
+    tourEmojiKey = key;
+    if (tourEmojiAnim) {
+      try { tourEmojiAnim.destroy(); } catch (_) {}
+      tourEmojiAnim = null;
     }
     box.innerHTML = '';
     try {
-      if (!onboardStickerJsonCache[jsonUrl]) {
-        const res = await fetch(jsonUrl);
+      if (!tourEmojiCache[key]) {
+        const res = await fetch(`assets/lottie/${key}.json`);
         if (!res.ok) return;
-        onboardStickerJsonCache[jsonUrl] = await res.json();
+        tourEmojiCache[key] = await res.json();
       }
-      box.__stickerAnim = window.lottie.loadAnimation({
+      if (!tourActive || tourEmojiKey !== key) return;
+      tourEmojiAnim = window.lottie.loadAnimation({
         container: box,
         renderer: 'svg',
         loop: true,
         autoplay: true,
-        animationData: onboardStickerJsonCache[jsonUrl]
+        animationData: tourEmojiCache[key]
+      });
+    } catch (_) {}
+  }
+
+  function getTourSpotRect(targetEl) {
+    if (!targetEl) return null;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const r = targetEl.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) return null;
+    const pad = 8;
+    const left = Math.max(6, r.left - pad);
+    const top = Math.max(6, r.top - pad);
+    const right = Math.min(vw - 6, r.right + pad);
+    const bottom = Math.min(vh - 6, r.bottom + pad);
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  }
+
+  function updateTourSpotlight(targetEl, bottomLimit) {
+    const spot = $('#ob-tour-spotlight');
+    if (!spot) return null;
+    const rect = getTourSpotRect(targetEl);
+    if (!rect) {
+      spot.style.opacity = '0';
+      return null;
+    }
+    let bottom = rect.bottom;
+    if (bottomLimit != null) {
+      bottom = Math.min(bottom, Math.max(rect.top + 24, bottomLimit));
+    }
+    spot.style.left = `${rect.left}px`;
+    spot.style.top = `${rect.top}px`;
+    spot.style.width = `${rect.width}px`;
+    spot.style.height = `${Math.max(24, bottom - rect.top)}px`;
+    spot.style.opacity = '1';
+    return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.top + Math.max(24, bottom - rect.top), width: rect.width, height: Math.max(24, bottom - rect.top) };
+  }
+
+  function placeTourCard(spotRect) {
+    const card = $('#ob-tour-card');
+    if (!card) return true;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const cw = card.offsetWidth || 360;
+    const ch = card.offsetHeight || 240;
+    const gap = 14;
+    const m = vw <= 680 ? 10 : 12;
+    const minTop = vw <= 680 ? m : 56;
+    const maxTop = Math.max(minTop, vh - ch - m - 8);
+    const maxLeft = Math.max(m, vw - cw - m);
+    const clampL = (v) => Math.min(Math.max(m, v), maxLeft);
+    const clampT = (v) => Math.min(Math.max(minTop, v), maxTop);
+    const hits = (l, t) => !!spotRect &&
+      l < spotRect.right + gap && l + cw > spotRect.left - gap &&
+      t < spotRect.bottom + gap && t + ch > spotRect.top - gap;
+
+    const cands = [];
+    if (spotRect) {
+      const cx = (spotRect.left + spotRect.right) / 2;
+      const cy = (spotRect.top + spotRect.bottom) / 2;
+      const preferLeft = cx > vw / 2;
+      const sides = preferLeft ? ['L', 'R'] : ['R', 'L'];
+      for (const s of sides) {
+        cands.push(s === 'L'
+          ? { l: spotRect.left - gap - cw, t: cy - ch / 2 }
+          : { l: spotRect.right + gap, t: cy - ch / 2 });
+      }
+      cands.push({ l: cx - cw / 2, t: spotRect.bottom + gap });
+      cands.push({ l: cx - cw / 2, t: spotRect.top - gap - ch });
+    }
+    cands.push({ l: (vw - cw) / 2, t: (vh - ch) / 2 });
+    cands.push({ l: (vw - cw) / 2, t: vh - ch - m });
+
+    for (const c of cands) {
+      const l = clampL(c.l);
+      const t = clampT(c.t);
+      if (!hits(l, t)) {
+        card.style.left = `${Math.round(l)}px`;
+        card.style.top = `${Math.round(t)}px`;
+        return true;
+      }
+    }
+    card.style.left = `${Math.round(clampL((vw - cw) / 2))}px`;
+    card.style.top = `${Math.round(clampT(vh - ch - m))}px`;
+    return false;
+  }
+
+  function layoutTour(targetEl) {
+    const card = $('#ob-tour-card');
+    if (!card) return;
+    const rect = updateTourSpotlight(targetEl);
+    const clear = placeTourCard(rect);
+    if (!clear && rect) {
+      const cr = card.getBoundingClientRect();
+      updateTourSpotlight(targetEl, cr.top - 10);
+    }
+  }
+
+  function positionTourStep(step) {
+    const targetEl = document.querySelector(step.target);
+    const vw = window.innerWidth;
+
+    if (vw <= 680 && targetEl) {
+      targetEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+    }
+    layoutTour(targetEl);
+  }
+
+  function renderTourStep(idx, animateBody) {
+    const overlay = $('#ob-tour-overlay');
+    const card = $('#ob-tour-card');
+    const badgeEl = $('#ob-tour-badge');
+    const subEl = $('#ob-tour-sub');
+    const titleEl = $('#ob-tour-title');
+    const textEl = $('#ob-tour-text');
+    const prevBtn = $('#ob-tour-prev');
+    const nextBtn = $('#ob-tour-next');
+    const progressEl = $('#ob-tour-progress');
+    if (!overlay || !card || !badgeEl || !subEl || !titleEl || !textEl || !prevBtn || !nextBtn) return;
+
+    tourIdx = Math.max(0, Math.min(TOUR_STEPS.length - 1, idx));
+    const step = TOUR_STEPS[tourIdx];
+
+    badgeEl.textContent = `Раздел ${tourIdx + 1}/${TOUR_STEPS.length}`;
+    subEl.textContent = step.sub;
+    titleEl.textContent = step.title;
+    textEl.textContent = step.text;
+
+    if (progressEl) {
+      progressEl.querySelectorAll('span').forEach((sp, i) => {
+        sp.classList.toggle('is-done', i < tourIdx);
+        sp.classList.toggle('is-active', i === tourIdx);
+      });
+    }
+
+    prevBtn.classList.toggle('hidden', tourIdx === 0);
+    nextBtn.textContent = tourIdx === TOUR_STEPS.length - 1 ? 'Поехали! ✓' : 'Дальше →';
+
+    if (animateBody) {
+      clearTimeout(tourUpdateTimer);
+      card.classList.remove('is-updating');
+      void card.offsetWidth;
+      card.classList.add('is-updating');
+      tourUpdateTimer = setTimeout(() => card.classList.remove('is-updating'), 260);
+    }
+
+    mountTourEmoji(step.emoji);
+    positionTourStep(step);
+  }
+
+  function startTour() {
+    const overlay = $('#ob-tour-overlay');
+    if (!overlay) return;
+    closeDrawer();
+    setSpeed(0);
+    tourActive = true;
+    overlay.classList.remove('is-leaving', 'hidden');
+    renderTourStep(0, false);
+  }
+
+  function closeTour() {
+    const overlay = $('#ob-tour-overlay');
+    tourActive = false;
+    onboardState.skipped = true;
+    onboardState.briefSeen = true;
+    saveOnboard(onboardState);
+    if (overlay && !overlay.classList.contains('hidden')) {
+      overlay.classList.add('is-leaving');
+      setTimeout(() => {
+        overlay.classList.remove('is-leaving');
+        overlay.classList.add('hidden');
+        if (tourEmojiAnim) {
+          try { tourEmojiAnim.destroy(); } catch (_) {}
+          tourEmojiAnim = null;
+          tourEmojiKey = null;
+        }
+      }, 220);
+    }
+    setSpeed(1);
+  }
+
+  if ($('#ob-tour-next')) {
+    $('#ob-tour-next').addEventListener('click', () => {
+      playSfx('action');
+      if (tourIdx < TOUR_STEPS.length - 1) {
+        renderTourStep(tourIdx + 1, true);
+      } else {
+        closeTour();
+      }
+    });
+  }
+
+  if ($('#ob-tour-prev')) {
+    $('#ob-tour-prev').addEventListener('click', () => {
+      playSfx('action');
+      if (tourIdx > 0) renderTourStep(tourIdx - 1, true);
+    });
+  }
+
+  if ($('#ob-tour-close')) {
+    $('#ob-tour-close').addEventListener('click', () => {
+      playSfx('drawerClose');
+      closeTour();
+    });
+  }
+
+  window.addEventListener('resize', () => {
+    if (tourActive) positionTourStep(TOUR_STEPS[tourIdx]);
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (!tourActive) return;
+    if (e.key === 'Escape') {
+      playSfx('drawerClose');
+      closeTour();
+    } else if (e.key === 'ArrowRight') {
+      if (tourIdx < TOUR_STEPS.length - 1) {
+        playSfx('action');
+        renderTourStep(tourIdx + 1, true);
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (tourIdx > 0) {
+        playSfx('action');
+        renderTourStep(tourIdx - 1, true);
+      }
+    }
+  });
+
+  let onboardStickerAnim = null;
+  let onboardStickerJson = null;
+  async function mountOnboardSticker() {
+    const box = $('#ob-ask-sticker');
+    if (!box || !window.lottie) return;
+    if (onboardStickerAnim) {
+      try { onboardStickerAnim.destroy(); } catch (_) {}
+      onboardStickerAnim = null;
+    }
+    box.innerHTML = '';
+    try {
+      if (!onboardStickerJson) {
+        const res = await fetch('assets/lottie/onboarding.json');
+        if (!res.ok) return;
+        onboardStickerJson = await res.json();
+      }
+      onboardStickerAnim = window.lottie.loadAnimation({
+        container: box,
+        renderer: 'svg',
+        loop: true,
+        autoplay: true,
+        animationData: onboardStickerJson
       });
     } catch (_) {}
   }
@@ -298,136 +551,29 @@
       onboardState.activeId = null;
       saveOnboard(onboardState);
       playSfx('action');
-      const ask = $('#ob-ask-modal');
-      const askCard = ask && ask.querySelector('.sim-modal-card');
-      const finish = () => {
-        if (ask) ask.classList.add('hidden');
-        if (askCard) askCard.classList.remove('ob-leave');
-        const brief = $('#ob-brief-modal');
-        if (brief && !onboardState.briefSeen) {
-          setSpeed(0);
-          mountOnboardSticker('#ob-brief-sticker', 'assets/lottie/tutorial.json');
-          brief.classList.remove('hidden');
-        } else {
-          setSpeed(1);
-          evaluateOnboarding();
-        }
-      };
-      if (askCard) {
-        askCard.classList.add('ob-leave');
-        setTimeout(finish, 240);
-      } else {
-        finish();
-      }
+      hideModalSmooth($('#ob-ask-modal'), () => {
+        startTour();
+      });
+    });
+  }
+
+  function dismissAskModal() {
+    onboardState.skipped = true;
+    saveOnboard(onboardState);
+    playSfx('drawerClose');
+    hideModalSmooth($('#ob-ask-modal'), () => {
+      setSpeed(1);
     });
   }
 
   if ($('#ob-ask-no')) {
-    $('#ob-ask-no').addEventListener('click', () => {
-      onboardState.skipped = true;
-      saveOnboard(onboardState);
-      const ask = $('#ob-ask-modal');
-      if (ask) ask.classList.add('hidden');
-      setSpeed(1);
-      playSfx('drawerClose');
-      evaluateOnboarding();
-    });
+    $('#ob-ask-no').addEventListener('click', dismissAskModal);
+  }
+  if ($('#ob-ask-close')) {
+    $('#ob-ask-close').addEventListener('click', dismissAskModal);
   }
 
-  function evaluateOnboarding() {
-    if (onboardState.skipped || !state.profile || !state.profile.started) {
-      hideGuidePill();
-      return;
-    }
-    const setupModal = $('#setup-modal');
-    const briefModal = $('#ob-brief-modal');
-    const askModal = $('#ob-ask-modal');
-    if ((setupModal && !setupModal.classList.contains('hidden')) || (briefModal && !briefModal.classList.contains('hidden')) || (askModal && !askModal.classList.contains('hidden'))) {
-      hideGuidePill();
-      return;
-    }
-    if (state.gameOver || state.activeEvent || state.botAttackTicks > 0) {
-      hideGuidePill();
-      return;
-    }
-
-    if (state.crafting || state.dropsCount > 0 || primaryDrop()) {
-      markOnboardDone('ob_open_drops');
-      markOnboardDone('ob_start_craft');
-    }
-    if (state.speed === 2 || state.designers >= 2) markOnboardDone('ob_crafting_speed');
-    if (state.dropsCount >= 2 || state.stageIdx >= 1) markOnboardDone('ob_first_sale');
-    if (state.mopeds >= 2) markOnboardDone('ob_queue_tip');
-
-    if (!state.crafting && state.dropsCount === 0 && !primaryDrop()) {
-      if (state.activeDrawer !== 'drops' && !onboardState.done.includes('ob_open_drops')) {
-        showOnboardStep('ob_open_drops', {
-          tag: 'ШАГ 1/4 · ДРОПЫ',
-          text: 'Открой «Дропы» слева, чтобы выбрать первую вещь и запустить производство.',
-          pulse: '[data-panel="drops"]',
-          actionLabel: 'Открыть «Дропы»',
-          onAction: () => openDrawer('drops')
-        });
-        return;
-      }
-      if (!onboardState.done.includes('ob_start_craft')) {
-        showOnboardStep('ob_start_craft', {
-          tag: 'ШАГ 2/4 · ЗАПУСК',
-          text: 'Настрой формат, тираж и цену (ближе к рек. = выше спрос), затем жми «Заказать отшив».',
-          pulse: '#d-launch',
-          actionLabel: state.activeDrawer === 'drops' ? 'Понятно' : 'Открыть «Дропы»',
-          onAction: () => { if (state.activeDrawer !== 'drops') openDrawer('drops'); }
-        });
-        return;
-      }
-    }
-
-    if (state.crafting && state.dropsCount === 0 && !onboardState.done.includes('ob_crafting_speed')) {
-      showOnboardStep('ob_crafting_speed', {
-        tag: 'ШАГ 3/4 · ТЕМП',
-        text: 'Цех шьёт. Включи 2x вверху или найми 2-го дизайнера в «Студии» (нужно для Этапа 01).',
-        pulse: '#spd-2',
-        actionLabel: 'Включить 2x',
-        onAction: () => setSpeed(2)
-      });
-      return;
-    }
-
-    if (state.dropsCount >= 1 && primaryDrop() && !onboardState.done.includes('ob_first_sale')) {
-      showOnboardStep('ob_first_sale', {
-        tag: 'ШАГ 4/4 · ЭТАПЫ',
-        text: 'Дроп в продаже! Зайди в «Студию» (найми 2-го дизайнера) и качай Хайп до 55% для Этапа 02.',
-        pulse: '[data-panel="team"]',
-        actionLabel: 'Открыть «Студию»',
-        onAction: () => openDrawer('team')
-      });
-      return;
-    }
-
-    if (state.deliveryQueue >= 30 && !onboardState.done.includes('ob_queue_tip')) {
-      showOnboardStep('ob_queue_tip', {
-        tag: 'ЛОГИСТИКА',
-        text: `В очереди ${state.deliveryQueue} заказов (лимит 80 до возвратов). Найми курьера в «Доставке».`,
-        pulse: '[data-panel="logistics"]',
-        actionLabel: 'Открыть «Доставку»',
-        onAction: () => openDrawer('logistics')
-      });
-      return;
-    }
-
-    if (state.burnout >= 65 && !onboardState.done.includes('ob_burnout_tip')) {
-      showOnboardStep('ob_burnout_tip', {
-        tag: 'УСТАЛОСТЬ',
-        text: `Усталость ${state.burnout}% (на 75% пошив замедлится вдвое). Устрой отдых в «Студии».`,
-        pulse: '[data-panel="team"]',
-        actionLabel: 'Открыть «Студию»',
-        onAction: () => openDrawer('team')
-      });
-      return;
-    }
-
-    hideGuidePill();
-  }
+  function evaluateOnboarding() {}
 
   function loadProfile() {
     try {
@@ -1332,6 +1478,32 @@
       });
     }
 
+    const loadBox = $('#studio-load-emoji');
+    if (loadBox) {
+      const showLoad = Boolean(state.crafting && !state.gameOver && state.botAttackTicks <= 0 && state.burnout < 80 && !drops.length);
+      loadBox.classList.toggle('hidden', !showLoad);
+      if (showLoad && !loadBox.dataset.mounted && window.lottie) {
+        loadBox.dataset.mounted = '1';
+        (async () => {
+          try {
+            if (!tourEmojiCache.tour_load) {
+              const res = await fetch('assets/lottie/tour_load.json');
+              if (res.ok) tourEmojiCache.tour_load = await res.json();
+            }
+            if (tourEmojiCache.tour_load) {
+              window.lottie.loadAnimation({
+                container: loadBox,
+                renderer: 'svg',
+                loop: true,
+                autoplay: true,
+                animationData: tourEmojiCache.tour_load
+              });
+            }
+          } catch (_) {}
+        })();
+      }
+    }
+
     if (state.gameOver) {
       $('#char-status-text').textContent = 'Бренд закрыт · Сброс вверху';
     } else if (state.botAttackTicks > 0) {
@@ -1504,7 +1676,6 @@
       return;
     }
     state.activeDrawer = tab;
-    if (tab === 'drops') markOnboardDone('ob_open_drops');
     document.querySelectorAll('.menu-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.panel === tab);
     });
@@ -3980,7 +4151,29 @@
     if (!anim || !svg) return;
     const nick = state.profile?.nickname || 'founder';
     const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Рендер GIF...'; }
+    let loadAnim = null;
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span id="pp-gif-load-icon" style="display:inline-block;width:20px;height:20px;vertical-align:middle;margin-right:6px;"></span>Рендер GIF...';
+      const iconBox = $('#pp-gif-load-icon');
+      if (iconBox && window.lottie) {
+        try {
+          if (!tourEmojiCache.tour_load) {
+            const res = await fetch('assets/lottie/tour_load.json');
+            if (res.ok) tourEmojiCache.tour_load = await res.json();
+          }
+          if (tourEmojiCache.tour_load) {
+            loadAnim = window.lottie.loadAnimation({
+              container: iconBox,
+              renderer: 'svg',
+              loop: true,
+              autoplay: true,
+              animationData: tourEmojiCache.tour_load
+            });
+          }
+        } catch (_) {}
+      }
+    }
     try {
       const size = 1080;
       const total = anim.totalFrames || 180;
@@ -3999,6 +4192,7 @@
     } catch (_) {
       anim.play();
     } finally {
+      if (loadAnim) { try { loadAnim.destroy(); } catch (_) {} }
       if (btn) { btn.disabled = false; btn.textContent = prevText; }
     }
   }
