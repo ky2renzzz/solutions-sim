@@ -248,36 +248,45 @@
     $('#ob-brief-go').addEventListener('click', () => {
       onboardState.briefSeen = true;
       saveOnboard(onboardState);
-      const modal = $('#ob-brief-modal');
-      if (modal) modal.classList.add('hidden');
-      setSpeed(1);
       playSfx('action');
-      evaluateOnboarding();
+      const modal = $('#ob-brief-modal');
+      const card = modal && modal.querySelector('.sim-modal-card');
+      const finish = () => {
+        if (modal) modal.classList.add('hidden');
+        if (card) card.classList.remove('ob-leave');
+        setSpeed(1);
+        evaluateOnboarding();
+      };
+      if (card) {
+        card.classList.add('ob-leave');
+        setTimeout(finish, 240);
+      } else {
+        finish();
+      }
     });
   }
 
-  let onboardStickerAnim = null;
-  let onboardStickerJson = null;
-  async function mountOnboardSticker() {
-    const box = $('#ob-ask-sticker');
+  const onboardStickerJsonCache = {};
+  async function mountOnboardSticker(boxSel = '#ob-ask-sticker', jsonUrl = 'assets/lottie/onboarding.json') {
+    const box = $(boxSel);
     if (!box || !window.lottie) return;
-    if (onboardStickerAnim) {
-      try { onboardStickerAnim.destroy(); } catch (_) {}
-      onboardStickerAnim = null;
+    if (box.__stickerAnim) {
+      try { box.__stickerAnim.destroy(); } catch (_) {}
+      box.__stickerAnim = null;
     }
     box.innerHTML = '';
     try {
-      if (!onboardStickerJson) {
-        const res = await fetch('assets/lottie/onboarding.json');
+      if (!onboardStickerJsonCache[jsonUrl]) {
+        const res = await fetch(jsonUrl);
         if (!res.ok) return;
-        onboardStickerJson = await res.json();
+        onboardStickerJsonCache[jsonUrl] = await res.json();
       }
-      onboardStickerAnim = window.lottie.loadAnimation({
+      box.__stickerAnim = window.lottie.loadAnimation({
         container: box,
         renderer: 'svg',
         loop: true,
         autoplay: true,
-        animationData: onboardStickerJson
+        animationData: onboardStickerJsonCache[jsonUrl]
       });
     } catch (_) {}
   }
@@ -288,17 +297,28 @@
       onboardState.skipped = false;
       onboardState.activeId = null;
       saveOnboard(onboardState);
-      const ask = $('#ob-ask-modal');
-      if (ask) ask.classList.add('hidden');
-      const brief = $('#ob-brief-modal');
-      if (brief && !onboardState.briefSeen) {
-        setSpeed(0);
-        brief.classList.remove('hidden');
-      } else {
-        setSpeed(1);
-        evaluateOnboarding();
-      }
       playSfx('action');
+      const ask = $('#ob-ask-modal');
+      const askCard = ask && ask.querySelector('.sim-modal-card');
+      const finish = () => {
+        if (ask) ask.classList.add('hidden');
+        if (askCard) askCard.classList.remove('ob-leave');
+        const brief = $('#ob-brief-modal');
+        if (brief && !onboardState.briefSeen) {
+          setSpeed(0);
+          mountOnboardSticker('#ob-brief-sticker', 'assets/lottie/tutorial.json');
+          brief.classList.remove('hidden');
+        } else {
+          setSpeed(1);
+          evaluateOnboarding();
+        }
+      };
+      if (askCard) {
+        askCard.classList.add('ob-leave');
+        setTimeout(finish, 240);
+      } else {
+        finish();
+      }
     });
   }
 
