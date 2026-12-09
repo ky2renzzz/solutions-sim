@@ -9,8 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=15" />
-  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <link rel="stylesheet" href="style.css?v=10" />
 </head>
 <body>
 
@@ -73,6 +72,9 @@
             </div>
           </div>
         </div>
+        <button id="btn-snow" class="icon-btn" title="Накапливание снега: Вкл" aria-label="Накапливание снега" aria-pressed="true">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 2v12M2.8 5l10.4 6M13.2 5L2.8 11"/></svg>
+        </button>
         <button id="btn-theme" class="icon-btn" title="Инвертировать цвета" aria-label="Сменить тему">
           <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11V2.5z" fill="currentColor" stroke="none"/></svg>
         </button>
@@ -275,51 +277,52 @@
     </div>
   </div>
 
-  <!-- TUTORIAL WELCOME MODAL (SHOWN ON FIRST ENTRY) -->
-  <div id="tut-welcome-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-labelledby="tut-welcome-title">
-    <div class="sim-modal-card tut-welcome-card">
-      <div class="tut-welcome-mascot">
-        <div id="tut-welcome-lottie" class="tut-welcome-lottie" aria-label="Маскот .solutions"></div>
+  <!-- ONBOARDING BRIEF MODAL (SHOWN ONCE AFTER CONTRACT) -->
+  <div id="ob-brief-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Как устроен .solutions">
+    <div class="sim-modal-card ob-brief-card">
+      <div class="setup-head">
+        <span class="setup-badge">КРАТКИЙ БРИФ</span>
+        <h2>Как работает .solutions</h2>
+        <p class="muted">Твоя цель — прожить сезон до конца и собрать бренд. Этапы, сделки и кризисы повлияют на финальный паспорт.</p>
       </div>
-      <div class="tut-welcome-body">
-        <span class="setup-badge">.SOLUTIONS // ОБУЧЕНИЕ</span>
-        <h2 id="tut-welcome-title">Пройдёмся по студии?</h2>
-        <p class="muted">Я покажу, как устроено всё до мелочей: от запуска первого дропа и выбора цеха до доставки, ДНК бренда и кризисов. Любую часть можно пропустить в процессе.</p>
+
+      <div class="ob-brief-grid">
+        <div class="ob-brief-item">
+          <span class="ob-num">01</span>
+          <div>
+            <strong>Цикл дропа</strong>
+            <p class="muted">В <b>«Дропах»</b> выбираешь вещь, тираж и цену → цех шьёт → дроп выходит в продажу и приносит кэш.</p>
+          </div>
+        </div>
+        <div class="ob-brief-item">
+          <span class="ob-num">02</span>
+          <div>
+            <strong>Студия и Доставка</strong>
+            <p class="muted">В <b>«Студии»</b> нанимают дизайнеров (быстрее пошив) и отдыхают от усталости. В <b>«Доставке»</b> мопеды развозят заказы, чтобы не было возвратов.</p>
+          </div>
+        </div>
+        <div class="ob-brief-item">
+          <span class="ob-num">03</span>
+          <div>
+            <strong>Бренд и Сводка</strong>
+            <p class="muted">В <b>«Бренде»</b> — ДНК, маркетинг и защита от ботов. В <b>«Сводке»</b> — сделки и лента. За целями следи в <b>«Этапах»</b> под маскотом.</p>
+          </div>
+        </div>
       </div>
-      <div class="tut-welcome-actions">
-        <button type="button" id="tut-accept" class="btn-primary full-w">Пройти обучение</button>
-        <button type="button" id="tut-decline" class="opt-pill full-w">Отказаться и играть сразу</button>
-      </div>
+
+      <button type="button" id="ob-brief-go" class="btn-primary full-w">Понятно, к первому дропу</button>
     </div>
   </div>
 
-  <!-- INTERACTIVE STEP-BY-STEP TUTORIAL WIDGET -->
-  <div id="tut-widget" class="tut-widget hidden" role="dialog" aria-label="Пошаговое обучение" aria-live="polite">
-    <div class="tut-widget-head">
-      <div class="tut-head-left">
-        <span id="tut-part-badge" class="tut-part-badge">ЧАСТЬ 1/6</span>
-        <span id="tut-step-counter" class="tut-step-counter">01 / 11</span>
-      </div>
-      <button type="button" id="tut-close" class="icon-btn tut-close-btn" title="Завершить обучение" aria-label="Завершить обучение">
-        <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-      </button>
+  <!-- PERSISTENT FLOATING ONBOARDING GUIDE PILL -->
+  <div id="ob-guide-pill" class="ob-guide-pill hidden" role="status" aria-live="polite">
+    <div class="ob-guide-main">
+      <span id="ob-guide-step" class="ob-guide-step">ШАГ 1/4</span>
+      <span id="ob-guide-text" class="ob-guide-text"></span>
     </div>
-    <div class="tut-progress-track" aria-hidden="true">
-      <div id="tut-progress-fill" class="tut-progress-fill"></div>
-    </div>
-    <div class="tut-widget-body">
-      <div id="tut-title" class="tut-title"></div>
-      <div id="tut-desc" class="tut-desc"></div>
-    </div>
-    <div class="tut-widget-foot">
-      <div class="tut-foot-left">
-        <button type="button" id="tut-prev" class="btn-mini tut-ghost">Назад</button>
-        <button type="button" id="tut-skip-part" class="btn-mini tut-ghost">Пропустить часть</button>
-      </div>
-      <div class="tut-foot-right">
-        <button type="button" id="tut-skip-step" class="btn-mini tut-ghost">Пропустить</button>
-        <button type="button" id="tut-next" class="btn-mini tut-primary-mini">Далее</button>
-      </div>
+    <div class="ob-guide-actions">
+      <button type="button" id="ob-guide-act" class="btn-mini"></button>
+      <button type="button" id="ob-guide-close" class="icon-btn" title="Скрыть подсказки" aria-label="Скрыть подсказки">✕</button>
     </div>
   </div>
 
@@ -330,21 +333,10 @@
         <div id="pp-lottie" class="pp-lottie-full" aria-label="Анимированный паспорт .solutions"></div>
       </div>
 
-      <div class="pp-share-row">
-        <button type="button" id="pp-tg-share" class="btn-primary pp-tg-btn">
-          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 2.5L6.8 9.2"/><path d="M13.5 2.5L9.4 13.5l-2.6-4.3-4.3-2.6 11-4.1z"/></svg>
-          <span>Поделиться в Telegram</span>
-        </button>
-      </div>
-      <div id="pp-tg-menu" class="pp-tg-menu hidden" role="menu" aria-label="Куда отправить в Telegram">
-        <button type="button" id="pp-tg-story" class="opt-pill pp-tg-btn">В историю Telegram</button>
-        <button type="button" id="pp-tg-chat" class="opt-pill pp-tg-btn">В чат / группу</button>
-      </div>
-
       <div class="pp-actions">
-        <button type="button" id="pp-download" class="opt-pill">PNG</button>
-        <button type="button" id="pp-download-gif" class="opt-pill">GIF</button>
-        <button type="button" id="pp-continue" class="opt-pill">Продолжить</button>
+        <button type="button" id="pp-download" class="btn-primary">Сохранить PNG</button>
+        <button type="button" id="pp-download-gif" class="btn-primary">Сохранить GIF</button>
+        <button type="button" id="pp-continue" class="opt-pill">Продолжить игру</button>
         <button type="button" id="pp-restart" class="opt-pill">Новый цикл</button>
       </div>
 
@@ -398,8 +390,8 @@
   <script src="sound.js"></script>
   <script src="data.js?v=12"></script>
   <script src="mascot.js?v=19"></script>
-  <script src="snow.js?v=26"></script>
+  <script src="snow.js?v=25"></script>
   <script src="ny-decor.js?v=2"></script>
-  <script src="engine.js?v=27"></script>
+  <script src="engine.js?v=19"></script>
 </body>
 </html>
