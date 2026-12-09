@@ -4590,6 +4590,7 @@
 
     const profile = presets[rankId] || presets.easy;
     const fgLayers = [];
+    const bgLayers = [];
     const sweepGroups = [];
 
     (profile.sweeps || []).forEach((sw, idx) => {
@@ -4734,6 +4735,8 @@
         bm: 0
       });
     });
+
+    if (sweepLayer) fgLayers.push(sweepLayer);
 
     return { fgLayers, bgLayers };
   }
@@ -4905,7 +4908,7 @@
           if (awardLottieAnim) awardLottieAnim.goToAndPlay(0, true);
         });
       }
-    } catch (_) {}
+    } catch (err) { console.error('award-sticker-modal', err); }
   }
 
   function closeAwardStickerModal() {

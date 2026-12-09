@@ -360,12 +360,18 @@
   <!-- AWARD STICKER EXPORT MODAL (ADAPTIVE .TGS STICKER) -->
   <div id="award-sticker-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Стикер награды .solutions">
     <div class="sim-modal-card passport-wrap">
+      <div class="award-modal-meta">
+        <span id="aw-modal-rank" class="award-rank-pill">Награда</span>
+        <span id="aw-modal-title" class="award-modal-title"></span>
+        <button type="button" id="aw-modal-close" class="icon-btn" aria-label="Закрыть">✕</button>
+      </div>
       <div id="award-sticker-card" class="passport-sticker-stage">
         <div id="aw-lottie" class="pp-lottie-full" aria-label="Анимированный стикер награды"></div>
       </div>
 
       <div class="pp-actions">
         <button type="button" id="aw-download-gif" class="btn-primary">Сохранить GIF</button>
+        <button type="button" id="aw-download-tgs" class="opt-pill">Стикер .TGS</button>
         <button type="button" id="aw-download-png" class="opt-pill">Сохранить PNG</button>
         <button type="button" id="aw-close-btn" class="opt-pill">Закрыть</button>
       </div>
@@ -388,10 +394,10 @@
   <script src="assets/lottie/lottie-bundle.js"></script>
   <script src="vendor/tone.min.js"></script>
   <script src="sound.js"></script>
-  <script src="data.js?v=12"></script>
+  <script src="data.js?v=13"></script>
   <script src="mascot.js?v=19"></script>
   <script src="snow.js?v=25"></script>
   <script src="ny-decor.js?v=2"></script>
-  <script src="engine.js?v=19"></script>
+  <script src="engine.js?v=20"></script>
 </body>
 </html>
