@@ -8,7 +8,8 @@
   const ALLOWED_EXTENSIONS = new Set(['.apk', '.exe', '.msi', '.dmg', '.appimage', '.zip']);
   const CURRENT_APK_VERSION = '1.0.0';
   const CURRENT_APK_BUILD = 0;
-  const REMOTE_RELEASES_URL = 'https://ky2renzzz.github.io/solutions-sim/downloads/releases.json';
+  const REMOTE_SITE_BASE = 'https://ky2renzzz.github.io/solutions-sim/';
+  const REMOTE_RELEASES_URL = `${REMOTE_SITE_BASE}downloads/releases.json`;
   const DEFAULT_RELEASES = {
     appName: '.solutions — Brand Simulator',
     version: '1.0.0',
@@ -349,40 +350,64 @@
     return 0;
   }
 
-  function showApkUpdateToast(version, apkUrl, sizeBytes) {
-    const host = $('#award-toast-host');
-    if (!host) return;
+  function showApkUpdateModal(version, apkUrl, sizeBytes) {
     try {
       if (sessionStorage.getItem('solutions_apk_dismissed') === version) return;
     } catch {}
-    if (host.querySelector('[data-apk-update-toast]')) return;
+    if ($('#apk-update-modal')) return;
 
-    const toast = document.createElement('div');
-    toast.className = 'award-toast';
-    toast.setAttribute('data-apk-update-toast', version);
-
-    const body = document.createElement('div');
-    body.className = 'award-toast-body';
-
-    const kicker = document.createElement('div');
-    kicker.className = 'award-toast-kicker';
-    kicker.textContent = 'Обновление APK';
-
-    const title = document.createElement('div');
-    title.className = 'award-toast-title';
     const sizeText = formatSize(sizeBytes);
-    title.textContent = sizeText ? `Версия ${version} (${sizeText})` : `Доступна версия ${version}`;
+    const modal = document.createElement('div');
+    modal.id = 'apk-update-modal';
+    modal.className = 'sim-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'apk-upd-title');
 
-    body.appendChild(kicker);
-    body.appendChild(title);
+    const card = document.createElement('div');
+    card.className = 'sim-modal-card dl-modal-card';
+
+    const head = document.createElement('div');
+    head.className = 'dl-modal-head';
+
+    const headLeft = document.createElement('div');
+    const logo = document.createElement('span');
+    logo.className = 'setup-logo';
+    logo.textContent = '.solutions';
+    const title = document.createElement('h2');
+    title.id = 'apk-upd-title';
+    title.className = 'dl-modal-title';
+    title.textContent = 'Доступно обновление';
+    headLeft.appendChild(logo);
+    headLeft.appendChild(title);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'icon-btn';
+    closeBtn.setAttribute('aria-label', 'Закрыть');
+    closeBtn.textContent = '✕';
+
+    head.appendChild(headLeft);
+    head.appendChild(closeBtn);
+
+    const desc = document.createElement('p');
+    desc.style.margin = '0';
+    desc.style.fontSize = '13.5px';
+    desc.style.lineHeight = '1.5';
+    desc.style.color = 'var(--dim)';
+    desc.textContent = sizeText
+      ? `Вышла новая сборка ${version} (${sizeText}). Установите поверх текущей версии — все сохранения останутся на месте.`
+      : `Вышла новая сборка ${version}. Установите поверх текущей версии — все сохранения останутся на месте.`;
 
     const actions = document.createElement('div');
-    actions.className = 'award-toast-actions';
+    actions.style.display = 'flex';
+    actions.style.flexDirection = 'column';
+    actions.style.gap = '8px';
 
     const updateBtn = document.createElement('button');
     updateBtn.type = 'button';
-    updateBtn.className = 'btn btn-primary btn-xs';
-    updateBtn.textContent = 'Обновить';
+    updateBtn.className = 'btn btn-primary';
+    updateBtn.textContent = 'Обновить приложение';
     updateBtn.addEventListener('click', () => {
       const opened = window.open(apkUrl, '_system');
       if (!opened) {
@@ -396,24 +421,45 @@
       }
     });
 
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'award-toast-close';
-    closeBtn.setAttribute('aria-label', 'Скрыть');
-    closeBtn.textContent = '×';
-    closeBtn.addEventListener('click', () => {
+    const laterBtn = document.createElement('button');
+    laterBtn.type = 'button';
+    laterBtn.className = 'btn';
+    laterBtn.textContent = 'Позже';
+
+    const dismiss = () => {
       try {
         sessionStorage.setItem('solutions_apk_dismissed', version);
       } catch {}
-      toast.classList.add('leaving');
-      setTimeout(() => toast.remove(), 200);
+      modal.classList.add('is-leaving');
+      setTimeout(() => modal.remove(), 220);
+    };
+
+    closeBtn.addEventListener('click', dismiss);
+    laterBtn.addEventListener('click', dismiss);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) dismiss();
     });
 
     actions.appendChild(updateBtn);
-    actions.appendChild(closeBtn);
-    toast.appendChild(body);
-    toast.appendChild(actions);
-    host.appendChild(toast);
+    actions.appendChild(laterBtn);
+
+    const footer = document.createElement('div');
+    footer.className = 'dl-safe-footer';
+    const dot = document.createElement('span');
+    dot.className = 'dl-safe-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    dot.textContent = '✓';
+    const footText = document.createElement('span');
+    footText.textContent = 'Официальная сборка · установка поверх без удаления данных';
+    footer.appendChild(dot);
+    footer.appendChild(footText);
+
+    card.appendChild(head);
+    card.appendChild(desc);
+    card.appendChild(actions);
+    card.appendChild(footer);
+    modal.appendChild(card);
+    document.body.appendChild(modal);
   }
 
   async function checkForApkUpdate() {
@@ -428,8 +474,8 @@
       const remoteBuild = Number(apk.build) || 0;
       if (verCmp < 0 || (verCmp === 0 && remoteBuild <= CURRENT_APK_BUILD)) return;
 
-      const resolvedUrl = new URL(apk.url, REMOTE_RELEASES_URL).toString();
-      showApkUpdateToast(apk.version, resolvedUrl, apk.sizeBytes);
+      const resolvedUrl = new URL(String(apk.url).replace(/^\/+/, ''), REMOTE_SITE_BASE).toString();
+      showApkUpdateModal(apk.version, resolvedUrl, apk.sizeBytes);
     } catch {
       // Offline or unreachable — fail silently
     }
