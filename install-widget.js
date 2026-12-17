@@ -6,6 +6,8 @@
   'use strict';
 
   const ALLOWED_EXTENSIONS = new Set(['.apk', '.exe', '.msi', '.dmg', '.appimage', '.zip']);
+  const CURRENT_APK_VERSION = '1.0.0';
+  const REMOTE_RELEASES_URL = 'https://ky2renzzz.github.io/solutions-sim/downloads/releases.json';
   const DEFAULT_RELEASES = {
     appName: '.solutions — Brand Simulator',
     version: '1.0.0',
@@ -321,13 +323,119 @@
   }
 
   function registerServiceWorker() {
+    if (window.Capacitor) return;
     if (!('serviceWorker' in navigator) || window.location.protocol === 'file:') return;
     navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  }
+
+  function isCapacitorAndroid() {
+    const cap = window.Capacitor;
+    if (!cap) return false;
+    if (typeof cap.isNativePlatform === 'function') return cap.isNativePlatform();
+    return Boolean(cap.isNative || /Android/i.test(navigator.userAgent || ''));
+  }
+
+  function compareVersions(a, b) {
+    const pa = String(a || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const da = pa[i] || 0;
+      const db = pb[i] || 0;
+      if (da > db) return 1;
+      if (da < db) return -1;
+    }
+    return 0;
+  }
+
+  function showApkUpdateToast(version, apkUrl, sizeBytes) {
+    const host = $('#award-toast-host');
+    if (!host) return;
+    try {
+      if (sessionStorage.getItem('solutions_apk_dismissed') === version) return;
+    } catch {}
+    if (host.querySelector('[data-apk-update-toast]')) return;
+
+    const toast = document.createElement('div');
+    toast.className = 'award-toast';
+    toast.setAttribute('data-apk-update-toast', version);
+
+    const body = document.createElement('div');
+    body.className = 'award-toast-body';
+
+    const kicker = document.createElement('div');
+    kicker.className = 'award-toast-kicker';
+    kicker.textContent = 'Обновление APK';
+
+    const title = document.createElement('div');
+    title.className = 'award-toast-title';
+    const sizeText = formatSize(sizeBytes);
+    title.textContent = sizeText ? `Версия ${version} (${sizeText})` : `Доступна версия ${version}`;
+
+    body.appendChild(kicker);
+    body.appendChild(title);
+
+    const actions = document.createElement('div');
+    actions.className = 'award-toast-actions';
+
+    const updateBtn = document.createElement('button');
+    updateBtn.type = 'button';
+    updateBtn.className = 'btn btn-primary btn-xs';
+    updateBtn.textContent = 'Обновить';
+    updateBtn.addEventListener('click', () => {
+      const opened = window.open(apkUrl, '_system');
+      if (!opened) {
+        const a = document.createElement('a');
+        a.href = apkUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'award-toast-close';
+    closeBtn.setAttribute('aria-label', 'Скрыть');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => {
+      try {
+        sessionStorage.setItem('solutions_apk_dismissed', version);
+      } catch {}
+      toast.classList.add('leaving');
+      setTimeout(() => toast.remove(), 200);
+    });
+
+    actions.appendChild(updateBtn);
+    actions.appendChild(closeBtn);
+    toast.appendChild(body);
+    toast.appendChild(actions);
+    host.appendChild(toast);
+  }
+
+  async function checkForApkUpdate() {
+    if (!isCapacitorAndroid()) return;
+    try {
+      const res = await fetch(`${REMOTE_RELEASES_URL}?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const json = await res.json();
+      const apk = json && json.androidApk;
+      if (!apk || !apk.available || !apk.version || !apk.url) return;
+      if (compareVersions(apk.version, CURRENT_APK_VERSION) <= 0) return;
+
+      const resolvedUrl = new URL(apk.url, REMOTE_RELEASES_URL).toString();
+      showApkUpdateToast(apk.version, resolvedUrl, apk.sizeBytes);
+    } catch {
+      // Offline or unreachable — fail silently
+    }
   }
 
   function init() {
     registerServiceWorker();
     loadReleases();
+    setTimeout(checkForApkUpdate, 1500);
 
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
