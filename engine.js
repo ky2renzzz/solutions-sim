@@ -200,7 +200,7 @@
 
   const TOUR_STEPS = [
     {
-      target: '.side-col',
+      target: '.side-col .pulse',
       sub: 'Пульс бренда · 1 из 8',
       title: 'Бюджет и пульс бренда',
       text: 'Здесь бюджет, хайп, качество, комьюнити и усталость студии, а ниже — цели текущего этапа. Если усталость перевалит за 75%, пошив замедлится вдвое.',
@@ -394,6 +394,11 @@
 
     if (vw <= 680 && targetEl) {
       targetEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+      layoutTour(targetEl);
+      requestAnimationFrame(() => {
+        if (tourActive && TOUR_STEPS[tourIdx] === step) layoutTour(targetEl);
+      });
+      return;
     }
     layoutTour(targetEl);
   }
@@ -443,6 +448,7 @@
   function startTour() {
     const overlay = $('#ob-tour-overlay');
     if (!overlay) return;
+    switchDockTab('game');
     closeDrawer();
     setSpeed(0);
     tourActive = true;
@@ -5051,9 +5057,13 @@
     });
   }
 
+  let switchDockTab = () => {};
+
   function openSetupModal() {
     const modal = $('#setup-modal');
     if (!modal) return;
+    switchDockTab('game');
+    closeDrawer();
     setSpeed(0);
     initSignaturePad();
 
@@ -5144,7 +5154,9 @@
       state = createInitialState(profile);
       saveState();
       $('#setup-modal').classList.add('hidden');
+      switchDockTab('game');
       closeDrawer();
+      window.scrollTo({ top: 0, behavior: 'auto' });
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
       renderHUD();
       replayMainStageEntrance();
@@ -5248,6 +5260,7 @@
     const lottieAnims = { tea: null, contact: null };
     let activeTab = 'game';
     let toastTimer = 0;
+    switchDockTab = switchTab;
 
     const dockLottieAnims = {};
     const isMobilePerf = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
