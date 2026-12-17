@@ -269,7 +269,6 @@
             <div class="dl-card-title">.solutions для телефона</div>
             <div class="dl-card-sub">${hasApk ? `Android ${apk.minAndroid || '8.0+'} · ${sizeStr || 'APK'}` : 'Android и iPhone · работает без интернета'}</div>
           </div>
-          <span class="dl-badge is-ready">${hasApk ? 'APK' : 'Готово'}</span>
         </div>
         ${dev.isIOS && hasApk ? '<p class="dl-note">На iPhone файлы .apk не открываются — установите игру через «На экран Домой».</p>' : ''}
         <button type="button" id="dl-main-btn" class="btn-primary dl-action-btn">
