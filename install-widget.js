@@ -456,7 +456,13 @@
     });
 
     const openBtn = $('#btn-download-app');
-    if (openBtn) openBtn.addEventListener('click', openModal);
+    if (openBtn) {
+      if (isCapacitorAndroid()) {
+        openBtn.classList.add('hidden');
+      } else {
+        openBtn.addEventListener('click', openModal);
+      }
+    }
 
     const closeBtn = $('#dl-close');
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
