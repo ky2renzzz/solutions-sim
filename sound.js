@@ -8,6 +8,9 @@
   const SFX_MUTE_KEY = 'solutions_sim_sfx_muted';
   const BGM_MUTE_KEY = 'solutions_sim_bgm_muted';
   const BGM_VOL_KEY = 'solutions_sim_bgm_vol';
+  const BGM_MIN_VOLUME = 0.02;
+  const BGM_MAX_VOLUME = 1;
+  const BGM_OUTPUT_GAIN = 0.9;
 
   let muted = false;
   let sfxMuted = false;
@@ -18,7 +21,7 @@
     sfxMuted = localStorage.getItem(SFX_MUTE_KEY) === '1';
     bgmMuted = localStorage.getItem(BGM_MUTE_KEY) === '1';
     const savedVol = Number(localStorage.getItem(BGM_VOL_KEY));
-    if (Number.isFinite(savedVol) && savedVol >= 0.02 && savedVol <= 0.35) {
+    if (Number.isFinite(savedVol) && savedVol >= BGM_MIN_VOLUME && savedVol <= BGM_MAX_VOLUME) {
       bgmVolume = savedVol;
     }
   } catch (_) {}
@@ -59,6 +62,26 @@
   let loopMonitorId = null;
   let webAudioCtx = null;
   let useWebAudioGain = false;
+  let bgmBus = null;
+
+  function bgmOutputGain() {
+    return bgmVolume * BGM_OUTPUT_GAIN;
+  }
+
+  function ensureBgmBus() {
+    if (bgmBus || !webAudioCtx) return bgmBus;
+    try {
+      const compressor = webAudioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -14;
+      compressor.knee.value = 18;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.25;
+      compressor.connect(webAudioCtx.destination);
+      bgmBus = compressor;
+    } catch (_) {}
+    return bgmBus;
+  }
 
   function createDeck() {
     const audio = new Audio(currentBgmSrc());
@@ -97,7 +120,7 @@
       const gain = webAudioCtx.createGain();
       gain.gain.value = deck.currentGain;
       src.connect(gain);
-      gain.connect(webAudioCtx.destination);
+      gain.connect(ensureBgmBus() || webAudioCtx.destination);
       deck.gainNode = gain;
       deck.sourceConnected = true;
       deck.audio.volume = 1;
@@ -170,7 +193,7 @@
       crossfading = false;
       return;
     }
-    fadeDeck(incoming, bgmVolume, CROSSFADE_MS);
+    fadeDeck(incoming, bgmOutputGain(), CROSSFADE_MS);
     fadeDeck(outgoing, 0, CROSSFADE_MS, () => {
       outgoing.audio.pause();
       outgoing.audio.currentTime = 0;
@@ -202,7 +225,7 @@
         await activeDeck.audio.play();
         bgmStarted = true;
         startLoopMonitor();
-        fadeDeck(activeDeck, bgmVolume, FADE_IN_MS);
+        fadeDeck(activeDeck, bgmOutputGain(), FADE_IN_MS);
         return true;
       } catch (_) {
         return false;
@@ -210,7 +233,7 @@
     } else {
       bgmStarted = true;
       startLoopMonitor();
-      fadeDeck(activeDeck, bgmVolume, 240);
+      fadeDeck(activeDeck, bgmOutputGain(), 240);
       return true;
     }
   }
@@ -371,7 +394,7 @@
       return bgmVolume;
     },
     setBgmVolume(val) {
-      bgmVolume = Math.max(0.02, Math.min(0.35, Number(val) || 0.11));
+      bgmVolume = Math.max(BGM_MIN_VOLUME, Math.min(BGM_MAX_VOLUME, Number(val) || 0.11));
       try {
         localStorage.setItem(BGM_VOL_KEY, String(bgmVolume));
       } catch (_) {}

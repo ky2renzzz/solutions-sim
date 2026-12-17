@@ -11,19 +11,28 @@
   };
   const shadowEl = document.querySelector('.floor-shadow');
   const arenaEl = document.querySelector('.mascot-arena');
+  const tabWinTea = document.getElementById('tab-window-tea');
+  const tabWinContact = document.getElementById('tab-window-contact');
+  const drawerPanelEl = document.getElementById('drawer-panel');
+  const isMascotObscured = () => {
+    if (tabWinTea && !tabWinTea.classList.contains('hidden')) return true;
+    if (tabWinContact && !tabWinContact.classList.contains('hidden')) return true;
+    if (window.innerWidth <= 980 && drawerPanelEl && !drawerPanelEl.classList.contains('hidden')) return true;
+    return false;
+  };
 
   // Logical coordinate space is 210x238; supersample for crisp vector-like edges (tuned for mobile GPU)
   const W = 210;
   const H = 238;
   const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const dpr = isCoarsePointer
-    ? Math.min(Math.max(window.devicePixelRatio || 1, 2), 3)
+    ? Math.min(window.devicePixelRatio || 1, 2)
     : Math.min(Math.max(window.devicePixelRatio || 1, 3), 5);
   canvas.width = W * dpr;
   canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = isCoarsePointer ? 'medium' : 'high';
 
   const BASE_PTS = [
     { x: 105, y: 25 },  // 0: Crown top
@@ -1179,7 +1188,27 @@
 
 
   function render(now) {
-    const dt = Math.min(0.033, (now - lastTime) / 1000);
+    if (isMascotObscured()) {
+      setTimeout(() => {
+        if (!document.hidden) {
+          lastTime = performance.now();
+          rafId = requestAnimationFrame(render);
+        } else {
+          rafId = 0;
+        }
+      }, 140);
+      return;
+    }
+    const rawDt = (now - lastTime) / 1000;
+    if (isCoarsePointer && rawDt < 0.022) {
+      if (!document.hidden) {
+        rafId = requestAnimationFrame(render);
+      } else {
+        rafId = 0;
+      }
+      return;
+    }
+    const dt = Math.min(0.033, rawDt);
     lastTime = now;
     t += dt;
 

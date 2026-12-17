@@ -6,10 +6,12 @@
   <title>.solutions — Brand Simulator</title>
   <link rel="icon" type="image/webp" href="assets/logo.webp" />
   <link rel="apple-touch-icon" href="assets/logo.webp" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#09090b" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=26" />
 </head>
 <body>
 
@@ -19,7 +21,6 @@
       <div class="brand">
         <img src="assets/logo.webp" alt=".solutions" class="brand-logo" />
         <span class="logo">.solutions</span>
-        <span id="hud-day" class="turn-badge">День 01</span>
         <div class="speed-group">
           <button id="spd-0" class="spd-btn" title="Пауза" aria-label="Пауза">
             <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.2" width="2.6" height="9.6" rx="0.7"/><rect x="9.4" y="3.2" width="2.6" height="9.6" rx="0.7"/></svg>
@@ -31,14 +32,6 @@
             <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.8l5 4.2-5 4.2V3.8z"/><path d="M8.5 3.8l5 4.2-5 4.2V3.8z"/></svg>
           </button>
         </div>
-      </div>
-
-      <div class="hud-stats">
-        <div class="stat-pill"><span class="k">Бюджет</span><span id="hud-cash" class="v">1.50M ₽</span></div>
-        <div class="stat-pill"><span class="k">Хайп</span><span id="hud-hype" class="v">40%</span></div>
-        <div class="stat-pill"><span class="k">Качество</span><span id="hud-quality" class="v">72%</span></div>
-        <div class="stat-pill"><span class="k">Комьюнити</span><span id="hud-loyalty" class="v">65%</span></div>
-        <div class="stat-pill"><span class="k">Усталость</span><span id="hud-burnout" class="v">10%</span></div>
       </div>
 
       <div class="header-actions">
@@ -72,12 +65,16 @@
             </div>
           </div>
         </div>
+        <button id="btn-download-app" class="icon-btn" title="Скачать игру (Телефон APK / Ноутбук)" aria-label="Скачать игру">
+          <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5"/><path d="M5 7.5L8 10.5l3-3"/><path d="M3 12.5h10"/></svg>
+        </button>
         <button id="btn-theme" class="icon-btn" title="Инвертировать цвета" aria-label="Сменить тему">
           <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a5.5 5.5 0 0 0 0 11V2.5z" fill="currentColor" stroke="none"/></svg>
         </button>
         <button id="btn-reset" class="icon-btn" title="Начать заново" aria-label="Начать заново">
           <svg class="ui-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.5L3 6"/><path d="M3 2.8V6h3.2"/></svg>
         </button>
+        <span id="hud-day" class="turn-badge">День 01</span>
       </div>
     </div>
     <div id="ny-garland" class="ny-garland" aria-hidden="true"></div>
@@ -87,7 +84,7 @@
   <div id="ny-sparkles" class="ny-sparkles" aria-hidden="true"></div>
 
   <!-- STRICTLY CENTERED HUB-AND-SPOKE STAGE -->
-  <main class="main-stage">
+  <main class="main-stage is-stagger">
     <!-- HANGING NEW YEAR ORNAMENTS (NO TREE) -->
     <div class="ny-ornaments" aria-hidden="true">
       <button type="button" class="ny-ornament ny-orn-l1" tabindex="-1" title="">
@@ -142,27 +139,39 @@
       </button>
     </div>
     <div class="radial-grid">
-      <!-- LEFT WING: 3 CLEAN NODES -->
-      <nav class="wing wing-left" aria-label="Производство и доставка">
+      <!-- LEFT COLUMN: 6 SECTIONS (PLAIN INDEX LIST, NUMBERS COME FROM CSS) -->
+      <nav class="wing wing-left" aria-label="Разделы студии">
         <button class="menu-btn node-left" data-panel="drops">
           <span class="m-title">Дропы</span>
-          <span class="m-sub" id="sub-drops">Создать коллекцию</span>
+          <span class="m-sub" id="sub-drops">Дропов: 0</span>
         </button>
         <button class="menu-btn node-left" data-panel="team">
           <span class="m-title">Студия</span>
-          <span class="m-sub" id="sub-team">Дизайнеры и фабрика</span>
+          <span class="m-sub" id="sub-team">Дизайнеры: 1</span>
         </button>
         <button class="menu-btn node-left" data-panel="logistics">
           <span class="m-title">Доставка</span>
-          <span class="m-sub" id="sub-logistics">Мопеды и заказы</span>
+          <span class="m-sub" id="sub-logistics">Очередь: 0</span>
+        </button>
+        <button class="menu-btn node-left" data-panel="community">
+          <span class="m-title">Бренд</span>
+          <span class="m-sub" id="sub-community">Комьюнити: 65%</span>
+        </button>
+        <button class="menu-btn node-left" data-panel="hub">
+          <span class="m-title">Сводка</span>
+          <span class="m-sub" id="sub-hub">Предложений: 0</span>
+        </button>
+        <button class="menu-btn node-left" data-panel="awards">
+          <span class="m-title">Награды</span>
+          <span class="m-sub" id="sub-awards">Открыто: 0</span>
         </button>
       </nav>
 
-      <!-- DEAD-CENTER: 3D LIQUID MASCOT + SPEECH BUBBLE + STAGES -->
+      <!-- DEAD-CENTER: DIALOGUE + 3D LIQUID MASCOT + BURNOUT BAR -->
       <section class="mascot-arena">
         <div id="fx-layer" class="fx-layer"></div>
 
-        <!-- SPEECH BUBBLE -->
+        <!-- DIALOGUE: TAG + TEXT + CHOICES (fixed headroom, so the mascot never moves) -->
         <div class="speech-bubble" id="speech-bubble">
           <div class="bubble-meta">
             <span id="bubble-tag">.solutions</span>
@@ -176,47 +185,46 @@
           </div>
         </div>
 
-        <!-- 3D LIQUID-GOO MASCOT -->
+        <!-- 3D LIQUID-GOO MASCOT (fixed 210:238 canvas) -->
         <div class="character-wrap" id="character-wrap" title="Кликните на персонажа">
           <div id="fx-mascot" class="fx-mascot"></div>
           <canvas id="mascot-canvas" width="440" height="500"></canvas>
           <div class="floor-shadow"></div>
         </div>
 
-        <!-- PROGRESS BAR -->
+        <!-- BURNOUT BAR + STATUS LINE -->
         <div class="char-status-bar">
-          <div class="progress-track"><div id="studio-bar" class="progress-fill"></div></div>
+          <div class="progress-track"><div id="burnout-bar" class="progress-fill burnout-fill"></div></div>
           <div class="char-status-row">
             <span id="studio-load-emoji" class="studio-load-emoji hidden" aria-hidden="true"></span>
             <span id="char-status-text" class="muted">Ожидает задачу</span>
           </div>
         </div>
+      </section>
 
-        <!-- MINIMALIST STAGE TRACKER -->
+      <!-- RIGHT COLUMN: BRAND PULSE + STAGE GOALS -->
+      <aside class="wing wing-right side-col" aria-label="Бюджет, пульс бренда и цели этапа">
+        <div class="pulse">
+          <div class="budget-line">
+            <span class="side-label">Бюджет</span>
+            <div class="stat-pill budget-value"><span id="hud-cash" class="v">1 500 000 ₽</span></div>
+          </div>
+          <div class="stat-tiles">
+            <div class="stat-tile stat-pill"><span class="k">Хайп</span><span id="hud-hype" class="v">40%</span></div>
+            <div class="stat-tile stat-pill"><span class="k">Качество</span><span id="hud-quality" class="v">72%</span></div>
+            <div class="stat-tile stat-pill"><span class="k">Комьюнити</span><span id="hud-loyalty" class="v">65%</span></div>
+            <div class="stat-tile stat-pill"><span class="k">Усталость</span><span id="hud-burnout" class="v">10%</span></div>
+          </div>
+        </div>
+
         <div class="stage-tracker" id="stage-tracker">
           <div class="st-head">
             <span id="st-stage-name">Этап 01 — Независимый старт</span>
-            <span id="st-stage-pct" class="muted">0/3</span>
+            <span id="st-stage-pct">0/3</span>
           </div>
           <div class="st-steps" id="st-steps"></div>
         </div>
-      </section>
-
-      <!-- RIGHT WING: 3 CLEAN NODES -->
-      <nav class="wing wing-right" aria-label="Бренд, сводка и награды">
-        <button class="menu-btn node-right" data-panel="community">
-          <span class="m-title">Бренд</span>
-          <span class="m-sub" id="sub-community">ДНК и Telegram</span>
-        </button>
-        <button class="menu-btn node-right" data-panel="hub">
-          <span class="m-title">Сводка</span>
-          <span class="m-sub" id="sub-hub">Угрозы, сделки, новости</span>
-        </button>
-        <button class="menu-btn node-right" data-panel="awards">
-          <span class="m-title">Награды</span>
-          <span class="m-sub" id="sub-awards">Достижения и статусы</span>
-        </button>
-      </nav>
+      </aside>
     </div>
 
   </main>
@@ -372,50 +380,141 @@
     </div>
   </div>
 
-  <!-- AWARD TOAST NOTIFICATION -->
-  <div id="award-toast-host" class="award-toast-host" aria-live="polite"></div>
-
-  <!-- AWARD STICKER EXPORT MODAL (ADAPTIVE .TGS STICKER) -->
-  <div id="award-sticker-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-label="Стикер награды .solutions">
-    <div class="sim-modal-card passport-wrap">
-      <div class="award-modal-meta">
-        <span id="aw-modal-rank" class="award-rank-pill">Награда</span>
-        <span id="aw-modal-title" class="award-modal-title"></span>
-        <button type="button" id="aw-modal-close" class="icon-btn" aria-label="Закрыть">✕</button>
+  <!-- FULL-PAGE TAB VIEWS: "НА ЧАЙ" & "СВЯЗАТЬСЯ" -->
+  <section id="tab-window-tea" class="tab-window hidden" role="dialog" aria-modal="true" aria-labelledby="tea-win-title">
+    <div class="tab-page-bar">
+      <div class="tab-page-bar-inner">
+        <span class="tab-page-spacer" aria-hidden="true"></span>
+        <span id="tea-win-title" class="tab-page-title">Кинуть на чай</span>
+        <span class="tab-page-spacer" aria-hidden="true"></span>
       </div>
-      <div id="award-sticker-card" class="passport-sticker-stage">
-        <div id="aw-lottie" class="pp-lottie-full" aria-label="Анимированный стикер награды"></div>
-      </div>
+    </div>
 
-      <div class="pp-actions">
-        <button type="button" id="aw-download-gif" class="btn-primary">Сохранить GIF</button>
-        <button type="button" id="aw-download-tgs" class="opt-pill">Стикер .TGS</button>
-        <button type="button" id="aw-download-png" class="opt-pill">Сохранить PNG</button>
-        <button type="button" id="aw-close-btn" class="opt-pill">Закрыть</button>
+    <div class="tab-page-content tab-page-centered">
+      <div class="tab-sticker-float" id="tea-lottie-wrap" title="Нажмите, чтобы повторить анимацию">
+        <div id="tea-lottie" class="tab-sticker" aria-hidden="true"></div>
       </div>
 
-      <div id="aw-export-preview" class="pp-export-preview hidden" aria-live="polite">
-        <div class="pp-export-head">
-          <span class="muted">Удерживайте картинку, чтобы сохранить, или нажмите кнопку ниже</span>
-          <button type="button" id="aw-export-close" class="icon-btn" aria-label="Закрыть превью">✕</button>
+      <p class="tab-window-lead muted">
+        Игра бесплатная, без рекламы и трекеров. Любая поддержка — спасибо за участие в жизни проекта.
+      </p>
+
+      <div class="tab-section">
+        <div class="tab-section-label">Прямые способы</div>
+        <div id="tea-cards" class="tab-cards"></div>
+      </div>
+
+      <div class="tab-section">
+        <div class="tab-section-label">Поделиться</div>
+        <button type="button" id="btn-share-game" class="tab-glass-row">
+          <span class="tab-row-left">
+            <span class="tab-row-title">Скопировать ссылку на игру</span>
+            <span class="tab-row-sub muted">Самый простой способ поддержать проект — отправить другу</span>
+          </span>
+          <span class="tab-row-chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-window-contact" class="tab-window hidden" role="dialog" aria-modal="true" aria-labelledby="contact-win-title">
+    <div class="tab-page-bar">
+      <div class="tab-page-bar-inner">
+        <span class="tab-page-spacer" aria-hidden="true"></span>
+        <span id="contact-win-title" class="tab-page-title">Связаться</span>
+        <span class="tab-page-spacer" aria-hidden="true"></span>
+      </div>
+    </div>
+
+    <div class="tab-page-content tab-page-centered">
+      <div class="tab-sticker-float" id="contact-lottie-wrap" title="Нажмите, чтобы повторить анимацию">
+        <div id="contact-lottie" class="tab-sticker" aria-hidden="true"></div>
+      </div>
+
+      <p class="tab-window-lead muted">
+        Баги, идеи новых событий, баланс или предложения — напрямую, без форм «в пустоту».
+      </p>
+
+      <div class="tab-section">
+        <div class="tab-section-label">Каналы связи</div>
+        <div id="contact-cards" class="tab-cards"></div>
+      </div>
+
+      <div class="tab-section">
+        <div class="tab-section-label">Диагностика</div>
+        <button type="button" id="btn-copy-diag" class="tab-glass-row">
+          <span class="tab-row-left">
+            <span class="tab-row-title">Скопировать отчёт для баг-репорта</span>
+            <span class="tab-row-sub muted">День, сложность, тема и размер экрана — удобно вставить в сообщение</span>
+          </span>
+          <span class="tab-row-chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- FLOATING PILL DOCK -->
+  <nav id="bottom-dock" class="bottom-dock" aria-label="Навигация по разделам">
+    <button type="button" class="dock-tab is-active" data-tab="game" aria-pressed="true" title="Игра">
+      <img src="assets/logo.webp" alt="" class="dock-logo" aria-hidden="true" />
+      <span class="dock-label">Игра</span>
+    </button>
+    <button type="button" class="dock-tab" data-tab="tea" aria-pressed="false" title="На чай">
+      <span id="dock-lottie-tea" class="dock-lottie" aria-hidden="true"></span>
+      <span class="dock-label">На чай</span>
+    </button>
+    <button type="button" class="dock-tab" data-tab="contact" aria-pressed="false" title="Связаться">
+      <span id="dock-lottie-contact" class="dock-lottie" aria-hidden="true"></span>
+      <span class="dock-label">Связаться</span>
+    </button>
+  </nav>
+
+  <!-- DOWNLOAD / INSTALL WIDGET MODAL (PHONE APK & LAPTOP) -->
+  <div id="download-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-labelledby="dl-modal-title">
+    <div class="sim-modal-card dl-modal-card">
+      <div class="dl-modal-head">
+        <div>
+          <span class="setup-logo">.solutions</span>
+          <h2 id="dl-modal-title" class="dl-modal-title">Скачать игру</h2>
         </div>
-        <img id="aw-export-img" class="pp-export-img" alt="Стикер награды .solutions" />
-        <div class="pp-export-btns">
-          <button type="button" id="aw-export-share" class="btn-primary">Поделиться / Сохранить</button>
-          <a id="aw-export-link" class="opt-pill" download="solutions-award.tgs">Скачать файл</a>
-        </div>
+        <button type="button" id="dl-close" class="icon-btn" aria-label="Закрыть окно загрузки">✕</button>
+      </div>
+
+      <div class="dl-tabs" role="tablist" aria-label="Выбор устройства">
+        <button type="button" class="dl-tab-btn is-active" data-platform="phone" role="tab" aria-selected="true">
+          Телефон (APK)
+        </button>
+        <button type="button" class="dl-tab-btn" data-platform="laptop" role="tab" aria-selected="false">
+          Ноутбук
+        </button>
+      </div>
+
+      <div id="dl-platform-body" class="dl-platform-body"></div>
+
+      <div id="dl-progress-wrap" class="dl-progress-wrap hidden" aria-hidden="true">
+        <div id="dl-progress-bar" class="dl-progress-bar"></div>
+      </div>
+      <div id="dl-status-box" class="dl-status-box hidden" aria-live="polite"></div>
+
+      <div class="dl-safe-footer">
+        <span class="dl-safe-dot" aria-hidden="true">✓</span>
+        <span>Безопасная загрузка · без рекламы, трекеров и скрытых файлов</span>
       </div>
     </div>
   </div>
+
+  <!-- AWARD TOAST NOTIFICATION -->
+  <div id="award-toast-host" class="award-toast-host" aria-live="polite"></div>
 
   <script src="vendor/lottie.min.js"></script>
   <script src="assets/lottie/lottie-bundle.js"></script>
   <script src="vendor/tone.min.js"></script>
   <script src="sound.js"></script>
-  <script src="data.js?v=13"></script>
-  <script src="mascot.js?v=19"></script>
-  <script src="snow.js?v=26"></script>
+  <script src="data.js?v=14"></script>
+  <script src="mascot.js?v=21"></script>
+  <script src="snow.js?v=28"></script>
   <script src="ny-decor.js?v=2"></script>
-  <script src="engine.js?v=29"></script>
+  <script src="engine.js?v=35"></script>
+  <script src="install-widget.js?v=2"></script>
 </body>
 </html>

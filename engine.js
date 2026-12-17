@@ -200,10 +200,10 @@
 
   const TOUR_STEPS = [
     {
-      target: '.hud-stats',
-      sub: 'Верхняя панель · 1 из 8',
-      title: 'Пульс бренда в реальном времени',
-      text: 'Здесь бюджет, хайп, качество, комьюнити и усталость студии. Следи за балансом: если усталость перевалит за 75%, пошив замедлится вдвое.',
+      target: '.side-col',
+      sub: 'Пульс бренда · 1 из 8',
+      title: 'Бюджет и пульс бренда',
+      text: 'Здесь бюджет, хайп, качество, комьюнити и усталость студии, а ниже — цели текущего этапа. Если усталость перевалит за 75%, пошив замедлится вдвое.',
       emoji: 'tour_got_it'
     },
     {
@@ -557,12 +557,21 @@
     });
   }
 
+  function replayMainStageEntrance() {
+    const stage = $('.main-stage');
+    if (!stage) return;
+    stage.classList.remove('is-stagger');
+    void stage.offsetWidth;
+    stage.classList.add('is-stagger');
+  }
+
   function dismissAskModal() {
     onboardState.skipped = true;
     saveOnboard(onboardState);
     playSfx('drawerClose');
     hideModalSmooth($('#ob-ask-modal'), () => {
       setSpeed(1);
+      replayMainStageEntrance();
     });
   }
 
@@ -1348,7 +1357,7 @@
     $('#st-stage-pct').textContent = `${doneCount}/${st.goals.length}`;
     $('#st-steps').innerHTML = st.goals.map((g) => {
       const ok = g.check(state);
-      return `<div class="st-row ${ok ? 'done' : ''}"><span>${ok ? uiIcon('check') : uiIcon('pending')}${g.label}</span><span>${ok ? 'Готово' : 'В процессе'}</span></div>`;
+      return `<div class="st-row ${ok ? 'done' : ''}"><span>${g.label}</span><span>${ok ? 'Готово' : 'В процессе'}</span></div>`;
     }).join('');
 
     if (doneCount === st.goals.length && !state.won) {
@@ -1428,7 +1437,7 @@
     const logis = getLogistics();
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     $('#hud-day').textContent = `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
-    setStatText('#hud-cash', fmtShort(state.cash));
+    setStatText('#hud-cash', fmtMoney(state.cash));
     setStatText('#hud-hype', `${state.hype}%`);
     setStatText('#hud-quality', `${state.quality}%`);
     setStatText('#hud-loyalty', `${state.loyalty}%`);
@@ -1456,7 +1465,8 @@
       : `Предложений: ${activeProposals} · Новостей: ${state.news.length}`;
 
     const pct = state.crafting ? Math.round(state.craftProgress) : (drops.length ? 100 : 0);
-    $('#studio-bar').style.width = `${pct}%`;
+    const burnoutBar = $('#burnout-bar');
+    if (burnoutBar) burnoutBar.style.width = `${state.burnout}%`;
 
     let mascotMood = 'idle';
     if (state.gameOver) mascotMood = 'gameover';
@@ -1654,20 +1664,44 @@
     body.prepend(hero);
     if (window.lottie) {
       const animBox = hero.querySelector('.drawer-hero-anim');
-      drawerHeroAnim = window.lottie.loadAnimation({
-        container: animBox,
-        renderer: 'svg',
-        loop: true,
-        autoplay: true,
-        ...lottieSourceOpts(cfg.lottie)
-      });
-      drawerHeroAnim.setSpeed(0.9);
-      drawerHeroAnim.addEventListener('DOMLoaded', () => {
+      requestAnimationFrame(() => {
+        if (state.activeDrawer !== tab || !animBox.isConnected) return;
+        if (drawerHeroAnim) {
+          drawerHeroAnim.destroy();
+          drawerHeroAnim = null;
+        }
+        drawerHeroAnim = window.lottie.loadAnimation({
+          container: animBox,
+          renderer: 'svg',
+          loop: true,
+          autoplay: true,
+          ...lottieSourceOpts(cfg.lottie)
+        });
+        drawerHeroAnim.setSpeed(0.9);
+        drawerHeroAnim.addEventListener('DOMLoaded', () => {
+          requestAnimationFrame(() => animBox.classList.add('is-ready'));
+        });
         requestAnimationFrame(() => animBox.classList.add('is-ready'));
       });
-      // Fallback in case DOMLoaded already fired synchronously
-      requestAnimationFrame(() => animBox.classList.add('is-ready'));
     }
+  }
+
+  let drawerStaggerTimer = null;
+
+  function triggerDrawerWidgetAnim() {
+    const body = $('#drawer-body');
+    if (!body) return;
+    if (drawerStaggerTimer) {
+      clearTimeout(drawerStaggerTimer);
+      drawerStaggerTimer = null;
+    }
+    body.classList.remove('is-stagger');
+    void body.offsetWidth;
+    body.classList.add('is-stagger');
+    drawerStaggerTimer = setTimeout(() => {
+      body.classList.remove('is-stagger');
+      drawerStaggerTimer = null;
+    }, 700);
   }
 
   function openDrawer(tab) {
@@ -1683,6 +1717,7 @@
     const bd = $('#drawer-backdrop');
     if (bd) bd.classList.add('visible');
     renderDrawer();
+    triggerDrawerWidgetAnim();
     playSfx('drawerOpen');
     evaluateOnboarding();
   }
@@ -1690,6 +1725,16 @@
   function closeDrawer() {
     if (!state.activeDrawer) return;
     state.activeDrawer = null;
+    if (drawerStaggerTimer) {
+      clearTimeout(drawerStaggerTimer);
+      drawerStaggerTimer = null;
+    }
+    if (drawerHeroAnim) {
+      drawerHeroAnim.destroy();
+      drawerHeroAnim = null;
+    }
+    const body = $('#drawer-body');
+    if (body) body.classList.remove('is-stagger');
     document.querySelectorAll('.menu-btn').forEach((b) => b.classList.remove('active'));
     $('#drawer-panel').classList.add('hidden');
     const bd = $('#drawer-backdrop');
@@ -4398,344 +4443,6 @@
     return shapes;
   }
 
-  function makeSparkleLayer(ind, parentInd, x, y, size, colorRgb, coreRgb, tStart, tPeak, tEnd) {
-    const r = size;
-    const c = Math.round(r * 0.22 * 10) / 10;
-    const h = Math.round(r * 0.55 * 10) / 10;
-    const ir = Math.round(r * 0.52 * 10) / 10;
-    const ic = Math.round(ir * 0.22 * 10) / 10;
-    const ih = Math.round(ir * 0.55 * 10) / 10;
-    return {
-      ddd: 0,
-      ind,
-      ty: 4,
-      nm: `AwardSparkle_${ind}`,
-      parent: parentInd,
-      sr: 1,
-      ks: {
-        o: {
-          a: 1,
-          k: [
-            { t: 0, s: [0], h: 1 },
-            { t: tStart, s: [0], e: [100], i: { x: [0.3], y: [1] }, o: { x: [0.4], y: [0] } },
-            { t: tPeak, s: [100], e: [0], i: { x: [0.4], y: [1] }, o: { x: [0.3], y: [0] } },
-            { t: tEnd, s: [0] }
-          ]
-        },
-        r: {
-          a: 1,
-          k: [
-            { t: tStart, s: [-22], e: [28], i: { x: [0.4], y: [1] }, o: { x: [0.4], y: [0] } },
-            { t: tEnd, s: [28] }
-          ]
-        },
-        p: { a: 0, k: [x, y, 0] },
-        a: { a: 0, k: [0, 0, 0] },
-        s: {
-          a: 1,
-          k: [
-            { t: tStart, s: [0, 0, 100], e: [120, 120, 100], i: { x: [0.25, 0.25, 0.25], y: [1, 1, 1] }, o: { x: [0.35, 0.35, 0.35], y: [0, 0, 0] } },
-            { t: tPeak, s: [120, 120, 100], e: [0, 0, 100], i: { x: [0.4, 0.4, 0.4], y: [1, 1, 1] }, o: { x: [0.3, 0.3, 0.3], y: [0, 0, 0] } },
-            { t: tEnd, s: [0, 0, 100] }
-          ]
-        }
-      },
-      ao: 0,
-      shapes: [
-        {
-          ty: 'gr',
-          nm: 'StarOuter',
-          it: [
-            {
-              ind: 0,
-              ty: 'sh',
-              ix: 1,
-              ks: {
-                a: 0,
-                k: {
-                  i: [[-c, h], [-h, -c], [c, -h], [h, c]],
-                  o: [[c, h], [-h, c], [-c, -h], [h, -c]],
-                  v: [[0, -r], [r, 0], [0, r], [-r, 0]],
-                  c: true
-                }
-              }
-            },
-            {
-              ty: 'fl',
-              c: { a: 0, k: [...colorRgb, 1] },
-              o: { a: 0, k: 100 },
-              r: 1,
-              nm: 'Fill'
-            },
-            {
-              ty: 'st',
-              c: { a: 0, k: [0.14, 0.14, 0.16, 1] },
-              o: { a: 0, k: 45 },
-              w: { a: 0, k: 1.4 },
-              lc: 2,
-              lj: 2,
-              nm: 'Stroke'
-            },
-            {
-              ty: 'tr',
-              p: { a: 0, k: [0, 0] },
-              a: { a: 0, k: [0, 0] },
-              s: { a: 0, k: [100, 100] },
-              r: { a: 0, k: 0 },
-              o: { a: 0, k: 100 }
-            }
-          ]
-        },
-        {
-          ty: 'gr',
-          nm: 'StarCore',
-          it: [
-            {
-              ind: 0,
-              ty: 'sh',
-              ix: 1,
-              ks: {
-                a: 0,
-                k: {
-                  i: [[-ic, ih], [-ih, -ic], [ic, -ih], [ih, ic]],
-                  o: [[ic, ih], [-ih, ic], [-ic, -ih], [ih, -ic]],
-                  v: [[0, -ir], [ir, 0], [0, ir], [-ir, 0]],
-                  c: true
-                }
-              }
-            },
-            {
-              ty: 'fl',
-              c: { a: 0, k: [...coreRgb, 1] },
-              o: { a: 0, k: 95 },
-              r: 1,
-              nm: 'Fill'
-            },
-            {
-              ty: 'tr',
-              p: { a: 0, k: [0, 0] },
-              a: { a: 0, k: [0, 0] },
-              s: { a: 0, k: [100, 100] },
-              r: { a: 0, k: 0 },
-              o: { a: 0, k: 100 }
-            }
-          ]
-        }
-      ],
-      ip: 0,
-      op: 180,
-      st: 0,
-      bm: 0
-    };
-  }
-
-  function makeEnvelopeGradientShineLayer(ind, parentInd, envelopeLayer, rankRgb, shinePalette, isLimited) {
-    const bodyGroup = (envelopeLayer?.shapes || []).find((g) => g.nm === 'Group 9_3xcVf9KhwO') ||
-      (envelopeLayer?.shapes || []).find((g) => Array.isArray(g.it) && g.it.some((it) => it.ty === 'sh'));
-    const bodyShape = bodyGroup ? (bodyGroup.it || []).find((it) => it.ty === 'sh') : null;
-    const bodyTr = bodyGroup ? (bodyGroup.it || []).find((it) => it.ty === 'tr') : null;
-    if (!bodyShape) return null;
-
-    const sweepRgb = rankRgb || shinePalette.sweep || [1, 0.9, 0.55];
-    const glintRgb = shinePalette.glint || [1, 0.98, 0.9];
-    const r0 = Math.round(sweepRgb[0] * 1000) / 1000;
-    const g0 = Math.round(sweepRgb[1] * 1000) / 1000;
-    const b0 = Math.round(sweepRgb[2] * 1000) / 1000;
-    const r1 = Math.round(glintRgb[0] * 1000) / 1000;
-    const g1 = Math.round(glintRgb[1] * 1000) / 1000;
-    const b1 = Math.round(glintRgb[2] * 1000) / 1000;
-    const peakA = isLimited ? 0.82 : 0.65;
-
-    // 4 color stops + 4 alpha stops (transparent -> rank color -> bright glint -> rank color -> transparent)
-    const gradStops = [
-      0.0, r0, g0, b0,
-      0.35, r0, g0, b0,
-      0.5, r1, g1, b1,
-      0.65, r0, g0, b0,
-      1.0, r0, g0, b0,
-      // alpha stops:
-      0.0, 0,
-      0.30, peakA * 0.45,
-      0.5, peakA,
-      0.70, peakA * 0.45,
-      1.0, 0
-    ];
-
-    return {
-      ddd: 0,
-      ind,
-      ty: 4,
-      nm: 'AwardEnvelopeShine',
-      parent: parentInd,
-      sr: 1,
-      ks: {
-        o: { a: 0, k: 100 },
-        r: { a: 0, k: 0 },
-        p: { a: 0, k: [0, 0, 0] },
-        a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [100, 100, 100] }
-      },
-      ao: 0,
-      shapes: [
-        {
-          ty: 'gr',
-          nm: 'EnvelopeShineGrad',
-          it: [
-            JSON.parse(JSON.stringify(bodyShape)),
-            {
-              ty: 'gf',
-              o: { a: 0, k: 100 },
-              r: 1,
-              bm: 0,
-              g: {
-                p: 5,
-                k: { a: 0, k: gradStops }
-              },
-              s: {
-                a: 1,
-                k: [
-                  { t: 12, s: [-420, -180], e: [120, 40], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 54, s: [120, 40], h: 1 },
-                  { t: 96, s: [-420, -180], e: [140, 60], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 146, s: [140, 60] }
-                ]
-              },
-              e: {
-                a: 1,
-                k: [
-                  { t: 12, s: [-140, -60], e: [400, 160], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 54, s: [400, 160], h: 1 },
-                  { t: 96, s: [-140, -60], e: [420, 180], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 146, s: [420, 180] }
-                ]
-              },
-              t: 1,
-              nm: 'ShineGradient'
-            },
-            {
-              ty: 'tr',
-              p: { a: 0, k: [0, 0] },
-              a: { a: 0, k: [0, 0] },
-              s: { a: 0, k: [100, 100] },
-              r: { a: 0, k: 0 },
-              o: { a: 0, k: 100 }
-            }
-          ]
-        },
-        {
-          ty: 'gr',
-          nm: 'EnvelopeRadialGlow',
-          it: [
-            JSON.parse(JSON.stringify(bodyShape)),
-            {
-              ty: 'gf',
-              o: { a: 0, k: isLimited ? 55 : 40 },
-              r: 1,
-              bm: 0,
-              g: {
-                p: 3,
-                k: {
-                  a: 0,
-                  k: [
-                    0.0, r1, g1, b1,
-                    0.5, r0, g0, b0,
-                    1.0, r0, g0, b0,
-                    0.0, 0.85,
-                    0.55, 0.4,
-                    1.0, 0
-                  ]
-                }
-              },
-              s: { a: 0, k: [0, 0] },
-              e: {
-                a: 1,
-                k: [
-                  { t: 10, s: [90, 0], e: [240, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 55, s: [240, 0], e: [110, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 95, s: [110, 0], e: [250, 0], i: { x: 0.4, y: 1 }, o: { x: 0.4, y: 0 } },
-                  { t: 150, s: [250, 0] }
-                ]
-              },
-              t: 2,
-              nm: 'RadialGlow'
-            },
-            bodyTr ? JSON.parse(JSON.stringify(bodyTr)) : {
-              ty: 'tr',
-              p: { a: 0, k: [0, 0] },
-              a: { a: 0, k: [0, 0] },
-              s: { a: 0, k: [100, 100] },
-              r: { a: 0, k: 0 },
-              o: { a: 0, k: 100 }
-            }
-          ]
-        }
-      ],
-      ip: 0,
-      op: 180,
-      st: 0,
-      bm: 0
-    };
-  }
-
-  function tintEnvelopeAccent(envelopeLayer, rankRgb, mix = 0.55) {
-    if (!envelopeLayer || !Array.isArray(envelopeLayer.shapes)) return;
-    const blend = (c) => [
-      Math.round((c[0] * (1 - mix) + rankRgb[0] * mix) * 1000) / 1000,
-      Math.round((c[1] * (1 - mix) + rankRgb[1] * mix) * 1000) / 1000,
-      Math.round((c[2] * (1 - mix) + rankRgb[2] * mix) * 1000) / 1000,
-      1
-    ];
-    envelopeLayer.shapes.forEach((g) => {
-      if (!g || !Array.isArray(g.it)) return;
-      g.it.forEach((it) => {
-        if (it && it.ty === 'st' && it.c && Array.isArray(it.c.k) && it.c.k.length >= 3) {
-          it.c.k = blend(it.c.k);
-        }
-      });
-    });
-  }
-
-  function makeRankPillShape(centerX, y, width, height, fillRgb) {
-    return {
-      ty: 'gr',
-      nm: 'RankStatusPill',
-      it: [
-        {
-          ty: 'rc',
-          d: 1,
-          s: { a: 0, k: [width, height] },
-          p: { a: 0, k: [centerX, y] },
-          r: { a: 0, k: Math.round(height / 2) },
-          nm: 'PillRect'
-        },
-        {
-          ty: 'fl',
-          c: { a: 0, k: [...fillRgb, 1] },
-          o: { a: 0, k: 100 },
-          r: 1,
-          nm: 'PillFill'
-        },
-        {
-          ty: 'st',
-          c: { a: 0, k: [0.14, 0.14, 0.16, 1] },
-          o: { a: 0, k: 85 },
-          w: { a: 0, k: 2.0 },
-          lc: 2,
-          lj: 2,
-          nm: 'PillStroke'
-        },
-        {
-          ty: 'tr',
-          p: { a: 0, k: [0, 0] },
-          a: { a: 0, k: [0, 0] },
-          s: { a: 0, k: [100, 100] },
-          r: { a: 0, k: 0 },
-          o: { a: 0, k: 100 }
-        }
-      ]
-    };
-  }
-
   function createSparklePathData(radius, innerRatio = 0.22) {
     const r = radius;
     const ir = radius * innerRatio;
@@ -5431,6 +5138,7 @@
       closeDrawer();
       setBubble('.solutions', `Контракт подписан, ${nick}. Цель: ${targetDays} дн. Выбирай первый дроп.`, '', true);
       renderHUD();
+      replayMainStageEntrance();
       playSfx('reset');
       const askModal = $('#ob-ask-modal');
       if (askModal) {
@@ -5514,5 +5222,356 @@
       vel = Math.max(-38, Math.min(38, vel));
       if (!rafId) rafId = requestAnimationFrame(step);
     }, { passive: false });
+  })();
+
+  // ── Bottom Pill Dock & Full-Window Tabs ("На чай" / "Связаться") ──────
+  (function initBottomDockTabs() {
+    const dock = $('#bottom-dock');
+    const winTea = $('#tab-window-tea');
+    const winContact = $('#tab-window-contact');
+    if (!dock || !winTea || !winContact) return;
+
+    const windows = { tea: winTea, contact: winContact };
+    const lottieSpecs = {
+      tea: { host: $('#tea-lottie'), wrap: $('#tea-lottie-wrap'), dockHost: $('#dock-lottie-tea'), name: 'tea' },
+      contact: { host: $('#contact-lottie'), wrap: $('#contact-lottie-wrap'), dockHost: $('#dock-lottie-contact'), name: 'contact' }
+    };
+    const lottieAnims = { tea: null, contact: null };
+    let activeTab = 'game';
+    let toastTimer = 0;
+
+    const dockLottieAnims = {};
+    const isMobilePerf = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
+
+    if (window.lottie) {
+      Object.entries(lottieSpecs).forEach(([tabId, spec]) => {
+        if (!spec.dockHost) return;
+        spec.dockHost.innerHTML = '';
+        dockLottieAnims[tabId] = window.lottie.loadAnimation({
+          container: spec.dockHost,
+          renderer: 'svg',
+          loop: !isMobilePerf,
+          autoplay: true,
+          ...lottieSourceOpts(spec.name)
+        });
+      });
+    }
+
+    // Конфиг реальных ссылок: заполните свои данные здесь или через window.SOLUTIONS_LINKS
+    const channels = Object.assign({
+      tea: [
+        {
+          id: 'gift',
+          title: 'Подарок в Telegram',
+          sub: '@k2rzen',
+          url: 'https://t.me/k2rzen',
+          external: true,
+          widget: true
+        }
+      ],
+      contact: [
+        {
+          id: 'telegram',
+          title: 'Telegram',
+          sub: '@k2rzen',
+          url: 'https://t.me/k2rzen',
+          external: true,
+          widget: true
+        },
+        {
+          id: 'instagram',
+          title: 'Instagram',
+          sub: '@ky2renzzz',
+          url: 'https://www.instagram.com/ky2renzzz?lqvp=bjcxMWtibDhzdDF1',
+          external: true,
+          widget: true
+        },
+        {
+          id: 'email',
+          title: 'Email',
+          sub: 'radkkoag@gmail.com',
+          url: 'mailto:radkkoag@gmail.com',
+          external: false,
+          widget: true
+        }
+      ]
+    }, window.SOLUTIONS_LINKS || {});
+
+    const CHANNEL_ICONS = {
+      gift: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1.5" stroke="currentColor" stroke-width="1.8"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" stroke="currentColor" stroke-width="1.8"/><path d="M12 8v13" stroke="currentColor" stroke-width="1.8"/><path d="M12 8c-1.5-2.5-4.5-2.5-4.5-.5S10.5 8 12 8zm0 0c1.5-2.5 4.5-2.5 4.5-.5S13.5 8 12 8z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+      telegram: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.665 3.717l-17.73 6.837c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701h-.002l.002.001-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434z" fill="currentColor"/></svg>',
+      instagram: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.8"/><circle cx="17.2" cy="6.8" r="1.2" fill="currentColor"/></svg>',
+      email: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" stroke="currentColor" stroke-width="1.8"/><path d="M4.5 7l7.5 5.5L19.5 7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    };
+
+    function showTabToast(text) {
+      let toast = document.querySelector('.tab-toast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.className = 'tab-toast';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = text;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 1900);
+    }
+
+    async function copyText(text, okMsg = 'Скопировано') {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          showTabToast(okMsg);
+          return;
+        }
+      } catch (_) {}
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showTabToast(okMsg);
+      } catch (_) {
+        showTabToast('Не удалось скопировать');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function renderChannelCards(container, items, emptyTitle, emptySub) {
+      if (!container) return;
+      container.innerHTML = '';
+      if (!Array.isArray(items) || items.length === 0) {
+        const card = document.createElement('div');
+        card.className = 'tab-card';
+        const info = document.createElement('div');
+        info.className = 'tab-card-info';
+        const title = document.createElement('div');
+        title.className = 'tab-card-title';
+        title.textContent = emptyTitle;
+        const sub = document.createElement('div');
+        sub.className = 'tab-card-sub muted';
+        sub.textContent = emptySub;
+        info.appendChild(title);
+        info.appendChild(sub);
+        card.appendChild(info);
+        container.appendChild(card);
+        return;
+      }
+
+      items.forEach((item) => {
+        if (item.widget && item.url) {
+          const widget = document.createElement('a');
+          widget.className = 'tab-glass-row tab-widget-link';
+          widget.href = item.url;
+          if (item.external !== false) {
+            widget.target = '_blank';
+            widget.rel = 'noopener noreferrer';
+          }
+          widget.addEventListener('click', () => playSfx('click'));
+
+          const info = document.createElement('span');
+          info.className = 'tab-row-left';
+          const title = document.createElement('span');
+          title.className = 'tab-row-title';
+          title.textContent = item.title || '';
+          info.appendChild(title);
+          if (item.sub) {
+            const sub = document.createElement('span');
+            sub.className = 'tab-row-sub muted';
+            sub.textContent = item.sub;
+            info.appendChild(sub);
+          }
+
+          const chevron = document.createElement('span');
+          chevron.className = 'tab-row-chevron';
+          chevron.setAttribute('aria-hidden', 'true');
+          chevron.textContent = '›';
+
+          widget.appendChild(info);
+          widget.appendChild(chevron);
+          container.appendChild(widget);
+          return;
+        }
+
+        const card = document.createElement('div');
+        card.className = 'tab-card';
+
+        const info = document.createElement('div');
+        info.className = 'tab-card-info';
+        const title = document.createElement('div');
+        title.className = 'tab-card-title';
+        title.textContent = item.title || '';
+        const sub = document.createElement('div');
+        sub.className = 'tab-card-sub muted';
+        sub.textContent = item.sub || '';
+        info.appendChild(title);
+        if (item.sub) info.appendChild(sub);
+        card.appendChild(info);
+
+        const actions = document.createElement('div');
+        actions.className = 'tab-card-actions';
+        if (item.copy) {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'opt-pill tab-card-btn';
+          copyBtn.textContent = 'Копировать';
+          copyBtn.addEventListener('click', () => {
+            playSfx('click');
+            copyText(item.copy);
+          });
+          actions.appendChild(copyBtn);
+        }
+        if (item.url) {
+          const link = document.createElement('a');
+          link.className = 'btn-primary tab-card-btn';
+          link.href = item.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = item.btnLabel || 'Открыть ↗';
+          link.addEventListener('click', () => playSfx('click'));
+          actions.appendChild(link);
+        }
+        card.appendChild(actions);
+        container.appendChild(card);
+      });
+    }
+
+    renderChannelCards(
+      $('#tea-cards'),
+      channels.tea,
+      'Прямые реквизиты пока не добавлены',
+      'Когда автор добавит ссылку (Boosty, Tribute, СБП или кошелёк), она появится здесь без посредников.'
+    );
+    renderChannelCards(
+      $('#contact-cards'),
+      channels.contact,
+      'Прямые контакты пока не добавлены',
+      'Когда автор укажет Telegram или почту в конфиге, здесь появится прямая кнопка связи.'
+    );
+
+    function ensureLottie(tabId) {
+      const spec = lottieSpecs[tabId];
+      if (!spec || !spec.host || !window.lottie) return;
+      requestAnimationFrame(() => {
+        if (activeTab !== tabId) return;
+        if (!lottieAnims[tabId]) {
+          spec.host.innerHTML = '';
+          lottieAnims[tabId] = window.lottie.loadAnimation({
+            container: spec.host,
+            renderer: 'svg',
+            loop: true,
+            autoplay: true,
+            ...lottieSourceOpts(spec.name)
+          });
+        } else {
+          lottieAnims[tabId].goToAndPlay(0, true);
+        }
+      });
+    }
+
+    function syncDockButtons(tabId) {
+      dock.querySelectorAll('.dock-tab').forEach((btn) => {
+        const isCurrent = btn.dataset.tab === tabId;
+        btn.classList.toggle('is-active', isCurrent);
+        btn.setAttribute('aria-pressed', isCurrent ? 'true' : 'false');
+      });
+    }
+
+    function switchTab(nextTab) {
+      if (nextTab === activeTab) {
+        if (nextTab !== 'game') switchTab('game');
+        return;
+      }
+
+      const prevTab = activeTab;
+      activeTab = nextTab;
+      syncDockButtons(nextTab);
+
+      if (prevTab !== 'game' && windows[prevTab]) {
+        if (lottieAnims[prevTab]) lottieAnims[prevTab].pause();
+        if (nextTab === 'game') {
+          playSfx('drawerClose');
+          hideModalSmooth(windows[prevTab]);
+          replayMainStageEntrance();
+        } else {
+          windows[prevTab].classList.remove('is-leaving', 'is-tab-switch');
+          windows[prevTab].classList.add('hidden');
+        }
+      }
+
+      if (nextTab !== 'game' && windows[nextTab]) {
+        if (dockLottieAnims[nextTab] && isMobilePerf) {
+          dockLottieAnims[nextTab].goToAndPlay(0, true);
+        }
+        if (state.activeDrawer) closeDrawer();
+        const win = windows[nextTab];
+        win.classList.remove('is-leaving', 'is-tab-switch', 'hidden');
+        if (prevTab !== 'game') {
+          void win.offsetWidth;
+          win.classList.add('is-tab-switch');
+        }
+        win.scrollTop = 0;
+        playSfx('drawerOpen');
+        ensureLottie(nextTab);
+      }
+    }
+
+    dock.addEventListener('click', (e) => {
+      const btn = e.target.closest('.dock-tab');
+      if (!btn) return;
+      switchTab(btn.dataset.tab || 'game');
+    });
+
+    Object.entries(windows).forEach(([tabId, win]) => {
+      win.addEventListener('click', (e) => {
+        if (e.target.closest('[data-close-tab]')) {
+          switchTab('game');
+        }
+      });
+      const spec = lottieSpecs[tabId];
+      if (spec && spec.wrap) {
+        spec.wrap.addEventListener('click', () => {
+          playSfx('click');
+          ensureLottie(tabId);
+        });
+      }
+    });
+
+    const shareBtn = $('#btn-share-game');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', () => {
+        playSfx('click');
+        copyText(window.location.href, 'Ссылка на игру скопирована');
+      });
+    }
+
+    const diagBtn = $('#btn-copy-diag');
+    if (diagBtn) {
+      diagBtn.addEventListener('click', () => {
+        playSfx('click');
+        const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+        const diff = (state.difficulty || 'normal').toUpperCase();
+        const report = [
+          `.solutions // баг-репорт`,
+          `День: ${state.day || 1}`,
+          `Сложность: ${diff}`,
+          `Тема: ${theme}`,
+          `Экран: ${window.innerWidth}x${window.innerHeight}`
+        ].join('\n');
+        copyText(report, 'Отчёт скопирован');
+      });
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && activeTab !== 'game') {
+        e.stopImmediatePropagation();
+        switchTab('game');
+      }
+    }, true);
   })();
 })();

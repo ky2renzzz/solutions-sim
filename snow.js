@@ -21,14 +21,21 @@
   document.body.appendChild(canvas);
 
   const ctx = canvas.getContext('2d');
+  const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const isMobileLike = () => isCoarse || window.innerWidth <= 768;
+  const tabWinTea = document.getElementById('tab-window-tea');
+  const tabWinContact = document.getElementById('tab-window-contact');
+  const isTabCovering = () =>
+    (tabWinTea && !tabWinTea.classList.contains('hidden')) ||
+    (tabWinContact && !tabWinContact.classList.contains('hidden'));
   let W = window.innerWidth;
   let H = window.innerHeight;
-  let dpr = window.innerWidth <= 620 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  let dpr = isMobileLike() ? 1 : Math.min(window.devicePixelRatio || 1, 2);
 
   function resize() {
     W = window.innerWidth;
     H = window.innerHeight;
-    dpr = window.innerWidth <= 620 ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    dpr = isMobileLike() ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(W * dpr);
     canvas.height = Math.floor(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -39,7 +46,9 @@
   }
 
   const flakes = [];
-  const targetCount = () => Math.min(105, Math.max(50, Math.floor(W / 14)));
+  const targetCount = () => (isMobileLike()
+    ? Math.min(28, Math.max(16, Math.floor(W / 20)))
+    : Math.min(105, Math.max(50, Math.floor(W / 14))));
 
   function spawnFlake(randomY = false) {
     const r = 0.65 + Math.random() * 1.15;
@@ -64,7 +73,28 @@
   let lastTime = performance.now();
 
   function tick(now) {
-    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    const mobile = isMobileLike();
+    if (mobile && isTabCovering()) {
+      setTimeout(() => {
+        if (!document.hidden) {
+          lastTime = performance.now();
+          snowRafId = requestAnimationFrame(tick);
+        } else {
+          snowRafId = 0;
+        }
+      }, 160);
+      return;
+    }
+    const rawDt = (now - lastTime) / 1000;
+    if (mobile && rawDt < 0.032) {
+      if (!document.hidden) {
+        snowRafId = requestAnimationFrame(tick);
+      } else {
+        snowRafId = 0;
+      }
+      return;
+    }
+    const dt = Math.min(0.05, rawDt);
     lastTime = now;
 
     const desired = targetCount();
@@ -93,7 +123,7 @@
       if (light) {
         ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`;
         ctx.fill();
-        if (f.r > 1.25) {
+        if (!mobile && f.r > 1.25) {
           ctx.strokeStyle = `rgba(140, 178, 218, ${f.opacity * 0.42})`;
           ctx.lineWidth = 0.6;
           ctx.stroke();
