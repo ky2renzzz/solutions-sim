@@ -58,32 +58,70 @@ jobs:
               from PIL import Image
 
           res_dir = "/tmp/cap-build/android/app/src/main/res"
-          logo = Image.open("assets/logo.webp").convert("RGBA")
+          logo = Image.open("assets/logo-hd.png").convert("RGBA")
+          _, _, _, alpha = logo.split()
+          white_logo = Image.new("RGBA", logo.size, (255, 255, 255, 255))
+          white_logo.putalpha(alpha)
 
-          # High-res launcher icons (dark #09090b background + crisp centered logo)
-          for folder, sz in [
-              ("mipmap-mdpi", 48),
-              ("mipmap-hdpi", 72),
-              ("mipmap-xhdpi", 96),
-              ("mipmap-xxhdpi", 144),
-              ("mipmap-xxxhdpi", 192),
+          # High-res launcher & adaptive icons (dark #09090b background + crisp white logo)
+          for folder, sz, fg_sz in [
+              ("mipmap-mdpi", 48, 108),
+              ("mipmap-hdpi", 72, 162),
+              ("mipmap-xhdpi", 96, 216),
+              ("mipmap-xxhdpi", 144, 324),
+              ("mipmap-xxxhdpi", 192, 432),
           ]:
               out_dir = os.path.join(res_dir, folder)
               os.makedirs(out_dir, exist_ok=True)
               bg = Image.new("RGBA", (sz, sz), (9, 9, 11, 255))
               pad = max(4, int(sz * 0.16))
-              inner = logo.resize((sz - pad * 2, sz - pad * 2), Image.Resampling.LANCZOS)
+              inner = white_logo.resize((sz - pad * 2, sz - pad * 2), Image.Resampling.LANCZOS)
               bg.paste(inner, (pad, pad), inner)
               bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
               bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
 
-          # Crisp launch splash screen (1080x1920, #09090b background, centered 280px logo)
-          splash_dir = os.path.join(res_dir, "drawable")
-          os.makedirs(splash_dir, exist_ok=True)
-          splash = Image.new("RGB", (1080, 1920), (9, 9, 11))
-          s_logo = logo.resize((280, 280), Image.Resampling.LANCZOS)
-          splash.paste(s_logo, ((1080 - 280) // 2, (1920 - 280) // 2), s_logo)
-          splash.save(os.path.join(splash_dir, "splash.png"), "PNG")
+              fg = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
+              logo_sz = int(fg_sz * 0.56)
+              fg_inner = white_logo.resize((logo_sz, logo_sz), Image.Resampling.LANCZOS)
+              fg_off = (fg_sz - logo_sz) // 2
+              fg.paste(fg_inner, (fg_off, fg_off), fg_inner)
+              fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+
+          # Replace default vector adaptive foreground/background so Android 8+ & 12+ splash use crisp HD assets
+          anydpi_fg = os.path.join(res_dir, "drawable-anydpi-v24", "ic_launcher_foreground.xml")
+          if os.path.exists(anydpi_fg):
+              os.remove(anydpi_fg)
+          anydpi_fg0 = os.path.join(res_dir, "drawable-anydpi-v24", "$ic_launcher_foreground__0.xml")
+          if os.path.exists(anydpi_fg0):
+              os.remove(anydpi_fg0)
+
+          bg_xml_dir = os.path.join(res_dir, "drawable")
+          os.makedirs(bg_xml_dir, exist_ok=True)
+          with open(os.path.join(bg_xml_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
+                      '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
+                      '    <solid android:color="#09090b" />\n'
+                      '</shape>\n')
+
+          # Crisp launch splash screens across all density/orientation buckets
+          def save_splash(path, w, h):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              canvas = Image.new("RGB", (w, h), (9, 9, 11))
+              l_sz = max(96, int(min(w, h) * 0.36))
+              s_logo = white_logo.resize((l_sz, l_sz), Image.Resampling.LANCZOS)
+              canvas.paste(s_logo, ((w - l_sz) // 2, (h - l_sz) // 2), s_logo)
+              canvas.save(path, "PNG")
+
+          save_splash(os.path.join(res_dir, "drawable", "splash.png"), 1080, 1920)
+          for bucket, (pw, ph) in [
+              ("mdpi", (320, 480)),
+              ("hdpi", (480, 800)),
+              ("xhdpi", (720, 1280)),
+              ("xxhdpi", (960, 1600)),
+              ("xxxhdpi", (1280, 1920)),
+          ]:
+              save_splash(os.path.join(res_dir, f"drawable-port-{bucket}", "splash.png"), pw, ph)
+              save_splash(os.path.join(res_dir, f"drawable-land-{bucket}", "splash.png"), ph, pw)
           PY
 
       - name: Build Android APK

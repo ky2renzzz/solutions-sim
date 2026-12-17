@@ -700,7 +700,6 @@ body {
   background: linear-gradient(135deg, var(--surface-2) 0%, var(--surface) 100%);
   position: relative;
   overflow: hidden;
-  animation: liquidCardIn 0.42s var(--spring-soft) both;
 }
 
 .drawer-hero-anim {
@@ -1245,7 +1244,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  animation: liquidCardIn 0.36s var(--spring-soft) backwards;
   transition: border-color 0.25s var(--ease), transform 0.38s var(--spring);
 }
 

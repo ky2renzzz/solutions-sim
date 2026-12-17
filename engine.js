@@ -1640,11 +1640,19 @@
     awards: { lottie: 'award', title: 'Трофеи и наследие бренда', desc: 'Ключевые достижения .solutions — от первого солдаута до статуса культовой иконы.' }
   };
   let drawerHeroAnim = null;
+  let drawerHeroEl = null;
+  let drawerHeroTab = null;
 
   function mountDrawerHero(tab) {
     const body = $('#drawer-body');
     const cfg = DRAWER_HERO_CFG[tab];
     if (!body || !cfg) return;
+    if (drawerHeroEl && drawerHeroTab === tab) {
+      if (drawerHeroEl.parentNode !== body || body.firstElementChild !== drawerHeroEl) {
+        body.prepend(drawerHeroEl);
+      }
+      return;
+    }
     if (drawerHeroAnim) {
       drawerHeroAnim.destroy();
       drawerHeroAnim = null;
@@ -1661,6 +1669,8 @@
         <div class="drawer-hero-desc">${cfg.desc}</div>
       </div>
     `;
+    drawerHeroEl = hero;
+    drawerHeroTab = tab;
     body.prepend(hero);
     if (window.lottie) {
       const animBox = hero.querySelector('.drawer-hero-anim');
@@ -1733,6 +1743,8 @@
       drawerHeroAnim.destroy();
       drawerHeroAnim = null;
     }
+    drawerHeroEl = null;
+    drawerHeroTab = null;
     const body = $('#drawer-body');
     if (body) body.classList.remove('is-stagger');
     document.querySelectorAll('.menu-btn').forEach((b) => b.classList.remove('active'));
