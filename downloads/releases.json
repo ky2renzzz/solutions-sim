@@ -8,9 +8,9 @@
     "version": "1.0.0",
     "fileName": "solutions-sim-1.0.0.apk",
     "url": "downloads/solutions-sim-1.0.0.apk",
-    "sha256": "d090da83aab8cb7545aa793c25720b34d29d558a7ac40d61ddb1c3e98ea788ed",
-    "sizeBytes": 24466638,
+    "sha256": "2617cb235f8e358c7ca6d523ced5eb7e4ffc2a7748747a7d72cc87fc2df1acdf",
+    "sizeBytes": 24466587,
     "minAndroid": "8.0+",
-    "build": 14
+    "build": 16
   }
 }
