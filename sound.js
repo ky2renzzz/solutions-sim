@@ -310,8 +310,8 @@
   window.addEventListener('pointerdown', unlockHandler, true);
   window.addEventListener('keydown', unlockHandler, true);
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
+  function handleAppBackground(isHidden) {
+    if (isHidden) {
       if (bgmStarted && !muted && !bgmMuted) {
         bgmPausedForHidden = true;
         syncBgmState();
@@ -320,7 +320,24 @@
       bgmPausedForHidden = false;
       syncBgmState();
     }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    handleAppBackground(document.hidden);
   });
+  window.addEventListener('pagehide', () => {
+    handleAppBackground(true);
+  });
+  try {
+    const appPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (appPlugin && typeof appPlugin.addListener === 'function') {
+      appPlugin.addListener('appStateChange', (state) => {
+        if (state && typeof state.isActive === 'boolean') {
+          handleAppBackground(!state.isActive);
+        }
+      });
+    }
+  } catch (_) {}
 
   let noteSeq = 0;
   function cycleNote(notes) {

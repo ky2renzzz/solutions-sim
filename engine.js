@@ -3916,6 +3916,103 @@
       (navigator.maxTouchPoints > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
 
+  function isCapacitorNative() {
+    const cap = window.Capacitor;
+    if (!cap) return false;
+    if (typeof cap.isNativePlatform === 'function') return Boolean(cap.isNativePlatform());
+    return Boolean(cap.isNative);
+  }
+
+  async function openExternalUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return;
+    const url = rawUrl.trim();
+    if (url.startsWith('mailto:') || url.startsWith('tel:')) {
+      window.location.href = url;
+      return;
+    }
+    try {
+      const browserPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Browser;
+      if (browserPlugin && typeof browserPlugin.open === 'function') {
+        await browserPlugin.open({ url });
+        return;
+      }
+    } catch (_) {}
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const res = String(reader.result || '');
+        const comma = res.indexOf(',');
+        if (comma >= 0) resolve(res.slice(comma + 1));
+        else reject(new Error('base64 encode failed'));
+      };
+      reader.onerror = () => reject(reader.error || new Error('FileReader error'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function shareBlobViaCapacitor(blob, filename, title) {
+    const fs = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+    const share = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Share;
+    if (!fs || !share || typeof fs.writeFile !== 'function' || typeof share.share !== 'function') {
+      return false;
+    }
+    try {
+      const data = await blobToBase64(blob);
+      const written = await fs.writeFile({
+        path: filename,
+        data,
+        directory: 'CACHE'
+      });
+      const fileUri = written && written.uri ? written.uri : null;
+      if (!fileUri) return false;
+      await share.share({
+        title: title || '.solutions',
+        files: [fileUri]
+      });
+      return true;
+    } catch (err) {
+      if (err && /cancel/i.test(String(err.message || ''))) return true;
+      return false;
+    }
+  }
+
+  async function deliverExportBlob({ blob, filename, mimeType, shareTitle, showPreview, getActiveBlobUrl }) {
+    if (isCapacitorNative()) {
+      const sharedNatively = await shareBlobViaCapacitor(blob, filename, shareTitle);
+      if (sharedNatively) return;
+    }
+
+    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
+    const mobile = isMobileDevice();
+
+    if (mobile && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: shareTitle });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        // NotAllowedError (expired user gesture after async render) or WebView restriction -> show preview
+      }
+    }
+
+    if (mobile && showPreview && showPreview(blob, filename, mimeType)) {
+      const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const activeUrl = getActiveBlobUrl ? getActiveBlobUrl() : null;
+      if (!isIOS && !isCapacitorNative() && activeUrl) {
+        triggerDomDownload(activeUrl, filename);
+      }
+      return;
+    }
+
+    const url = URL.createObjectURL(blob);
+    triggerDomDownload(url, filename);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
   function triggerDomDownload(blobUrl, filename) {
     const a = document.createElement('a');
     a.href = blobUrl;
@@ -3929,6 +4026,7 @@
 
   let activeExportBlobUrl = null;
   let activeExportFile = null;
+  let activeExportBlob = null;
 
   function closePassportExportPreview() {
     const preview = $('#pp-export-preview');
@@ -3940,6 +4038,7 @@
       activeExportBlobUrl = null;
     }
     activeExportFile = null;
+    activeExportBlob = null;
   }
 
   function showPassportExportPreview(blob, filename, mimeType) {
@@ -3948,53 +4047,45 @@
     const img = $('#pp-export-img');
     const link = $('#pp-export-link');
     const shareBtn = $('#pp-export-share');
+    const hint = $('#pp-export-hint');
     if (!preview || !img) return false;
 
     const blobUrl = URL.createObjectURL(blob);
     activeExportBlobUrl = blobUrl;
+    activeExportBlob = blob;
     activeExportFile = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
 
     img.src = blobUrl;
     if (link) {
-      link.href = blobUrl;
-      link.download = filename;
+      if (isCapacitorNative()) {
+        link.classList.add('hidden');
+      } else {
+        link.classList.remove('hidden');
+        link.href = blobUrl;
+        link.download = filename;
+      }
     }
     if (shareBtn) {
-      const canShareFile = Boolean(activeExportFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeExportFile] }));
-      shareBtn.classList.toggle('hidden', !canShareFile);
+      const canNativeShare = isCapacitorNative() && Boolean(window.Capacitor?.Plugins?.Share && window.Capacitor?.Plugins?.Filesystem);
+      const canWebShare = Boolean(activeExportFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeExportFile] }));
+      shareBtn.classList.toggle('hidden', !(canNativeShare || canWebShare));
+    }
+    if (hint && isCapacitorNative()) {
+      hint.textContent = 'Нажмите «Поделиться / Сохранить», чтобы сохранить файл в галерею или отправить';
     }
     preview.classList.remove('hidden');
     return true;
   }
 
   async function deliverPassportBlob(blob, filename, mimeType) {
-    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
-    const mobile = isMobileDevice();
-
-    if (mobile && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: 'Паспорт .solutions' });
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-        // NotAllowedError (expired user gesture after async render) or WebView restriction -> show preview
-      }
-    }
-
-    if (mobile) {
-      if (showPassportExportPreview(blob, filename, mimeType)) {
-        // On Android Chrome (non-iOS), also try direct download if not iOS/WebKit
-        const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (!isIOS && activeExportBlobUrl) {
-          triggerDomDownload(activeExportBlobUrl, filename);
-        }
-        return;
-      }
-    }
-
-    const url = URL.createObjectURL(blob);
-    triggerDomDownload(url, filename);
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return deliverExportBlob({
+      blob,
+      filename,
+      mimeType,
+      shareTitle: 'Паспорт .solutions',
+      showPreview: showPassportExportPreview,
+      getActiveBlobUrl: () => activeExportBlobUrl
+    });
   }
 
   async function downloadPassportPNG() {
@@ -4278,6 +4369,10 @@
   }
   if ($('#pp-export-share')) {
     $('#pp-export-share').addEventListener('click', async () => {
+      if (isCapacitorNative() && activeExportBlob && activeExportFile) {
+        const ok = await shareBlobViaCapacitor(activeExportBlob, activeExportFile.name, 'Паспорт .solutions');
+        if (ok) return;
+      }
       if (!activeExportFile || !navigator.share) return;
       try {
         await navigator.share({ files: [activeExportFile], title: 'Паспорт .solutions' });
@@ -4780,6 +4875,8 @@
     return cloned;
   }
 
+  let activeAwardBlob = null;
+
   function closeAwardExportPreview() {
     const preview = $('#aw-export-preview');
     const img = $('#aw-export-img');
@@ -4790,6 +4887,7 @@
       activeAwardBlobUrl = null;
     }
     activeAwardFile = null;
+    activeAwardBlob = null;
   }
 
   function showAwardExportPreview(blob, filename, mimeType) {
@@ -4802,6 +4900,7 @@
 
     const blobUrl = URL.createObjectURL(blob);
     activeAwardBlobUrl = blobUrl;
+    activeAwardBlob = blob;
     activeAwardFile = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
 
     if (mimeType.startsWith('image/')) {
@@ -4811,41 +4910,32 @@
       img.style.display = 'none';
     }
     if (link) {
-      link.href = blobUrl;
-      link.download = filename;
+      if (isCapacitorNative()) {
+        link.classList.add('hidden');
+      } else {
+        link.classList.remove('hidden');
+        link.href = blobUrl;
+        link.download = filename;
+      }
     }
     if (shareBtn) {
-      const canShareFile = Boolean(activeAwardFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeAwardFile] }));
-      shareBtn.classList.toggle('hidden', !canShareFile);
+      const canNativeShare = isCapacitorNative() && Boolean(window.Capacitor?.Plugins?.Share && window.Capacitor?.Plugins?.Filesystem);
+      const canWebShare = Boolean(activeAwardFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeAwardFile] }));
+      shareBtn.classList.toggle('hidden', !(canNativeShare || canWebShare));
     }
     preview.classList.remove('hidden');
     return true;
   }
 
   async function deliverAwardBlob(blob, filename, mimeType) {
-    const file = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
-    const mobile = isMobileDevice();
-
-    if (mobile && file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: activeAwardObj ? activeAwardObj.title : 'Награда .solutions' });
-        return;
-      } catch (err) {
-        if (err && err.name === 'AbortError') return;
-      }
-    }
-
-    if (mobile && mimeType.startsWith('image/')) {
-      if (showAwardExportPreview(blob, filename, mimeType)) {
-        const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-        if (!isIOS && activeAwardBlobUrl) triggerDomDownload(activeAwardBlobUrl, filename);
-        return;
-      }
-    }
-
-    const url = URL.createObjectURL(blob);
-    triggerDomDownload(url, filename);
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return deliverExportBlob({
+      blob,
+      filename,
+      mimeType,
+      shareTitle: activeAwardObj ? activeAwardObj.title : 'Награда .solutions',
+      showPreview: mimeType.startsWith('image/') ? showAwardExportPreview : null,
+      getActiveBlobUrl: () => activeAwardBlobUrl
+    });
   }
 
   async function gzipJsonToTgsBlob(jsonObj) {
@@ -4990,6 +5080,10 @@
   if ($('#aw-export-close')) $('#aw-export-close').addEventListener('click', closeAwardExportPreview);
   if ($('#aw-export-share')) {
     $('#aw-export-share').addEventListener('click', async () => {
+      if (isCapacitorNative() && activeAwardBlob && activeAwardFile) {
+        const ok = await shareBlobViaCapacitor(activeAwardBlob, activeAwardFile.name, activeAwardObj ? activeAwardObj.title : 'Стикер .solutions');
+        if (ok) return;
+      }
       if (!activeAwardFile || !navigator.share) return;
       try {
         await navigator.share({ files: [activeAwardFile], title: activeAwardObj ? activeAwardObj.title : 'Стикер .solutions' });
@@ -5397,7 +5491,13 @@
             widget.target = '_blank';
             widget.rel = 'noopener noreferrer';
           }
-          widget.addEventListener('click', () => playSfx('click'));
+          widget.addEventListener('click', (e) => {
+            playSfx('click');
+            if (isCapacitorNative() && item.external !== false) {
+              e.preventDefault();
+              openExternalUrl(item.url);
+            }
+          });
 
           const info = document.createElement('span');
           info.className = 'tab-row-left';
@@ -5458,7 +5558,13 @@
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
           link.textContent = item.btnLabel || 'Открыть ↗';
-          link.addEventListener('click', () => playSfx('click'));
+          link.addEventListener('click', (e) => {
+            playSfx('click');
+            if (isCapacitorNative() && item.external !== false) {
+              e.preventDefault();
+              openExternalUrl(item.url);
+            }
+          });
           actions.appendChild(link);
         }
         card.appendChild(actions);
@@ -5566,11 +5672,13 @@
       }
     });
 
+    const PUBLIC_GAME_URL = 'https://ky2renzzz.github.io/solutions-sim/';
     const shareBtn = $('#btn-share-game');
     if (shareBtn) {
       shareBtn.addEventListener('click', () => {
         playSfx('click');
-        copyText(window.location.href, 'Ссылка на игру скопирована');
+        const isLocalWebView = isCapacitorNative() || window.location.protocol === 'file:' || window.location.hostname === 'localhost';
+        copyText(isLocalWebView ? PUBLIC_GAME_URL : window.location.href, 'Ссылка на игру скопирована');
       });
     }
 
@@ -5597,5 +5705,146 @@
         switchTab('game');
       }
     }, true);
+  })();
+
+  // ── Capacitor Android Native Lifecycle, StatusBar & Hardware Back Button ──
+  (function initCapacitorPlatform() {
+    let simPausedForBg = false;
+
+    function handleBgTransition(isBg) {
+      if (isBg) {
+        saveState();
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          simPausedForBg = true;
+        }
+      } else if (simPausedForBg) {
+        simPausedForBg = false;
+        const setupOpen = $('#setup-modal') && !$('#setup-modal').classList.contains('hidden');
+        const askOpen = $('#ob-ask-modal') && !$('#ob-ask-modal').classList.contains('hidden');
+        if (!setupOpen && !askOpen && !tourActive && !state.gameOver && !state.activeEvent && state.speed > 0) {
+          setSpeed(state.speed);
+        }
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      handleBgTransition(document.hidden);
+    });
+    window.addEventListener('pagehide', () => {
+      handleBgTransition(true);
+    });
+
+    if (!isCapacitorNative()) return;
+
+    try {
+      const statusBar = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar;
+      if (statusBar) {
+        if (typeof statusBar.setOverlaysWebView === 'function') {
+          statusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+        }
+        if (typeof statusBar.setStyle === 'function') {
+          statusBar.setStyle({ style: 'DARK' }).catch(() => {});
+        }
+        if (typeof statusBar.setBackgroundColor === 'function') {
+          statusBar.setBackgroundColor({ color: '#09090b' }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+
+    try {
+      const appPlugin = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (!appPlugin || typeof appPlugin.addListener !== 'function') return;
+
+      appPlugin.addListener('appStateChange', (appState) => {
+        if (appState && typeof appState.isActive === 'boolean') {
+          handleBgTransition(!appState.isActive);
+        }
+      });
+
+      appPlugin.addListener('backButton', () => {
+        if (typeof window.SOLUTIONS_CLOSE_APK_UPDATE === 'function' && window.SOLUTIONS_CLOSE_APK_UPDATE()) {
+          return;
+        }
+
+        const dlModal = $('#download-modal');
+        if (dlModal && !dlModal.classList.contains('hidden')) {
+          const dlClose = $('#dl-close');
+          if (dlClose) dlClose.click();
+          return;
+        }
+
+        const awModal = $('#award-sticker-modal');
+        if (awModal && !awModal.classList.contains('hidden')) {
+          closeAwardStickerModal();
+          return;
+        }
+
+        const ppModal = $('#passport-modal');
+        if (ppModal && !ppModal.classList.contains('hidden')) {
+          const ppPreview = $('#pp-export-preview');
+          if (ppPreview && !ppPreview.classList.contains('hidden')) {
+            closePassportExportPreview();
+            return;
+          }
+          if (!state.gameOver) {
+            closePassportExportPreview();
+            ppModal.classList.add('hidden');
+            setSpeed(1);
+            return;
+          }
+        }
+
+        if (tourActive) {
+          playSfx('drawerClose');
+          closeTour();
+          return;
+        }
+
+        const obAsk = $('#ob-ask-modal');
+        if (obAsk && !obAsk.classList.contains('hidden')) {
+          dismissAskModal();
+          return;
+        }
+
+        const setupModal = $('#setup-modal');
+        if (setupModal && !setupModal.classList.contains('hidden')) {
+          if (state.profile && state.profile.started) {
+            setupModal.classList.add('hidden');
+            if (!state.gameOver && !state.activeEvent) setSpeed(state.speed || 1);
+            return;
+          }
+          if (typeof appPlugin.minimizeApp === 'function') {
+            appPlugin.minimizeApp().catch(() => {});
+          }
+          return;
+        }
+
+        const audioPop = $('#audio-popover');
+        if (audioPop && !audioPop.classList.contains('hidden')) {
+          audioPop.classList.add('hidden');
+          const sBtn = $('#btn-sound');
+          if (sBtn) sBtn.setAttribute('aria-expanded', 'false');
+          return;
+        }
+
+        if (state.activeDrawer) {
+          closeDrawer();
+          return;
+        }
+
+        const dockTea = $('#tab-window-tea');
+        const dockContact = $('#tab-window-contact');
+        if ((dockTea && !dockTea.classList.contains('hidden')) || (dockContact && !dockContact.classList.contains('hidden'))) {
+          switchDockTab('game');
+          return;
+        }
+
+        if (typeof appPlugin.minimizeApp === 'function') {
+          appPlugin.minimizeApp().catch(() => {});
+        }
+      });
+    } catch (_) {}
   })();
 })();

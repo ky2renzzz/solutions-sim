@@ -1,26 +1,33 @@
 /* .solutions — Safe Offline Service Worker */
-const CACHE_NAME = 'solutions-sim-v1';
+const CACHE_NAME = 'solutions-sim-v2';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './style.css?v=31',
+  './style.css?v=32',
   './data.js?v=14',
   './mascot.js?v=21',
   './snow.js?v=28',
   './ny-decor.js?v=2',
-  './sound.js',
-  './engine.js?v=37',
-  './install-widget.js?v=1',
+  './sound.js?v=2',
+  './engine.js?v=38',
+  './install-widget.js?v=5',
   './manifest.webmanifest',
   './assets/logo.webp',
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+  './assets/lottie/lottie-bundle.js',
   './vendor/lottie.min.js',
   './vendor/tone.min.js'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => undefined)
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(
+        CORE_ASSETS.map((asset) => cache.add(asset).catch(() => undefined))
+      )
+    )
   );
   self.skipWaiting();
 });
@@ -73,7 +80,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static same-origin assets
+  // Stale-while-revalidate for first-party app shell scripts, styles, and manifest
+  const isAppShellAsset =
+    (url.pathname.endsWith('.js') || url.pathname.endsWith('.css') || url.pathname.endsWith('.webmanifest')) &&
+    !url.pathname.includes('/vendor/') &&
+    !url.pathname.includes('/assets/lottie/');
+
+  if (isAppShellAsset) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        cache.match(req).then((cached) => {
+          const networkPromise = fetch(req)
+            .then((res) => {
+              if (res && res.ok && res.type === 'basic') {
+                cache.put(req, res.clone());
+              }
+              return res;
+            })
+            .catch(() => cached);
+          return cached || networkPromise;
+        })
+      )
+    );
+    return;
+  }
+
+  // Cache-first for static media & vendor libraries
   event.respondWith(
     caches.match(req).then((cached) => {
       if (cached) return cached;

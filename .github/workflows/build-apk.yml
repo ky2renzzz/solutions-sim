@@ -6,10 +6,16 @@ on:
     branches:
       - main
     paths-ignore:
-      - '.github/**'
+      - '.github/android-debug.keystore'
       - 'downloads/**'
       - 'video/**'
       - 'sticker-shots/**'
+      - '.agents/**'
+      - '*.md'
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -21,11 +27,13 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Setup Java 21
         uses: actions/setup-java@v4
@@ -34,38 +42,162 @@ jobs:
           java-version: '21'
 
       - name: Prepare clean Capacitor project in /tmp/cap-build
+        env:
+          APK_VERSION: '1.0.0'
+          APK_CODE: ${{ github.run_number }}
         run: |
-          APK_VERSION="1.0.0"
-          APK_CODE="${{ github.run_number }}"
           rm -rf /tmp/cap-build
           mkdir -p /tmp/cap-build/www
-          cp index.html style.css data.js engine.js mascot.js sound.js snow.js ny-decor.js install-widget.js manifest.webmanifest sw.js /tmp/cap-build/www/
+          cp index.html style.css data.js engine.js mascot.js sound.js snow.js ny-decor.js install-widget.js manifest.webmanifest /tmp/cap-build/www/
           cp -r assets vendor /tmp/cap-build/www/
-          sed -i "s/const CURRENT_APK_VERSION = '[^']*';/const CURRENT_APK_VERSION = '${APK_VERSION}';/" /tmp/cap-build/www/install-widget.js
-          sed -i "s/const CURRENT_APK_BUILD = [0-9]*;/const CURRENT_APK_BUILD = ${APK_CODE};/" /tmp/cap-build/www/install-widget.js
+
+          python3 - <<'PY'
+          import os, pathlib, re
+          apk_ver = os.environ["APK_VERSION"]
+          apk_code = os.environ["APK_CODE"]
+          p = pathlib.Path("/tmp/cap-build/www/install-widget.js")
+          text = p.read_text(encoding="utf-8")
+          text = re.sub(r"const CURRENT_APK_VERSION = '[^']*';", f"const CURRENT_APK_VERSION = '{apk_ver}';", text)
+          text = re.sub(r"const CURRENT_APK_BUILD = [0-9]*;", f"const CURRENT_APK_BUILD = {apk_code};", text)
+          p.write_text(text, encoding="utf-8")
+          PY
 
           cd /tmp/cap-build
           npm init -y
-          npm install --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          npx cap init ".solutions" "solutions.sim.app" --web-dir www
-          npx cap add android
-          sed -i "s/versionCode 1/versionCode ${APK_CODE}/" /tmp/cap-build/android/app/build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"${APK_VERSION}\"/" /tmp/cap-build/android/app/build.gradle
+          npm install --no-audit --no-fund \
+            @capacitor/core@6 \
+            @capacitor/cli@6 \
+            @capacitor/android@6 \
+            @capacitor/app@6 \
+            @capacitor/browser@6 \
+            @capacitor/share@6 \
+            @capacitor/filesystem@6 \
+            @capacitor/status-bar@6 \
+            @capacitor/splash-screen@6
 
-      - name: Apply high-res app icon and splash screen
+          cat > /tmp/cap-build/capacitor.config.json <<'JSON'
+          {
+            "appId": "solutions.sim.app",
+            "appName": ".solutions",
+            "webDir": "www",
+            "android": {
+              "backgroundColor": "#09090b",
+              "allowMixedContent": false,
+              "captureInput": true,
+              "webContentsDebuggingEnabled": false
+            },
+            "plugins": {
+              "SplashScreen": {
+                "launchAutoHide": true,
+                "launchShowDuration": 350,
+                "backgroundColor": "#09090b",
+                "showSpinner": false,
+                "androidScaleType": "CENTER_CROP"
+              },
+              "StatusBar": {
+                "overlaysWebView": false,
+                "style": "DARK",
+                "backgroundColor": "#09090b"
+              }
+            }
+          }
+          JSON
+
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure AndroidManifest, styles, icons, splash & release signing
+        env:
+          APK_VERSION: '1.0.0'
+          APK_CODE: ${{ github.run_number }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           python3 -c "import PIL" 2>/dev/null || python3 -m pip install --break-system-packages -q pillow || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+
+          mkdir -p /tmp/cap-build/keystore
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/cap-build/keystore/release.keystore
+          elif [ -f ".github/android-debug.keystore" ]; then
+            cp ".github/android-debug.keystore" /tmp/cap-build/keystore/release.keystore
+          else
+            keytool -genkeypair -v -keystore /tmp/cap-build/keystore/release.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=.solutions,O=solutions,C=RU"
+            cp /tmp/cap-build/keystore/release.keystore ".github/android-debug.keystore"
+          fi
+
           python3 - <<'PY'
           import os
-          from PIL import Image
+          import pathlib
+          import re
+          from PIL import Image, ImageDraw
 
-          res_dir = "/tmp/cap-build/android/app/src/main/res"
+          apk_ver = os.environ["APK_VERSION"]
+          apk_code = os.environ["APK_CODE"]
+          android_dir = pathlib.Path("/tmp/cap-build/android")
+          app_dir = android_dir / "app"
+          res_dir = app_dir / "src/main/res"
+
+          # 1. Patch build.gradle with versionCode, versionName, and release signingConfig
+          gradle_path = app_dir / "build.gradle"
+          gradle = gradle_path.read_text(encoding="utf-8")
+          gradle = re.sub(r"versionCode\s+\d+", f"versionCode {apk_code}", gradle)
+          gradle = re.sub(r'versionName\s+"[^"]*"', f'versionName "{apk_ver}"', gradle)
+
+          signing_block = """    signingConfigs {
+                  release {
+                      storeFile file("/tmp/cap-build/keystore/release.keystore")
+                      storePassword System.getenv("ANDROID_SIGNING_STORE_PASS") ?: "android"
+                      keyAlias System.getenv("ANDROID_SIGNING_KEY_ALIAS") ?: "androiddebugkey"
+                      keyPassword System.getenv("ANDROID_SIGNING_KEY_PASS") ?: "android"
+                  }
+              }
+              buildTypes {"""
+          if "signingConfigs {" not in gradle:
+              gradle = gradle.replace("    buildTypes {", signing_block, 1)
+          gradle = re.sub(
+              r"(release\s*\{)",
+              r"\1\n            signingConfig signingConfigs.release",
+              gradle,
+              count=1,
+          )
+          gradle_path.write_text(gradle, encoding="utf-8")
+
+          # 2. Patch AndroidManifest.xml (HTTPS only, adjustResize keyboard)
+          manifest_path = app_dir / "src/main/AndroidManifest.xml"
+          manifest = manifest_path.read_text(encoding="utf-8")
+          if 'android:usesCleartextTraffic' not in manifest:
+              manifest = manifest.replace('<application', '<application\n        android:usesCleartextTraffic="false"', 1)
+          else:
+              manifest = re.sub(r'android:usesCleartextTraffic="[^"]*"', 'android:usesCleartextTraffic="false"', manifest)
+          if 'android:windowSoftInputMode' not in manifest:
+              manifest = manifest.replace('<activity', '<activity\n            android:windowSoftInputMode="adjustResize"', 1)
+          manifest_path.write_text(manifest, encoding="utf-8")
+
+          # 3. Dark theme & system bar colors (#09090b) in styles.xml
+          styles_path = res_dir / "values/styles.xml"
+          if styles_path.exists():
+              styles_text = styles_path.read_text(encoding="utf-8")
+              if "android:statusBarColor" not in styles_text:
+                  styles_text = styles_text.replace(
+                      "</style>",
+                      '    <item name="android:statusBarColor">#09090b</item>\n'
+                      '        <item name="android:navigationBarColor">#09090b</item>\n'
+                      '        <item name="android:windowLightStatusBar">false</item>\n'
+                      '    </style>',
+                  )
+              styles_path.write_text(styles_text, encoding="utf-8")
+
+          # 4. Remove ALL default vector Android robot foregrounds across all drawable* buckets
+          for pattern in ["**/ic_launcher_foreground.xml", "**/$ic_launcher_foreground*.xml"]:
+              for match in res_dir.glob(pattern):
+                  if match.is_file():
+                      match.unlink()
+
+          # 5. Generate crisp HD launcher & adaptive icons (official Android 108dp safe zone)
           logo = Image.open("assets/logo-hd.png").convert("RGBA")
           _, _, _, alpha = logo.split()
           white_logo = Image.new("RGBA", logo.size, (255, 255, 255, 255))
           white_logo.putalpha(alpha)
 
-          # High-res launcher & adaptive icons (white #ffffff background + crisp black logo)
           for folder, sz, fg_sz in [
               ("mipmap-mdpi", 48, 108),
               ("mipmap-hdpi", 72, 162),
@@ -73,48 +205,61 @@ jobs:
               ("mipmap-xxhdpi", 144, 324),
               ("mipmap-xxxhdpi", 192, 432),
           ]:
-              out_dir = os.path.join(res_dir, folder)
-              os.makedirs(out_dir, exist_ok=True)
+              out_dir = res_dir / folder
+              out_dir.mkdir(parents=True, exist_ok=True)
+
               bg = Image.new("RGBA", (sz, sz), (255, 255, 255, 255))
               pad = max(4, int(sz * 0.16))
               inner = logo.resize((sz - pad * 2, sz - pad * 2), Image.Resampling.LANCZOS)
               bg.paste(inner, (pad, pad), inner)
-              bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
-              bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+              bg.convert("RGB").save(out_dir / "ic_launcher.png", "PNG")
 
+              round_mask = Image.new("L", (sz, sz), 0)
+              ImageDraw.Draw(round_mask).ellipse((0, 0, sz - 1, sz - 1), fill=255)
+              round_img = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+              round_img.paste(bg, (0, 0), round_mask)
+              round_img.save(out_dir / "ic_launcher_round.png", "PNG")
+
+              # Adaptive icon: 108dp total, 66dp safe zone (~61%) -> 54% logo size fits cleanly
               fg = Image.new("RGBA", (fg_sz, fg_sz), (0, 0, 0, 0))
-              logo_sz = int(fg_sz * 0.56)
+              logo_sz = int(fg_sz * 0.54)
               fg_inner = logo.resize((logo_sz, logo_sz), Image.Resampling.LANCZOS)
               fg_off = (fg_sz - logo_sz) // 2
               fg.paste(fg_inner, (fg_off, fg_off), fg_inner)
-              fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+              fg.save(out_dir / "ic_launcher_foreground.png", "PNG")
 
-          # Replace default vector adaptive foreground/background so Android 8+ & 12+ use crisp HD assets
-          anydpi_fg = os.path.join(res_dir, "drawable-anydpi-v24", "ic_launcher_foreground.xml")
-          if os.path.exists(anydpi_fg):
-              os.remove(anydpi_fg)
-          anydpi_fg0 = os.path.join(res_dir, "drawable-anydpi-v24", "$ic_launcher_foreground__0.xml")
-          if os.path.exists(anydpi_fg0):
-              os.remove(anydpi_fg0)
+          bg_xml_dir = res_dir / "drawable"
+          bg_xml_dir.mkdir(parents=True, exist_ok=True)
+          (bg_xml_dir / "ic_launcher_background.xml").write_text(
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
+              '    <solid android:color="#ffffff" />\n'
+              '</shape>\n',
+              encoding="utf-8",
+          )
 
-          bg_xml_dir = os.path.join(res_dir, "drawable")
-          os.makedirs(bg_xml_dir, exist_ok=True)
-          with open(os.path.join(bg_xml_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-              f.write('<?xml version="1.0" encoding="utf-8"?>\n'
-                      '<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n'
-                      '    <solid android:color="#ffffff" />\n'
-                      '</shape>\n')
+          anydpi_dir = res_dir / "mipmap-anydpi-v26"
+          anydpi_dir.mkdir(parents=True, exist_ok=True)
+          adaptive_xml = (
+              '<?xml version="1.0" encoding="utf-8"?>\n'
+              '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+              '    <background android:drawable="@drawable/ic_launcher_background" />\n'
+              '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n'
+              '</adaptive-icon>\n'
+          )
+          (anydpi_dir / "ic_launcher.xml").write_text(adaptive_xml, encoding="utf-8")
+          (anydpi_dir / "ic_launcher_round.xml").write_text(adaptive_xml, encoding="utf-8")
 
-          # Crisp launch splash screens across all density/orientation buckets
+          # 6. Crisp dark launch splash screens across density/orientation buckets
           def save_splash(path, w, h):
-              os.makedirs(os.path.dirname(path), exist_ok=True)
+              path.parent.mkdir(parents=True, exist_ok=True)
               canvas = Image.new("RGB", (w, h), (9, 9, 11))
-              l_sz = max(96, int(min(w, h) * 0.36))
+              l_sz = max(96, int(min(w, h) * 0.32))
               s_logo = white_logo.resize((l_sz, l_sz), Image.Resampling.LANCZOS)
               canvas.paste(s_logo, ((w - l_sz) // 2, (h - l_sz) // 2), s_logo)
               canvas.save(path, "PNG")
 
-          save_splash(os.path.join(res_dir, "drawable", "splash.png"), 1080, 1920)
+          save_splash(res_dir / "drawable/splash.png", 1080, 1920)
           for bucket, (pw, ph) in [
               ("mdpi", (320, 480)),
               ("hdpi", (480, 800)),
@@ -122,49 +267,68 @@ jobs:
               ("xxhdpi", (960, 1600)),
               ("xxxhdpi", (1280, 1920)),
           ]:
-              save_splash(os.path.join(res_dir, f"drawable-port-{bucket}", "splash.png"), pw, ph)
-              save_splash(os.path.join(res_dir, f"drawable-land-{bucket}", "splash.png"), ph, pw)
+              save_splash(res_dir / f"drawable-port-{bucket}/splash.png", pw, ph)
+              save_splash(res_dir / f"drawable-land-{bucket}/splash.png", ph, pw)
           PY
 
-      - name: Build Android APK
+      - name: Build & verify Android Release APK
+        env:
+          ANDROID_SIGNING_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'androiddebugkey' }}
+          ANDROID_SIGNING_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD || 'android' }}
+          APK_SRC: /tmp/cap-build/android/app/build/outputs/apk/release/app-release.apk
         run: |
-          mkdir -p ~/.android
-          if [ -f ".github/android-debug.keystore" ]; then
-            cp ".github/android-debug.keystore" ~/.android/debug.keystore
-          else
-            keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            cp ~/.android/debug.keystore ".github/android-debug.keystore"
-          fi
           cd /tmp/cap-build/android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
+
+          test -f "$APK_SRC"
+
+          python3 - <<'PY'
+          import json, os, zipfile
+          with zipfile.ZipFile(os.environ["APK_SRC"]) as z:
+              names = z.namelist()
+              plugins = json.loads(z.read("assets/capacitor.plugins.json").decode("utf-8"))
+              plugin_names = [p.get("pkg") for p in plugins]
+              print("Registered Capacitor plugins:", plugin_names)
+              assert "@capacitor/app" in plugin_names, "Missing @capacitor/app plugin"
+              assert "@capacitor/browser" in plugin_names, "Missing @capacitor/browser plugin"
+              assert "@capacitor/share" in plugin_names, "Missing @capacitor/share plugin"
+              assert "@capacitor/filesystem" in plugin_names, "Missing @capacitor/filesystem plugin"
+              leftovers = [n for n in names if "ic_launcher_foreground.xml" in n or "$ic_launcher_foreground" in n]
+              assert not leftovers, f"Default vector launcher leftover found: {leftovers}"
+              assert "assets/public/index.html" in names, "Missing web assets"
+          PY
 
       - name: Package APK and update downloads/releases.json
+        env:
+          APK_VERSION: '1.0.0'
+          APK_CODE: ${{ github.run_number }}
         run: |
-          APK_SRC="/tmp/cap-build/android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_SRC="/tmp/cap-build/android/app/build/outputs/apk/release/app-release.apk"
           APK_DEST="downloads/solutions-sim-1.0.0.apk"
           mkdir -p downloads
           cp "$APK_SRC" "$APK_DEST"
 
-          SHA256=$(sha256sum "$APK_DEST" | awk '{print $1}')
-          SIZE=$(wc -c < "$APK_DEST" | tr -d ' ')
+          export APK_SHA256=$(sha256sum "$APK_DEST" | awk '{print $1}')
+          export APK_SIZE=$(wc -c < "$APK_DEST" | tr -d ' ')
 
-          python3 - <<PY
-          import json
+          python3 - <<'PY'
+          import json, os
           from datetime import date
           path = "downloads/releases.json"
           with open(path, "r", encoding="utf-8") as f:
               data = json.load(f)
-          ver = "1.0.0"
+          ver = os.environ["APK_VERSION"]
           data["version"] = ver
           data["updatedAt"] = date.today().isoformat()
           data["androidApk"]["available"] = True
           data["androidApk"]["version"] = ver
-          data["androidApk"]["build"] = int("${{ github.run_number }}")
+          data["androidApk"]["build"] = int(os.environ["APK_CODE"])
           data["androidApk"]["fileName"] = "solutions-sim-1.0.0.apk"
           data["androidApk"]["url"] = "downloads/solutions-sim-1.0.0.apk"
-          data["androidApk"]["sha256"] = "${SHA256}"
-          data["androidApk"]["sizeBytes"] = int("${SIZE}")
+          data["androidApk"]["sha256"] = os.environ["APK_SHA256"]
+          data["androidApk"]["sizeBytes"] = int(os.environ["APK_SIZE"])
           with open(path, "w", encoding="utf-8") as f:
               json.dump(data, f, ensure_ascii=False, indent=2)
               f.write("\n")
@@ -181,7 +345,7 @@ jobs:
         with:
           tag_name: latest-apk
           name: ".solutions — Android APK"
-          body: "Автоматическая сборка Android APK для .solutions — Brand Simulator."
+          body: "Автоматическая сборка Android APK для .solutions — Brand Simulator (v1.0.0 build #${{ github.run_number }})."
           files: downloads/solutions-sim-1.0.0.apk
           overwrite_files: true
 
@@ -194,6 +358,7 @@ jobs:
             git add .github/android-debug.keystore
           fi
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update Android APK build [skip ci]"
+            git commit -m "chore: update Android APK build #${{ github.run_number }} [skip ci]"
+            git pull --rebase origin main || true
             git push
           fi
