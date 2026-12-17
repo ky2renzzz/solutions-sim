@@ -4,7 +4,7 @@ const CACHE_NAME = 'solutions-sim-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './style.css?v=26',
+  './style.css?v=27',
   './data.js?v=14',
   './mascot.js?v=21',
   './snow.js?v=28',
