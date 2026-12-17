@@ -48,14 +48,10 @@ jobs:
 
       - name: Apply high-res app icon and splash screen
         run: |
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --break-system-packages -q pillow || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
           python3 - <<'PY'
           import os
-          try:
-              from PIL import Image
-          except ImportError:
-              import subprocess, sys
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pillow"])
-              from PIL import Image
+          from PIL import Image
 
           res_dir = "/tmp/cap-build/android/app/src/main/res"
           logo = Image.open("assets/logo-hd.png").convert("RGBA")
