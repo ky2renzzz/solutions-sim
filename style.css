@@ -5221,3 +5221,11 @@ body::after,
 .tab-window:not(.hidden):not(.is-leaving) .tab-glass-row {
   animation: none !important;
 }
+
+/* Prevent post-open flicker/re-animation on drawer and hub cards */
+#drawer-body.is-stagger > *,
+#drawer-body.is-stagger .d-item,
+#drawer-body.is-stagger .award-card,
+#drawer-body.is-stagger .hub-card {
+  animation: none !important;
+}

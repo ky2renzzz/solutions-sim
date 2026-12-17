@@ -46,18 +46,45 @@ jobs:
           npx cap init ".solutions" "solutions.sim.app" --web-dir www
           npx cap add android
 
-      - name: Apply app icon from assets/logo.webp
+      - name: Apply high-res app icon and splash screen
         run: |
-          if command -v convert >/dev/null 2>&1; then
-            RES_DIR="/tmp/cap-build/android/app/src/main/res"
-            for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
-              dir="${spec%%:*}"
-              sz="${spec##*:}"
-              mkdir -p "$RES_DIR/$dir"
-              convert assets/logo.webp -resize "${sz}x${sz}" "$RES_DIR/$dir/ic_launcher.png"
-              convert assets/logo.webp -resize "${sz}x${sz}" "$RES_DIR/$dir/ic_launcher_round.png"
-            done
-          fi
+          python3 - <<'PY'
+          import os
+          try:
+              from PIL import Image
+          except ImportError:
+              import subprocess, sys
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pillow"])
+              from PIL import Image
+
+          res_dir = "/tmp/cap-build/android/app/src/main/res"
+          logo = Image.open("assets/logo.webp").convert("RGBA")
+
+          # High-res launcher icons (dark #09090b background + crisp centered logo)
+          for folder, sz in [
+              ("mipmap-mdpi", 48),
+              ("mipmap-hdpi", 72),
+              ("mipmap-xhdpi", 96),
+              ("mipmap-xxhdpi", 144),
+              ("mipmap-xxxhdpi", 192),
+          ]:
+              out_dir = os.path.join(res_dir, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              bg = Image.new("RGBA", (sz, sz), (9, 9, 11, 255))
+              pad = max(4, int(sz * 0.16))
+              inner = logo.resize((sz - pad * 2, sz - pad * 2), Image.Resampling.LANCZOS)
+              bg.paste(inner, (pad, pad), inner)
+              bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+              bg.convert("RGB").save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+
+          # Crisp launch splash screen (1080x1920, #09090b background, centered 280px logo)
+          splash_dir = os.path.join(res_dir, "drawable")
+          os.makedirs(splash_dir, exist_ok=True)
+          splash = Image.new("RGB", (1080, 1920), (9, 9, 11))
+          s_logo = logo.resize((280, 280), Image.Resampling.LANCZOS)
+          splash.paste(s_logo, ((1080 - 280) // 2, (1920 - 280) // 2), s_logo)
+          splash.save(os.path.join(splash_dir, "splash.png"), "PNG")
+          PY
 
       - name: Build Android APK
         run: |
