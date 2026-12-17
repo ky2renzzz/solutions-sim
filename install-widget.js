@@ -7,6 +7,7 @@
 
   const ALLOWED_EXTENSIONS = new Set(['.apk', '.exe', '.msi', '.dmg', '.appimage', '.zip']);
   const CURRENT_APK_VERSION = '1.0.0';
+  const CURRENT_APK_BUILD = 0;
   const REMOTE_RELEASES_URL = 'https://ky2renzzz.github.io/solutions-sim/downloads/releases.json';
   const DEFAULT_RELEASES = {
     appName: '.solutions — Brand Simulator',
@@ -423,7 +424,9 @@
       const json = await res.json();
       const apk = json && json.androidApk;
       if (!apk || !apk.available || !apk.version || !apk.url) return;
-      if (compareVersions(apk.version, CURRENT_APK_VERSION) <= 0) return;
+      const verCmp = compareVersions(apk.version, CURRENT_APK_VERSION);
+      const remoteBuild = Number(apk.build) || 0;
+      if (verCmp < 0 || (verCmp === 0 && remoteBuild <= CURRENT_APK_BUILD)) return;
 
       const resolvedUrl = new URL(apk.url, REMOTE_RELEASES_URL).toString();
       showApkUpdateToast(apk.version, resolvedUrl, apk.sizeBytes);
