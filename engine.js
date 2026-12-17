@@ -5497,7 +5497,6 @@
         if (nextTab === 'game') {
           playSfx('drawerClose');
           hideModalSmooth(windows[prevTab]);
-          replayMainStageEntrance();
         } else {
           windows[prevTab].classList.remove('is-leaving', 'is-tab-switch');
           windows[prevTab].classList.add('hidden');
