@@ -4806,7 +4806,7 @@ body::after,
 
   .ob-tour-card {
     background: var(--card);
-    contain: layout style paint;
+    contain: layout style;
   }
 
   .ob-tour-spotlight {
