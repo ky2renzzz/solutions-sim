@@ -31,7 +31,6 @@
   let deferredInstallPrompt = null;
   let activeDownload = false;
   let releasesData = DEFAULT_RELEASES;
-  let currentPlatformTab = 'phone';
 
   const $ = (sel) => document.querySelector(sel);
 
@@ -259,78 +258,38 @@
     const body = $('#dl-platform-body');
     if (!body) return;
 
-    document.querySelectorAll('.dl-tab-btn').forEach((btn) => {
-      const active = btn.dataset.platform === currentPlatformTab;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
+    const apk = releasesData.androidApk || DEFAULT_RELEASES.androidApk;
+    const sizeStr = formatSize(apk.sizeBytes);
+    const hasApk = Boolean(apk.available && apk.url);
 
-    if (currentPlatformTab === 'phone') {
-      const apk = releasesData.androidApk || DEFAULT_RELEASES.androidApk;
-      const sizeStr = formatSize(apk.sizeBytes);
-      const hasApk = Boolean(apk.available && apk.url);
-
-      body.innerHTML = `
-        <div class="dl-card">
-          <div class="dl-card-head">
-            <div>
-              <div class="dl-card-title">.solutions для телефона</div>
-              <div class="dl-card-sub">${hasApk ? `Android ${apk.minAndroid || '8.0+'} · ${sizeStr || 'APK'}` : 'Android и iPhone · работает без интернета'}</div>
-            </div>
-            <span class="dl-badge is-ready">${hasApk ? 'APK' : 'Готово'}</span>
+    body.innerHTML = `
+      <div class="dl-card">
+        <div class="dl-card-head">
+          <div>
+            <div class="dl-card-title">.solutions для телефона</div>
+            <div class="dl-card-sub">${hasApk ? `Android ${apk.minAndroid || '8.0+'} · ${sizeStr || 'APK'}` : 'Android и iPhone · работает без интернета'}</div>
           </div>
-          ${dev.isIOS && hasApk ? '<p class="dl-note">На iPhone файлы .apk не открываются — установите игру через «На экран Домой».</p>' : ''}
-          <button type="button" id="dl-main-btn" class="btn-primary dl-action-btn">
-            ${hasApk ? `Скачать APK${sizeStr ? ' (' + sizeStr + ')' : ''}` : deferredInstallPrompt ? 'Установить на телефон' : 'Скачать на телефон'}
-          </button>
+          <span class="dl-badge is-ready">${hasApk ? 'APK' : 'Готово'}</span>
         </div>
-      `;
+        ${dev.isIOS && hasApk ? '<p class="dl-note">На iPhone файлы .apk не открываются — установите игру через «На экран Домой».</p>' : ''}
+        <button type="button" id="dl-main-btn" class="btn-primary dl-action-btn">
+          ${hasApk ? `Скачать APK${sizeStr ? ' (' + sizeStr + ')' : ''}` : deferredInstallPrompt ? 'Установить на телефон' : 'Скачать на телефон'}
+        </button>
+      </div>
+    `;
 
-      const btn = $('#dl-main-btn');
-      if (btn) {
-        btn.addEventListener('click', () => {
-          if (hasApk) downloadVerifiedFile(apk);
-          else installOnPhoneOrShowGuide();
-        });
-      }
-    } else {
-      const laptop = releasesData.laptop || DEFAULT_RELEASES.laptop;
-      const sizeStr = formatSize(laptop.sizeBytes);
-      const hasZip = Boolean(laptop.available && laptop.url);
-
-      body.innerHTML = `
-        <div class="dl-card">
-          <div class="dl-card-head">
-            <div>
-              <div class="dl-card-title">.solutions для ноутбука</div>
-              <div class="dl-card-sub">Windows, macOS и Linux · полный оффлайн-архив${sizeStr ? ' · ' + sizeStr : ''}</div>
-            </div>
-            <span class="dl-badge is-ready">ZIP</span>
-          </div>
-          <button type="button" id="dl-main-btn" class="btn-primary dl-action-btn">
-            Скачать на ноутбук${sizeStr ? ' (' + sizeStr + ')' : ''}
-          </button>
-        </div>
-      `;
-
-      const btn = $('#dl-main-btn');
-      if (btn) {
-        btn.addEventListener('click', () => {
-          if (hasZip) {
-            downloadVerifiedFile(laptop);
-          } else {
-            setStatus('Архив для ноутбука пока не прикреплён.', 'info');
-          }
-        });
-      }
+    const btn = $('#dl-main-btn');
+    if (btn) {
+      btn.addEventListener('click', () => {
+        if (hasApk) downloadVerifiedFile(apk);
+        else installOnPhoneOrShowGuide();
+      });
     }
   }
 
   function openModal() {
     const modal = $('#download-modal');
     if (!modal) return;
-    const dev = detectDevice();
-    currentPlatformTab = dev.isMobile ? 'phone' : 'laptop';
     setProgress(null);
     const statusEl = $('#dl-status-box');
     if (statusEl) statusEl.classList.add('hidden');
@@ -398,15 +357,6 @@
         if (e.target === modal) closeModal();
       });
     }
-
-    document.querySelectorAll('.dl-tab-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        currentPlatformTab = btn.dataset.platform === 'laptop' ? 'laptop' : 'phone';
-        const statusEl = $('#dl-status-box');
-        if (statusEl) statusEl.classList.add('hidden');
-        renderWidget();
-      });
-    });
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeModal();
