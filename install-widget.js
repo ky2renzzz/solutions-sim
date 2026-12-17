@@ -133,11 +133,32 @@
     bar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
   }
 
+  function triggerDirectDownload(url, fileName) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   async function downloadVerifiedFile(release) {
     if (activeDownload) return;
     const check = validateDownloadUrl(release.url);
     if (!check.ok) {
       setStatus('Файл недоступен для безопасного скачивания.', 'error');
+      return;
+    }
+
+    const safeName = sanitizeFileName(release.fileName, check.ext);
+
+    // On mobile browsers, hand off directly to Android/iOS DownloadManager to avoid 25 MB JS stream drops
+    if (detectDevice().isMobile) {
+      setProgress(100);
+      triggerDirectDownload(check.url, safeName);
+      setStatus(`Загрузка ${safeName} передана браузеру.`, 'ok');
+      setTimeout(() => setProgress(null), 1200);
       return;
     }
 
@@ -150,7 +171,7 @@
         method: 'GET',
         cache: 'no-store',
         credentials: check.sameOrigin ? 'same-origin' : 'omit',
-        redirect: 'error'
+        redirect: 'follow'
       });
 
       if (!response.ok) {
@@ -219,7 +240,14 @@
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
       setStatus(`Готово! Файл ${safeName} сохранён на устройство.`, 'ok');
     } catch (err) {
-      setStatus(err.message || 'Не удалось скачать файл', 'error');
+      const msg = String((err && err.message) || '');
+      const isStreamOrNetErr = err && (err.name === 'TypeError' || /network|fetch|aborted|load/i.test(msg));
+      if (isStreamOrNetErr) {
+        triggerDirectDownload(check.url, safeName);
+        setStatus(`Загрузка ${safeName} передана браузеру.`, 'ok');
+      } else {
+        setStatus(msg || 'Не удалось скачать файл', 'error');
+      }
     } finally {
       activeDownload = false;
       setTimeout(() => setProgress(null), 1000);
