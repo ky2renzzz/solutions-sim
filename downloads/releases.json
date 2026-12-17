@@ -4,12 +4,12 @@
   "updatedAt": "2026-12-17",
   "publisher": ".solutions",
   "androidApk": {
-    "available": false,
+    "available": true,
     "version": "1.0.0",
     "fileName": "solutions-sim-1.0.0.apk",
     "url": "downloads/solutions-sim-1.0.0.apk",
-    "sha256": "",
-    "sizeBytes": 0,
+    "sha256": "527a3b0f5feb5f89c9a2f05b786508104ba609830ebe4c6ef97b82b1c356e23e",
+    "sizeBytes": 24337240,
     "minAndroid": "8.0+"
   }
 }
