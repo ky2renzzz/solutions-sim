@@ -257,6 +257,12 @@
     }
   ];
 
+  const isMobilePerfEnv = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
+  const lottieRenderer = () => (isMobilePerfEnv ? 'canvas' : 'svg');
+  if (isMobilePerfEnv && window.lottie && typeof window.lottie.setQuality === 'function') {
+    try { window.lottie.setQuality('low'); } catch (_) {}
+  }
+
   let tourActive = false;
   let tourIdx = 0;
   let tourUpdateTimer = null;
@@ -286,7 +292,7 @@
       if (!tourActive || tourEmojiKey !== key) return;
       tourEmojiAnim = window.lottie.loadAnimation({
         container: box,
-        renderer: 'svg',
+        renderer: lottieRenderer(),
         loop: true,
         autoplay: true,
         animationData: tourEmojiCache[key]
@@ -542,7 +548,7 @@
       }
       onboardStickerAnim = window.lottie.loadAnimation({
         container: box,
-        renderer: 'svg',
+        renderer: lottieRenderer(),
         loop: true,
         autoplay: true,
         animationData: onboardStickerJson
@@ -971,7 +977,7 @@
     try {
       arenaFxAnim = window.lottie.loadAnimation({
         container: el,
-        renderer: 'svg',
+        renderer: lottieRenderer(),
         loop: false,
         autoplay: true,
         ...lottieSourceOpts(name)
@@ -1509,7 +1515,7 @@
             if (tourEmojiCache.tour_load) {
               window.lottie.loadAnimation({
                 container: loadBox,
-                renderer: 'svg',
+                renderer: lottieRenderer(),
                 loop: true,
                 autoplay: true,
                 animationData: tourEmojiCache.tour_load
@@ -1688,7 +1694,7 @@
         }
         drawerHeroAnim = window.lottie.loadAnimation({
           container: animBox,
-          renderer: 'svg',
+          renderer: lottieRenderer(),
           loop: true,
           autoplay: true,
           ...lottieSourceOpts(cfg.lottie)
@@ -3755,7 +3761,7 @@
       }
       passportLottieAnim = window.lottie.loadAnimation({
         container: box,
-        renderer: 'svg',
+        renderer: lottieRenderer(),
         loop: true,
         autoplay: true,
         animationData: animData
@@ -4225,7 +4231,7 @@
           if (tourEmojiCache.tour_load) {
             loadAnim = window.lottie.loadAnimation({
               container: iconBox,
-              renderer: 'svg',
+              renderer: lottieRenderer(),
               loop: true,
               autoplay: true,
               animationData: tourEmojiCache.tour_load
@@ -4896,7 +4902,7 @@
       if (window.lottie) {
         awardLottieAnim = window.lottie.loadAnimation({
           container: box,
-          renderer: 'svg',
+          renderer: lottieRenderer(),
           loop: true,
           autoplay: true,
           animationData: activeAwardAnimData
@@ -5223,7 +5229,7 @@
       if (backdrop) { backdrop.style.top = hh; }
     }
     sync();
-    new ResizeObserver(sync).observe(document.body);
+    if (header) new ResizeObserver(sync).observe(header);
   })();
   (function installMomentumScroll() {
     let vel = 0, lastY = 0, rafId = null, touching = false;
@@ -5271,9 +5277,9 @@
         spec.dockHost.innerHTML = '';
         dockLottieAnims[tabId] = window.lottie.loadAnimation({
           container: spec.dockHost,
-          renderer: 'svg',
+          renderer: lottieRenderer(),
           loop: !isMobilePerf,
-          autoplay: true,
+          autoplay: !isMobilePerf,
           ...lottieSourceOpts(spec.name)
         });
       });
@@ -5485,7 +5491,7 @@
           spec.host.innerHTML = '';
           lottieAnims[tabId] = window.lottie.loadAnimation({
             container: spec.host,
-            renderer: 'svg',
+            renderer: lottieRenderer(),
             loop: true,
             autoplay: true,
             ...lottieSourceOpts(spec.name)

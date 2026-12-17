@@ -14,10 +14,22 @@
   const tabWinTea = document.getElementById('tab-window-tea');
   const tabWinContact = document.getElementById('tab-window-contact');
   const drawerPanelEl = document.getElementById('drawer-panel');
+  const modalEls = [
+    'setup-modal',
+    'ob-ask-modal',
+    'ob-brief-modal',
+    'passport-modal',
+    'download-modal',
+    'event-modal',
+    'award-sticker-modal'
+  ].map((id) => document.getElementById(id));
   const isMascotObscured = () => {
     if (tabWinTea && !tabWinTea.classList.contains('hidden')) return true;
     if (tabWinContact && !tabWinContact.classList.contains('hidden')) return true;
     if (window.innerWidth <= 980 && drawerPanelEl && !drawerPanelEl.classList.contains('hidden')) return true;
+    for (let i = 0; i < modalEls.length; i++) {
+      if (modalEls[i] && !modalEls[i].classList.contains('hidden')) return true;
+    }
     return false;
   };
 
@@ -26,7 +38,7 @@
   const H = 238;
   const isCoarsePointer = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   const dpr = isCoarsePointer
-    ? Math.min(window.devicePixelRatio || 1, 2)
+    ? Math.min(window.devicePixelRatio || 1, 1.5)
     : Math.min(Math.max(window.devicePixelRatio || 1, 3), 5);
   canvas.width = W * dpr;
   canvas.height = H * dpr;
@@ -1200,12 +1212,14 @@
       return;
     }
     const rawDt = (now - lastTime) / 1000;
-    if (isCoarsePointer && rawDt < 0.022) {
-      if (!document.hidden) {
-        rafId = requestAnimationFrame(render);
-      } else {
-        rafId = 0;
-      }
+    if (isCoarsePointer && rawDt < 0.032) {
+      setTimeout(() => {
+        if (!document.hidden) {
+          rafId = requestAnimationFrame(render);
+        } else {
+          rafId = 0;
+        }
+      }, 16);
       return;
     }
     const dt = Math.min(0.033, rawDt);

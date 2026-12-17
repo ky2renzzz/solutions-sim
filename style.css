@@ -4790,9 +4790,37 @@ body::after,
   .audio-popover,
   .stat-tile,
   .stage-tracker.open .st-steps,
+  .tab-toast,
+  .fx-toast,
+  .drawer-fx-toast,
+  .ob-tour-card,
+  .ob-ask-card,
+  .ob-brief-card,
+  .passport-card,
+  .setup-card,
+  .dl-modal-card,
   .award-toast {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+  }
+
+  .ob-tour-card {
+    background: var(--card);
+    contain: layout style paint;
+  }
+
+  .ob-tour-spotlight {
+    box-shadow: 0 0 0 9999px rgba(6, 7, 10, 0.72);
+    transition: top 0.18s ease-out, left 0.18s ease-out, width 0.18s ease-out, height 0.18s ease-out, opacity 0.18s ease-out;
+  }
+
+  [data-theme="light"] .ob-tour-spotlight {
+    box-shadow: 0 0 0 9999px rgba(10, 12, 16, 0.56);
+  }
+
+  .audio-popover,
+  .audio-popover:not(.hidden) {
+    filter: none !important;
   }
 
   .header {
@@ -4845,8 +4873,18 @@ body::after,
   .mascot-arena,
   .d-item,
   .award-card,
-  .hub-card {
+  .hub-card,
+  .sim-modal-card {
     contain: layout style;
+  }
+
+  @media (hover: none) {
+    .hub-card:hover,
+    .menu-btn:hover,
+    .stat-tile:hover,
+    .btn:hover {
+      transform: none;
+    }
   }
 
   .drawer-panel {

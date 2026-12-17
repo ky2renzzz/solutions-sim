@@ -25,9 +25,26 @@
   const isMobileLike = () => isCoarse || window.innerWidth <= 768;
   const tabWinTea = document.getElementById('tab-window-tea');
   const tabWinContact = document.getElementById('tab-window-contact');
-  const isTabCovering = () =>
-    (tabWinTea && !tabWinTea.classList.contains('hidden')) ||
-    (tabWinContact && !tabWinContact.classList.contains('hidden'));
+  const drawerPanelEl = document.getElementById('drawer-panel');
+  const modalEls = [
+    'setup-modal',
+    'ob-ask-modal',
+    'ob-brief-modal',
+    'passport-modal',
+    'download-modal',
+    'event-modal',
+    'award-sticker-modal',
+    'ob-tour-overlay'
+  ].map((id) => document.getElementById(id));
+  const isTabCovering = () => {
+    if (tabWinTea && !tabWinTea.classList.contains('hidden')) return true;
+    if (tabWinContact && !tabWinContact.classList.contains('hidden')) return true;
+    if (window.innerWidth <= 640 && drawerPanelEl && !drawerPanelEl.classList.contains('hidden')) return true;
+    for (let i = 0; i < modalEls.length; i++) {
+      if (modalEls[i] && !modalEls[i].classList.contains('hidden')) return true;
+    }
+    return false;
+  };
   let W = window.innerWidth;
   let H = window.innerHeight;
   let dpr = isMobileLike() ? 1 : Math.min(window.devicePixelRatio || 1, 2);
@@ -47,7 +64,7 @@
 
   const flakes = [];
   const targetCount = () => (isMobileLike()
-    ? Math.min(28, Math.max(16, Math.floor(W / 20)))
+    ? Math.min(16, Math.max(10, Math.floor(W / 28)))
     : Math.min(105, Math.max(50, Math.floor(W / 14))));
 
   function spawnFlake(randomY = false) {
@@ -86,15 +103,17 @@
       return;
     }
     const rawDt = (now - lastTime) / 1000;
-    if (mobile && rawDt < 0.032) {
-      if (!document.hidden) {
-        snowRafId = requestAnimationFrame(tick);
-      } else {
-        snowRafId = 0;
-      }
+    if (mobile && rawDt < 0.04) {
+      setTimeout(() => {
+        if (!document.hidden) {
+          snowRafId = requestAnimationFrame(tick);
+        } else {
+          snowRafId = 0;
+        }
+      }, 24);
       return;
     }
-    const dt = Math.min(0.05, rawDt);
+    const dt = Math.min(0.06, rawDt);
     lastTime = now;
 
     const desired = targetCount();
@@ -103,6 +122,7 @@
 
     const light = isLightTheme();
     ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = light ? '#ffffff' : '#f5faff';
 
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
@@ -118,21 +138,23 @@
         continue;
       }
 
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-      if (light) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`;
+      ctx.globalAlpha = f.opacity;
+      if (mobile) {
+        const s = f.r * 2;
+        ctx.fillRect(f.x - f.r, f.y - f.r, s, s);
+      } else {
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
-        if (!mobile && f.r > 1.25) {
-          ctx.strokeStyle = `rgba(140, 178, 218, ${f.opacity * 0.42})`;
+        if (light && f.r > 1.25) {
+          ctx.globalAlpha = f.opacity * 0.42;
+          ctx.strokeStyle = '#8cb2da';
           ctx.lineWidth = 0.6;
           ctx.stroke();
         }
-      } else {
-        ctx.fillStyle = `rgba(245, 250, 255, ${f.opacity})`;
-        ctx.fill();
       }
     }
+    ctx.globalAlpha = 1;
 
     if (!document.hidden) {
       snowRafId = requestAnimationFrame(tick);
