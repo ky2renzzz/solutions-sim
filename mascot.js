@@ -1212,14 +1212,12 @@
       return;
     }
     const rawDt = (now - lastTime) / 1000;
-    if (isCoarsePointer && rawDt < 0.032) {
-      setTimeout(() => {
-        if (!document.hidden) {
-          rafId = requestAnimationFrame(render);
-        } else {
-          rafId = 0;
-        }
-      }, 16);
+    if (isCoarsePointer && rawDt < 0.015) {
+      if (!document.hidden) {
+        rafId = requestAnimationFrame(render);
+      } else {
+        rafId = 0;
+      }
       return;
     }
     const dt = Math.min(0.033, rawDt);

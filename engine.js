@@ -258,10 +258,7 @@
   ];
 
   const isMobilePerfEnv = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
-  const lottieRenderer = () => (isMobilePerfEnv ? 'canvas' : 'svg');
-  if (isMobilePerfEnv && window.lottie && typeof window.lottie.setQuality === 'function') {
-    try { window.lottie.setQuality('low'); } catch (_) {}
-  }
+  const lottieRenderer = () => 'svg';
 
   let tourActive = false;
   let tourIdx = 0;

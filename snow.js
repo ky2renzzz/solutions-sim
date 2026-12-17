@@ -103,14 +103,12 @@
       return;
     }
     const rawDt = (now - lastTime) / 1000;
-    if (mobile && rawDt < 0.04) {
-      setTimeout(() => {
-        if (!document.hidden) {
-          snowRafId = requestAnimationFrame(tick);
-        } else {
-          snowRafId = 0;
-        }
-      }, 24);
+    if (mobile && rawDt < 0.030) {
+      if (!document.hidden) {
+        snowRafId = requestAnimationFrame(tick);
+      } else {
+        snowRafId = 0;
+      }
       return;
     }
     const dt = Math.min(0.06, rawDt);
