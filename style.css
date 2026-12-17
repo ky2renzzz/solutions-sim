@@ -5212,3 +5212,12 @@ body::after,
   color: var(--text);
   flex-shrink: 0;
 }
+
+/* Prevent post-open flicker/re-animation inside tab windows */
+.tab-window:not(.hidden):not(.is-leaving) .tab-sticker-float,
+.tab-window:not(.hidden):not(.is-leaving) .tab-window-lead,
+.tab-window:not(.hidden):not(.is-leaving) .tab-section,
+.tab-window:not(.hidden):not(.is-leaving) .tab-widget-link,
+.tab-window:not(.hidden):not(.is-leaving) .tab-glass-row {
+  animation: none !important;
+}

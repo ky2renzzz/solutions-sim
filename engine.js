@@ -3178,10 +3178,7 @@
     });
   }
 
-  $('#btn-theme').addEventListener('click', () => {
-    const h = document.documentElement;
-    h.setAttribute('data-theme', h.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
-  });
+  document.documentElement.setAttribute('data-theme', 'dark');
 
   // ── ENDINGS + DYNAMIC .SOLUTIONS PASSPORT ─────────────────────────────
   function resolveEnding(s = state) {
