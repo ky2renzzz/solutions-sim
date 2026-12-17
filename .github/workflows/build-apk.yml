@@ -154,7 +154,7 @@ jobs:
           if "signingConfigs {" not in gradle:
               gradle = gradle.replace("    buildTypes {", signing_block, 1)
           gradle = re.sub(
-              r"(release\s*\{)",
+              r"(buildTypes\s*\{\s*\n\s*release\s*\{)",
               r"\1\n            signingConfig signingConfigs.release",
               gradle,
               count=1,
