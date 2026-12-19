@@ -23,8 +23,8 @@
     'event-modal'
   ].map((id) => document.getElementById(id));
   const isMascotObscured = () => {
-    if (tabWinTea && !tabWinTea.classList.contains('hidden')) return true;
-    if (tabWinContact && !tabWinContact.classList.contains('hidden')) return true;
+    if (tabWinTea && !tabWinTea.classList.contains('hidden') && !tabWinTea.classList.contains('is-leaving')) return true;
+    if (tabWinContact && !tabWinContact.classList.contains('hidden') && !tabWinContact.classList.contains('is-leaving')) return true;
     if (window.innerWidth <= 980 && drawerPanelEl && !drawerPanelEl.classList.contains('hidden')) return true;
     for (let i = 0; i < modalEls.length; i++) {
       if (modalEls[i] && !modalEls[i].classList.contains('hidden')) return true;

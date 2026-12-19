@@ -4921,6 +4921,12 @@
         if (nextTab === 'game') {
           playSfx('drawerClose');
           hideModalSmooth(windows[prevTab]);
+          const stage = $('.main-stage');
+          if (stage) {
+            stage.classList.remove('is-tab-return');
+            void stage.offsetWidth;
+            stage.classList.add('is-tab-return');
+          }
         } else {
           if (windows[prevTab]._hideTimer) {
             clearTimeout(windows[prevTab]._hideTimer);

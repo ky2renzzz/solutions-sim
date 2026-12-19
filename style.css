@@ -500,6 +500,11 @@ body {
   gap: 18px;
 }
 
+.main-stage.is-tab-return {
+  will-change: transform, opacity;
+  animation: tabPageIn 0.22s var(--ease) both;
+}
+
 .radial-grid {
   position: relative;
   z-index: 2;
