@@ -1,16 +1,16 @@
 /* .solutions — Safe Offline Service Worker */
-const CACHE_NAME = 'solutions-sim-v10';
+const CACHE_NAME = 'solutions-sim-v11';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './style.css?v=35',
-  './data.js?v=18',
+  './data.js?v=19',
   './mascot.js?v=21',
   './snow.js?v=28',
   './ny-decor.js?v=2',
   './sound.js?v=2',
-  './engine.js?v=44',
+  './engine.js?v=45',
   './install-widget.js?v=5',
   './manifest.webmanifest',
   './assets/logo.webp',

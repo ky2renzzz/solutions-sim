@@ -686,8 +686,10 @@
     // Лимитированная
     if (f.includes('cult_phantom')) unlockAchievement('ach_phantom_award');
     if (f.includes('museum_collab')) unlockAchievement('ach_museum_garage');
+    if (f.includes('invested_buyout')) unlockAchievement('ach_investor_buyout');
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     if (state.won && state.day * 3 <= targetDays * 2) unlockAchievement('ach_speedrun_season');
+    if (state.won && (state.overtimeDays || 0) > 0) unlockAchievement('ach_overtime_win');
     if (state.quality >= 85 && state.loyalty >= 85) unlockAchievement('ach_clean_rep');
     // Топ
     if (state.won) unlockAchievement('ach_icon');
@@ -699,11 +701,13 @@
     if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
     if (f.includes('refused_bank')) unlockAchievement('ach_refused_bank');
     if (f.includes('press_shadow')) unlockAchievement('ach_press_shadow');
+    if (f.includes('manifesto_kept')) unlockAchievement('ach_manifesto_kept');
     if ((state.sys.qualityStreak || 0) >= 3) unlockAchievement('ach_quality_streak');
     if ((state.sys.botsBanned || 0) >= 1) unlockAchievement('ach_bot_hunter');
     // Средняя
     if ((state.sys.factoriesUsed || []).length >= 2) unlockAchievement('ach_multi_factory');
     if (f.includes('press_cover')) unlockAchievement('ach_press_cover');
+    if (f.includes('retail_sellout')) unlockAchievement('ach_retail_sellout');
     if ((state.sys.factoriesUsed || []).includes('spb_atelier')) unlockAchievement('ach_spb_craft');
     if (f.includes('office_meme')) unlockAchievement('ach_office_meme');
     if (f.includes('strict_nda')) unlockAchievement('ach_strict_nda');
@@ -798,6 +802,11 @@
     if (s.flags.includes('mainstream_icon')) { branchMult *= 1.15; branchParts.push('мейнстрим'); }
     if (s.flags.includes('refused_bank') && drop.formatId === 'hunt') { branchMult *= 1.08; branchParts.push('независимость+охота'); }
     if (s.flags.includes('press_cover')) { branchMult *= 1.06; branchParts.push('обложка прессы'); }
+    if (s.flags.includes('digital_3d_collab') && (drop.formatId === 'hunt' || drop.prodId === 'memo_box')) { branchMult *= 1.08; branchParts.push('3D-коллаб'); }
+    if (s.flags.includes('atelier_signed') && drop.prodId === 'vorot_parka') { branchMult *= 1.08; branchParts.push('ателье-роспись'); }
+    if (s.flags.includes('retail_sellout')) { branchMult *= 1.12; branchParts.push('сеть MATCHBOX'); }
+    if (s.flags.includes('manifesto_kept')) { branchMult *= 1.07; branchParts.push('верность коду'); }
+    if (s.flags.includes('invested_buyout')) { branchMult *= 1.08; branchParts.push('суверенитет'); }
     if (branchParts.length) factors.push({ label: branchParts.join(', '), tag: 'ветки', mult: branchMult });
     const strat = getBrandStrategy(s);
     if (Math.abs(strat.demandMult - 1) > 0.01) {
@@ -3766,7 +3775,11 @@
     const nick = state.profile?.nickname || 'ANON';
     const surname = (state.profile?.surname || '').trim();
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    const timeStatus = state.day <= targetDays ? 'В СРОК' : `ПРОСРОЧКА +${state.day - targetDays}`;
+    const timeStatus = state.day <= targetDays
+      ? 'В СРОК'
+      : (state.overtimeDays || 0) > 0
+        ? `ОВЕРТАЙМ +${state.day - targetDays}`
+        : `ПРОСРОЧКА +${state.day - targetDays}`;
 
     const t = ending.theme;
     modal.style.setProperty('--pp-bg', t.bg);

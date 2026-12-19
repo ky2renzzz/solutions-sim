@@ -230,17 +230,23 @@ window.SOLUTIONS_DATA = {
   visibleFlags: {
     manifesto_cult: 'Тон: чистый культ',
     manifesto_tech: 'Тон: инженерия',
+    manifesto_kept: 'Верность манифесту',
+    manifesto_pivoted: 'Смена курса',
     office_meme: 'Офисный клерк',
     strict_nda: 'Закрытый цех',
     took_bank_b2b: 'Корпоративный контракт',
     refused_bank: 'Независимый',
     press_cover: 'Обложка прессы',
     press_shadow: 'Тень сцены',
+    zine_archive: 'Архивный зин',
+    fashion_week: 'Показ Недели моды',
     atelier_signed: 'Ателье-подпись',
     digital_3d_collab: '3D-коллаб',
     china_ykk_paid: 'Фурнитура YKK',
+    china_cheap_zip: 'Экономия в цеху',
     china_burned: 'Шрам Шэньчжэня',
     invested: 'Венчурный кэш',
+    invested_buyout: 'Выкуп доли',
     retail_sellout: 'Массовый ритейл',
     museum_collab: 'Музей «Гараж»',
     mainstream_icon: 'Forbes 30 до 30',
@@ -767,25 +773,86 @@ window.SOLUTIONS_DATA = {
         {
           title: 'Выкупить 12% доли обратно и вернуть полную свободу',
           fx: { cash: -720000, loyalty: 10, quality: 6, dna: { underground: 10, craft: 6 } },
-          clearFlag: 'invested'
+          clearFlag: 'invested',
+          setFlag: 'invested_buyout'
         }
       ]
     },
     {
       id: 'ev_manifesto_echo',
       priority: 53,
-      condition: (s) => (s.flags.includes('manifesto_cult') || s.flags.includes('manifesto_tech')) && s.stageIdx >= 2 && s.dropsCount >= 4,
+      condition: (s) => (s.flags.includes('manifesto_cult') || s.flags.includes('manifesto_tech')) && s.stageIdx >= 2 && s.dropsCount >= 4 && !s.flags.includes('manifesto_kept') && !s.flags.includes('manifesto_pivoted'),
       tag: 'Код бренда',
       title: 'Сцена сверяет .solutions с вашим стартовым манифестом',
       desc: 'Подписчики вспоминают первые обещания бренда. Подтвердить изначальный курс лимитной серией или переключиться на широкую волну?',
       choices: [
         {
           title: 'Подтвердить стартовый курс капсулой для ядра',
-          fx: { cash: -60000, loyalty: 8, quality: 6, hype: 4, dna: { craft: 6, underground: 6 } }
+          fx: { cash: -60000, loyalty: 8, quality: 6, hype: 4, dna: { craft: 6, underground: 6 } },
+          setFlag: 'manifesto_kept'
         },
         {
           title: 'Обновить курс и поймать новую аудиторию',
-          fx: { hype: 12, loyalty: -6, dna: { media: 8, underground: -6 } }
+          fx: { hype: 12, loyalty: -6, dna: { media: 8, underground: -6 } },
+          setFlag: 'manifesto_pivoted'
+        }
+      ]
+    },
+    {
+      id: 'ev_underground_zine',
+      priority: 61,
+      condition: (s) => s.flags.includes('press_shadow') && s.stageIdx >= 2 && !s.flags.includes('zine_archive'),
+      tag: 'Самиздат',
+      title: 'Независимый печатный зин просит архивные лекала для номера',
+      desc: 'Редакция без рекламы и тиражом 300 экземпляров хочет задокументировать историю .solutions на бумаге.',
+      choices: [
+        {
+          title: 'Передать эскизы и анонимный манифест',
+          fx: { cash: -40000, loyalty: 10, quality: 5, hype: 6, dna: { underground: 10, craft: 6 } },
+          setFlag: 'zine_archive'
+        },
+        {
+          title: 'Сохранить полную секретность без публикаций',
+          fx: { loyalty: 4, dna: { underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_fashion_week',
+      priority: 61,
+      condition: (s) => s.flags.includes('press_cover') && s.stageIdx >= 2 && !s.flags.includes('fashion_week'),
+      tag: 'Подиум',
+      title: 'Приглашение на закрытый показ Недели моды',
+      desc: 'После обложки в прессе организаторы дают слот в расписании. Громкий арт-перформанс или строгий шоурум для байеров?',
+      choices: [
+        {
+          title: 'Устроить перформанс-показ и собрать весь медиа-шум',
+          fx: { cash: -140000, hype: 15, burnout: 10, dna: { avantgarde: 10, media: 10 } },
+          setFlag: 'fashion_week'
+        },
+        {
+          title: 'Открыть камерный шоурум для байеров и прессы',
+          fx: { cash: 180000, quality: 6, loyalty: -3, dna: { craft: 6, media: 4 } },
+          setFlag: 'fashion_week'
+        }
+      ]
+    },
+    {
+      id: 'ev_retail_backlash',
+      priority: 65,
+      condition: (s) => s.flags.includes('retail_sellout') && (s.flags.includes('refused_bank') || (s.brand?.dna?.underground || 0) >= 60),
+      tag: 'Конфликт курса',
+      title: 'Ядро комьюнити возмущено полками .solutions в сети MATCHBOX',
+      desc: 'После обещаний независимости вещи бренда появились рядом с масс-маркетом. Вернуть эксклюзивность или защитить масштаб?',
+      choices: [
+        {
+          title: 'Выкупить остатки с полок и закрыть серию как архив',
+          fx: { cash: -150000, loyalty: 12, hype: 4, dna: { underground: 10 } },
+          clearFlag: 'retail_sellout'
+        },
+        {
+          title: 'Оставить полки в сети — бренду нужен масштаб',
+          fx: { cash: 160000, loyalty: -10, hype: 6, dna: { media: 8, underground: -10 } }
         }
       ]
     },
@@ -1117,6 +1184,54 @@ window.SOLUTIONS_DATA = {
       match: (s) => s.won && s.flags.includes('took_bank_b2b') && s.flags.includes('cult_phantom')
     },
     {
+      id: 'venture_empire',
+      code: 'END-16 // ВЕНЧУР',
+      title: 'Венчурная машина',
+      rank: 'VENTURE CEO',
+      stamp: 'FUNDED SCALE',
+      tier: 'good',
+      priority: 87,
+      desc: 'Инвестиции фонда, агрессивный рост и выход на миллионные обороты. Бренд вырос в индустриального игрока.',
+      theme: { bg: '#131720', card: '#1c2331', ink: '#edf3fc', muted: '#8ca0bd', accent: '#60a5fa', foil: '#2b4d82' },
+      match: (s) => s.won && s.flags.includes('invested') && s.cash >= 4000000
+    },
+    {
+      id: 'retail_mogul',
+      code: 'END-17 // РИТЕЙЛ',
+      title: 'Федеральная витрина',
+      rank: 'RETAIL NETWORK',
+      stamp: '40 STORES',
+      tier: 'good',
+      priority: 85,
+      desc: 'Вещи .solutions встали на полки 40 магазинов MATCHBOX по всей стране — масштаб победил камерность.',
+      theme: { bg: '#1a1518', card: '#261e22', ink: '#f8eff3', muted: '#b59ba6', accent: '#f472b6', foil: '#7c2d56' },
+      match: (s) => s.won && s.flags.includes('retail_sellout')
+    },
+    {
+      id: 'independent_rebel',
+      code: 'END-18 // СУВЕРЕНИТЕТ',
+      title: 'Выкупленная свобода',
+      rank: 'SOVEREIGN FOUNDER',
+      stamp: 'BOUGHT BACK',
+      tier: 'rare',
+      priority: 89,
+      desc: 'Вы взяли топливо у венчурного фонда, выросли и выкупили долю обратно — финал полностью принадлежит основателю.',
+      theme: { bg: '#111917', card: '#182522', ink: '#eaf7f3', muted: '#88afa5', accent: '#34d399', foil: '#17664a' },
+      match: (s) => s.won && s.flags.includes('invested_buyout')
+    },
+    {
+      id: 'overtime_clutch',
+      code: 'END-19 // ОВЕРТАЙМ',
+      title: 'Победа в дополнительное время',
+      rank: 'OVERTIME CLUTCH',
+      stamp: 'OVERTIME',
+      tier: 'simple',
+      priority: 56,
+      desc: (s) => `Сезон продлён на овертайм и закрыт на ${s.day}-й день — команда дожала все 4 этапа вопреки дедлайну.`,
+      theme: { bg: '#1b1712', card: '#272119', ink: '#f6efe4', muted: '#ad9c84', accent: '#f59e0b', foil: '#784c0c' },
+      match: (s) => s.won && (s.overtimeDays || 0) > 0
+    },
+    {
       id: 'speedrun_legend',
       code: 'END-06 // СПИДРАН',
       title: 'Молниеносный прорыв',
@@ -1213,14 +1328,38 @@ window.SOLUTIONS_DATA = {
 
   achievements: [
     { id: 'ach_phantom_award', title: 'Фантом премии', desc: 'Отправить курьера на мопеде на премию Forbes вместо себя.', reward: '+8% Хайп', fx: { hype: 8 }, rank: 'limited' },
-    { id: 'ach_museum_garage', title: 'Капсула «Гаража»', desc: 'Отказать банку и выпустить лимитную капсулу с Музеем «Гараж».', reward: '+6% Качество', fx: { quality: 6 }, rank: 'top' },
+    { id: 'ach_museum_garage', title: 'Капсула «Гаража»', desc: 'Отказать корпорациям и выпустить лимитную капсулу с Музеем «Гараж».', reward: '+6% Качество', fx: { quality: 6 }, rank: 'top' },
+    { id: 'ach_investor_buyout', title: 'Выкуп свободы', desc: 'Выкупить долю венчурного фонда обратно и вернуть 100% независимость.', reward: '+6% Комьюнити', fx: { loyalty: 6 }, rank: 'limited' },
     { id: 'ach_speedrun_season', title: 'Спринт сезона', desc: 'Пройти все 4 этапа и победить, уложившись в две трети дедлайна.', reward: 'Статус легенды', fx: {}, rank: 'top' },
     { id: 'ach_clean_rep', title: 'Чистая репутация', desc: 'Удержать Качество ≥85% и Комьюнити ≥85%.', reward: '+100k ₽', fx: { cash: 100000 }, rank: 'good' },
     { id: 'ach_icon', title: 'Икона .somewhere', desc: 'Пройти все 4 этапа развития .solutions.', reward: 'Легенда сцены', fx: {}, rank: 'limited' },
     { id: 'ach_forbes', title: 'Номинант Forbes', desc: 'Пройти медиа-кульминацию бренда в Forbes и ТОП50.', reward: 'Статус индустрии', fx: {}, rank: 'top' },
+    { id: 'ach_atelier_artist', title: 'Ателье-подпись', desc: 'Пригласить художника для ручной росписи лимитированной партии.', reward: '+4% Качество', fx: { quality: 4 }, rank: 'top' },
     { id: 'ach_cash_millionaire', title: 'Кэш-резерв 5M', desc: 'Накопить 5 000 000 ₽ на счёте бренда.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
     { id: 'ach_hype_95', title: 'Абсолютный шум', desc: 'Разогнать Хайп до 95% и выше.', reward: '+4% Комьюнити', fx: { loyalty: 4 }, rank: 'good' },
+    { id: 'ach_moped_cult', title: 'Мопедный культ', desc: 'Доставить 250+ заказов фирменными мопедами.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
+    { id: 'ach_refused_bank', title: 'Чистый тон', desc: 'Публично отказать ihavefabrics и сохранить независимость бренда.', reward: '+4% Комьюнити', fx: { loyalty: 4 }, rank: 'good' },
+    { id: 'ach_press_shadow', title: 'Тень сцены', desc: 'Отказаться от глянца и остаться в андеграунде.', reward: '+4% Хайп', fx: { hype: 4 }, rank: 'good' },
     { id: 'ach_quality_streak', title: 'Трижды безупречно', desc: 'Выпустить 3 дропа подряд с качеством ≥80%.', reward: '+5% Качество', fx: { quality: 5 }, rank: 'medium' },
-    { id: 'ach_moped_cult', title: 'Мопедный культ', desc: 'Доставить 250+ заказов фирменными мопедами.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' }
+    { id: 'ach_bot_hunter', title: 'Охотник на ботов', desc: 'Успешно остановить атаку ботов-перекупщиков.', reward: '+40k ₽', fx: { cash: 40000 }, rank: 'good' },
+    { id: 'ach_cult_price', title: 'Культ-прайс', desc: 'Продать лимитный дроп по высокой цене без потери доверия.', reward: '+4% Хайп', fx: { hype: 4 }, rank: 'good' },
+    { id: 'ach_multi_factory', title: 'Гибкий цех', desc: 'Поработать минимум с двумя разными фабриками.', reward: '+3% Качество', fx: { quality: 3 }, rank: 'medium' },
+    { id: 'ach_press_cover', title: 'Обложка прессы', desc: 'Выйти на обложку крупного издания и дать интервью.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
+    { id: 'ach_spb_craft', title: 'Питерский крой', desc: 'Отшить партию в малом цеху Санкт-Петербурга.', reward: '+3% Качество', fx: { quality: 3 }, rank: 'medium' },
+    { id: 'ach_office_meme', title: 'Офисный прототип', desc: 'Обыграть утечку сэмплов с иронией и поднять охваты.', reward: '+3% Хайп', fx: { hype: 3 }, rank: 'medium' },
+    { id: 'ach_strict_nda', title: 'Закрытый цех', desc: 'Ввести строгий NDA и сменить лекала после утечки.', reward: '+3% Качество', fx: { quality: 3 }, rank: 'medium' },
+    { id: 'ach_proposals_3', title: 'Мастер сделок', desc: 'Принять минимум 3 партнёрских предложения из «Сводки».', reward: '+60k ₽', fx: { cash: 60000 }, rank: 'medium' },
+    { id: 'ach_manifesto_kept', title: 'Верность коду', desc: 'Подтвердить стартовый манифест бренда на позднем этапе.', reward: '+4% Комьюнити', fx: { loyalty: 4 }, rank: 'good' },
+    { id: 'ach_retail_sellout', title: 'На полках страны', desc: 'Вывести вещи .solutions в федеральную сеть MATCHBOX.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
+    { id: 'ach_overtime_win', title: 'Дожали сезон', desc: 'Закрыть все 4 этапа в овертайме после основного дедлайна.', reward: '+50k ₽', fx: { cash: 50000 }, rank: 'medium' },
+    { id: 'ach_bank_b2b', title: 'Корпоративный чек', desc: 'Взять первый крупный корпоративный контракт ihavefabrics.', reward: '+30k ₽', fx: { cash: 30000 }, rank: 'weak_mid' },
+    { id: 'ach_china_burned', title: 'Урок Шэньчжэня', desc: 'Разорвать контракт с фабрикой в Китае из-за брака.', reward: '+3% Качество', fx: { quality: 3 }, rank: 'weak_mid' },
+    { id: 'ach_invested', title: 'Венчурное топливо', desc: 'Привлечь инвестиции фонда в развитие .solutions.', reward: '+3% Хайп', fx: { hype: 3 }, rank: 'weak_mid' },
+    { id: 'ach_overprice_lesson', title: 'Урок ценообразования', desc: 'Столкнуться с бойкотом цены и скорректировать стратегию.', reward: '+2% Комьюнити', fx: { loyalty: 2 }, rank: 'weak_mid' },
+    { id: 'ach_stage_2', title: 'Выход в Telegram', desc: 'Перейти на 2-й этап развития бренда.', reward: '+35k ₽', fx: { cash: 35000 }, rank: 'weak_mid' },
+    { id: 'ach_first_manifesto', title: 'Голос бренда', desc: 'Выбрать стартовый манифест .solutions.', reward: '+2% Хайп', fx: { hype: 2 }, rank: 'easy' },
+    { id: 'ach_first_craft', title: 'Первый раскрой', desc: 'Запустить пошив первого дропа в цеху.', reward: '+20k ₽', fx: { cash: 20000 }, rank: 'easy' },
+    { id: 'ach_first_soldout', title: 'Первый солдаут', desc: 'Распродать первый тираж до последней единицы.', reward: '+3% Хайп', fx: { hype: 3 }, rank: 'easy' },
+    { id: 'ach_bot_shield', title: 'Анти-бот щит', desc: 'Подключить постоянную защиту витрины от ботов.', reward: '+2% Комьюнити', fx: { loyalty: 2 }, rank: 'easy' }
   ]
 };
