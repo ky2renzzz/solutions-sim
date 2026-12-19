@@ -102,6 +102,7 @@ html {
   scroll-behavior: smooth;
   overflow-x: clip;
   overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 *,
@@ -144,9 +145,6 @@ body {
   -webkit-font-smoothing: antialiased;
   display: flex;
   flex-direction: column;
-  overflow-x: clip;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
   transition: background 0.4s var(--ease), color 0.4s var(--ease);
 }
 
@@ -4884,6 +4882,11 @@ body::after,
   .hub-card,
   .sim-modal-card {
     contain: layout style;
+  }
+
+  .character-wrap,
+  #mascot-canvas {
+    touch-action: pan-y;
   }
 
   @media (hover: none) {
