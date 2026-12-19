@@ -2649,7 +2649,7 @@
     if (fx.loyalty) push('лояльность', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Лояльность`);
     if (fx.burnout) push('усталость', fx.burnout, `${fx.burnout > 0 ? '+' : ''}${fx.burnout}% Усталость`);
     if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
-    if (fx.setFlag) parts.push('<span class="fx-branch">открывает ветку</span>');
+    if (fx.setFlag) parts.push('<span class="fx-branch">меняет сюжет</span>');
     return parts.join(' · ');
   }
 
@@ -2738,14 +2738,12 @@
   }
 
   const MASCOT_TAP_PHRASES = [
-    'РАБОТАЙ',
-    'КРОИМ ДАЛЬШЕ',
-    'НЕ ТОРМОЗИ',
-    'ФОКУС НА ДРОП',
-    'ДЕЛАЕМ ШУМ',
-    'ШЬЁМ КАЧЕСТВО',
-    'ДВИГАЕМ БРЕНД',
-    'МЕНЬШЕ КЛИКОВ — БОЛЬШЕ ДЕЛА'
+    'СВЕТ В ЦЕХУ',
+    'КРОЙ ИДЁТ',
+    'ЧИСТЫЙ СИЛУЭТ',
+    'АРХИВ ЖИВ',
+    'ШЬЁМ ТИРАЖ',
+    'ДЕРЖИМ РИТМ'
   ];
   let mascotTapSeq = 0;
 
@@ -2777,8 +2775,6 @@
 
   let lastCommentAt = 0;
   let lastRuleKey = '';
-  let pokeEscalation = 0;
-  let remarkSeq = 0;
 
   function buildSemanticRemark(kind) {
     const fac = getFactory();
@@ -2788,112 +2784,16 @@
     const cashDays = dailyCost > 0 ? Math.max(0, Math.floor(state.cash / dailyCost)) : 99;
     const isPoke = kind === 'angry_poke' || kind === 'roast_poke';
     const isAuto = kind === 'tick_auto' || kind === 'bored_auto' || kind === 'sad_auto' || kind === 'goofy_auto';
+    const pd = primaryDrop();
 
-    // Deterministic semantic selector (no Math.random)
-    const pick = (arr, salt = 0) => arr[(remarkSeq + state.day + pokeEscalation + salt) % arr.length];
-
-    // Semantic lexicons keyed by severity & context
-    const OPENERS = {
-      poke_critical: [
-        'Ты какого хуя в меня тычешь?!',
-        'Блядь, палец убери от экрана!',
-        'Хули ты меня трогаешь, у нас тут пиздец!',
-        'Ты ебанулся тыкать, когда всё горит?!',
-        'Отъебись от меня нахуй, смотри на цифры:'
-      ],
-      poke_mid: [
-        'Хули ты тычешь?',
-        'Заебал кликать, бля.',
-        'Опять ты меня дрочишь?',
-        'Палец не устал, ёпт?',
-        'Слышь, хватит меня лапать —'
-      ],
-      poke_mild: [
-        'Чё надо?',
-        'Ну тыкай, тыкай, бля.',
-        'Я тебе не кнопка «бабло», ёпт.',
-        'Скучно стало или чё?'
-      ],
-      auto_critical: [
-        'Пиздец,',
-        'Блядь, проснись:',
-        'Ну всё, приехали нахуй:',
-        'Охуенно работаем, бля:',
-        'Ёбаный рот,'
-      ],
-      auto_mid: [
-        'Слышь,',
-        'Хуйня какая-то:',
-        'Бля, обрати внимание:',
-        'Короче, пиздец намечается:',
-        'Эй, фаундер, ёпт:'
-      ]
-    };
-
-    const CLOSERS = {
-      bot_attack: [
-        'бань этих пидоров немедленно!',
-        'жми бан нахуй, пока всё не вынесли!',
-        'не тупи, блокируй ботов блядь!',
-        'ебани защиту, иначе дроп уйдёт перекупам!'
-      ],
-      low_cash: [
-        'запускай хоть что-то, иначе закроемся нахуй.',
-        'поднимай бабки срочно, блядь.',
-        'мы так реально по миру пойдём.',
-        'хватит проёбывать бюджет, шевелись!'
-      ],
-      burnout: [
-        'дай студии выдохнуть, садист ебучий.',
-        'сбавь обороты нахуй, люди не железные.',
-        'отдохни хоть тик, иначе качество сдохнет.',
-        'перестань гнать цех в гроб, бля.'
-      ],
-      overprice: [
-        'спустись на землю, не охуевай с прайсом.',
-        'за такие бабки это даже мама твоя не купит.',
-        'комьюнити уже ржёт над тобой, ёпт.',
-        'перезапускай нормально, не жадничай блядь.'
-      ],
-      delivery_backlog: [
-        'купи мопеды нахуй, люди шмот ждут!',
-        'разгреби очередь, мы как Почта России блядь.',
-        'найми курьеров, иначе лояльность улетит в пизду.',
-        'логистика сдохла, шевелись ёпт!'
-      ],
-      reputation_low: [
-        'чини лекала и комьюнити, не страдай хуйнёй.',
-        'мы так бренд в помойку сольём нахуй.',
-        'поднимай качество, бля, иначе никто не вернётся.',
-        'пора спасать репутацию, а не ебланить.'
-      ],
-      no_shield: [
-        'ставь анти-бота нахуй, пока не поздно!',
-        'купи защиту, блядь, реселлеры уже на низком старте.',
-        'без щита следующий дроп вынесут к хуям.'
-      ],
-      idle: [
-        'запускай крафт, хватит ебланить!',
-        'мы деньги в унитаз спускаем каждый день, бля.',
-        'иди в «Дропы», не сиди как хуй на блюде.',
-        'студия простаивает, шевели жопой ёпт!'
-      ]
-    };
-
-    // Build semantic issues from live state
     const issues = [];
 
     if (state.botAttackTicks > 0) {
-      const pd = primaryDrop();
       const dName = pd ? `«${pd.name}»` : 'дроп';
       issues.push({
         key: 'bot_attack',
         sev: 100,
-        facts: [
-          `боты скупают ${dName}, осталось ${state.botAttackTicks} тик(а)`,
-          `перекупы выносят ${dName} — через ${state.botAttackTicks} тик. всё сольют`,
-          `на ${dName} налетели боты (${state.botAttackTicks} тик. до пиздеца)`
-        ]
+        text: `На ${dName} зашли боты-перекупы — осталось ${state.botAttackTicks} тик(а). Нажми «Забанить ботов», чтобы спасти тираж и лояльность.`
       });
     }
 
@@ -2901,15 +2801,9 @@
       issues.push({
         key: 'low_cash',
         sev: 90,
-        facts: primaryDrop()
-          ? [
-            `в кассе ${fmtShort(state.cash)}, при расходе ${fmtShort(dailyCost)}/день жить ${cashDays} дн.`,
-            `осталось ${fmtShort(state.cash)} (${cashDays} дн. до нуля), вся надежда на «${primaryDrop().name}»`
-          ]
-          : [
-            `бюджет ${fmtShort(state.cash)} — это ${cashDays} дн. до кассового разрыва, а цех пустой`,
-            `на счету ${fmtShort(state.cash)}, расход ${fmtShort(dailyCost)}/день, и ноль дропов`
-          ]
+        text: pd
+          ? `В кассе ${fmtShort(state.cash)} — при расходе ${fmtShort(dailyCost)}/день запаса хватит на ${cashDays} дн. Вся ставка сейчас на продажи «${pd.name}».`
+          : `Бюджет просел до ${fmtShort(state.cash)} (расход ${fmtShort(dailyCost)}/день). Запусти новый дроп во вкладке «Дропы» или возьми заказ в «Сводке».`
       });
     }
 
@@ -2917,11 +2811,7 @@
       issues.push({
         key: 'burnout',
         sev: 82,
-        facts: [
-          `усталость ${state.burnout}% — цех «${fac.name}» уже в хлам`,
-          `выгорание ${state.burnout}%, дизайнеры (${state.designers} чел.) на грани бунта`,
-          `студия выжата на ${state.burnout}%${state.crafting ? ', а ты ещё и отшив гонишь' : ''}`
-        ]
+        text: `Усталость команды достигла ${state.burnout}% (${fac.name}, ${state.designers} чел.). Открой «Студию» и дай команде передышку, иначе упадёт качество.`
       });
     }
 
@@ -2930,10 +2820,7 @@
       issues.push({
         key: 'overprice',
         sev: 78,
-        facts: [
-          `ценник ${fmtMoney(overPriced.price)} за «${overPriced.name}» — полный неадекват`,
-          `«${overPriced.name}» по ${fmtMoney(overPriced.price)} тупо никто не берёт`
-        ]
+        text: `Ценник ${fmtMoney(overPriced.price)} на «${overPriced.name}» оказался слишком высоким — покупатели обходят дроп стороной.`
       });
     }
 
@@ -2941,10 +2828,7 @@
       issues.push({
         key: 'delivery_backlog',
         sev: 72,
-        facts: [
-          `в очереди ${state.deliveryQueue} заказов при мощности ${cap}/день`,
-          `${state.deliveryQueue} посылок висят на «${logis.name}»${state.overloadDays > 0 ? ` (просрочка ${state.overloadDays} дн.)` : ''}`
-        ]
+        text: `В очереди «${logis.name}» скопилось ${state.deliveryQueue} посылок (мощность ${cap}/день). Открой «Доставку» и разгрузи заказы, пока не просела лояльность.`
       });
     }
 
@@ -2952,10 +2836,7 @@
       issues.push({
         key: 'reputation_low',
         sev: 68,
-        facts: [
-          `лояльность ${state.loyalty}%, качество ${state.quality}%`,
-          `репутация в жопе: лояльность ${state.loyalty}% и качество ${state.quality}%`
-        ]
+        text: `Репутация бренда в зоне риска: лояльность ${state.loyalty}%, качество ${state.quality}%. Сфокусируйся на чистом пошиве и аккуратных релизах.`
       });
     }
 
@@ -2963,10 +2844,7 @@
       issues.push({
         key: 'no_shield',
         sev: 60,
-        facts: [
-          `хайп ${state.hype}%, а анти-бота до сих пор нет`,
-          `при хайпе ${state.hype}% без защиты реселлеры нас выебут`
-        ]
+        text: `Хайп уже ${state.hype}%, а защиты от ботов нет. Зайди в «Бренд» и включи анти-бота до следующего релиза.`
       });
     }
 
@@ -2974,10 +2852,7 @@
       issues.push({
         key: 'idle',
         sev: 55,
-        facts: [
-          `день ${state.day}, в цеху тишина, а ${fmtShort(dailyCost)}/день капает`,
-          `ни крафта, ни дропа на ${state.day}-й день — просто жжём ${fmtShort(dailyCost)} в день`
-        ]
+        text: `День ${state.day}: в цеху тишина, а аренда и команда забирают ${fmtShort(dailyCost)}/день. Открой «Дропы», чтобы запустить новый пошив.`
       });
     }
 
@@ -2991,46 +2866,28 @@
       return null;
     }
 
-    remarkSeq += 1;
     let key = chosen ? chosen.key : 'healthy';
     let text = '';
 
     if (chosen) {
-      const isCrit = chosen.sev >= 80;
-      const opener = isPoke
-        ? pick(isCrit ? OPENERS.poke_critical : OPENERS.poke_mid, 1)
-        : pick(isCrit ? OPENERS.auto_critical : OPENERS.auto_mid, 2);
-      const fact = pick(chosen.facts, 3);
-      const closer = pick(CLOSERS[chosen.key], 5);
-      text = `${opener} ${fact} — ${closer}`;
+      text = chosen.text;
     } else if (state.crafting && isPoke) {
       key = 'crafting_poke';
-      const pName = state.craftTarget?.name || 'дроп';
-      const opener = pick(OPENERS.poke_mid, 1);
-      text = `${opener} я тут «${pName}» на ${Math.round(state.craftProgress)}% дошиваю, не заёбывай.`;
-    } else if (primaryDrop()) {
-      const pd = primaryDrop();
+      const pName = state.craftTarget?.name || 'новый дроп';
+      text = `В цеху кипит работа: «${pName}» готов на ${Math.round(state.craftProgress)}%. Скоро выходим на витрину.`;
+    } else if (pd) {
       key = 'active_drop';
       text = isPoke
-        ? `${pick(OPENERS.poke_mild, 1)} «${pd.name}» в эфире (${pd.left}/${pd.total} шт., витрина ${activeDrops().length}/${CFG.limits.maxActiveDrops}), в очереди ${state.deliveryQueue}. Не мешай, бля.`
-        : `«${pd.name}» продаётся: осталось ${pd.left} шт., в очереди ${state.deliveryQueue}.`;
+        ? `«${pd.name}» сейчас в эфире: осталось ${pd.left} из ${pd.total} шт., в очереди доставки ${state.deliveryQueue}.`
+        : `Дроп «${pd.name}» уверенно расходится (${pd.left} шт. осталось), заказы уходят курьерам.`;
     } else {
+      const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
       text = isPoke
-        ? `${pick(OPENERS.poke_mild, 1)} День ${state.day}, касса ${fmtShort(state.cash)}, хайп ${state.hype}%.`
-        : `День ${state.day}: касса ${fmtShort(state.cash)}, хайп ${state.hype}%. Можно готовить следующий ход.`;
+        ? `День ${state.day} из ${td}. В кассе ${fmtShort(state.cash)}, хайп ${state.hype}%, комьюнити ${state.loyalty}%. Всё под контролем.`
+        : `Спокойная смена, день ${state.day}. Можно спокойно подготовить следующий дроп или проверить цели этапа.`;
     }
 
-    if (key === lastRuleKey && isPoke) {
-      pokeEscalation += 1;
-      if (pokeEscalation >= 2) {
-        const esc = pick(['Блядь, я повторяю:', 'Сука, до тебя не доходит?', 'Ещё раз для тупых:'], 7);
-        text = `${esc} ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
-      }
-    } else {
-      pokeEscalation = 0;
-      lastRuleKey = key;
-    }
-
+    lastRuleKey = key;
     return text;
   }
 
