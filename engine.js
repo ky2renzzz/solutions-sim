@@ -685,43 +685,23 @@
     const f = state.flags || [];
     // Лимитированная
     if (f.includes('cult_phantom')) unlockAchievement('ach_phantom_award');
-    if (f.includes('museum_collab')) unlockAchievement('ach_museum_garage');
     if (f.includes('invested_buyout')) unlockAchievement('ach_investor_buyout');
+    if (state.won) unlockAchievement('ach_icon');
+    // Топ
+    if (f.includes('museum_collab')) unlockAchievement('ach_museum_garage');
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     if (state.won && state.day * 3 <= targetDays * 2) unlockAchievement('ach_speedrun_season');
-    if (state.won && (state.overtimeDays || 0) > 0) unlockAchievement('ach_overtime_win');
-    if (state.quality >= 85 && state.loyalty >= 85) unlockAchievement('ach_clean_rep');
-    // Топ
-    if (state.won) unlockAchievement('ach_icon');
     if (f.includes('mainstream_icon') || f.includes('cult_phantom')) unlockAchievement('ach_forbes');
     if (f.includes('atelier_signed')) unlockAchievement('ach_atelier_artist');
-    if (state.cash >= 5000000) unlockAchievement('ach_cash_millionaire');
-    if (state.hype >= 95) unlockAchievement('ach_hype_95');
     // Хорошая
-    if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
-    if (f.includes('refused_bank')) unlockAchievement('ach_refused_bank');
-    if (f.includes('press_shadow')) unlockAchievement('ach_press_shadow');
+    if (state.quality >= 85 && state.loyalty >= 85) unlockAchievement('ach_clean_rep');
+    if (state.hype >= 95) unlockAchievement('ach_hype_95');
     if (f.includes('manifesto_kept')) unlockAchievement('ach_manifesto_kept');
-    if ((state.sys.qualityStreak || 0) >= 3) unlockAchievement('ach_quality_streak');
-    if ((state.sys.botsBanned || 0) >= 1) unlockAchievement('ach_bot_hunter');
     // Средняя
-    if ((state.sys.factoriesUsed || []).length >= 2) unlockAchievement('ach_multi_factory');
-    if (f.includes('press_cover')) unlockAchievement('ach_press_cover');
-    if (f.includes('retail_sellout')) unlockAchievement('ach_retail_sellout');
-    if ((state.sys.factoriesUsed || []).includes('spb_atelier')) unlockAchievement('ach_spb_craft');
-    if (f.includes('office_meme')) unlockAchievement('ach_office_meme');
-    if (f.includes('strict_nda')) unlockAchievement('ach_strict_nda');
+    if (state.cash >= 5000000) unlockAchievement('ach_cash_millionaire');
+    if ((state.sys.qualityStreak || 0) >= 3) unlockAchievement('ach_quality_streak');
+    if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
     if ((state.sys.proposalsAccepted || 0) >= 3) unlockAchievement('ach_proposals_3');
-    // Средне-слабая
-    if (f.includes('took_bank_b2b')) unlockAchievement('ach_bank_b2b');
-    if (f.includes('china_burned')) unlockAchievement('ach_china_burned');
-    if (f.includes('invested')) unlockAchievement('ach_invested');
-    if ((state.sys.overpriceFails || 0) >= 1) unlockAchievement('ach_overprice_lesson');
-    if ((state.stageIdx || 0) >= 1) unlockAchievement('ach_stage_2');
-    // Легчайшая
-    if (f.includes('manifesto_cult') || f.includes('manifesto_tech')) unlockAchievement('ach_first_manifesto');
-    if (state.crafting || (state.dropsCount || 0) >= 1) unlockAchievement('ach_first_craft');
-    if (state.botShield) unlockAchievement('ach_bot_shield');
   }
 
   function getFactory() {
@@ -2525,7 +2505,6 @@
         addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
         setBubble('Sold Out', `Полный солдаут ${drop.name}! Хайп вырос на +${soldOutHype}%.`, '', true);
         playSfx('soldOut');
-        unlockAchievement('ach_first_soldout');
         if (state.dropsCompleted === 1 || state.dropsCompleted % 5 === 0) {
           playArenaLottie('drop', 2800, 'drop');
         }
