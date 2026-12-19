@@ -238,8 +238,10 @@ window.SOLUTIONS_DATA = {
     press_shadow: 'Тень сцены',
     atelier_signed: 'Ателье-подпись',
     digital_3d_collab: '3D-коллаб',
+    china_ykk_paid: 'Фурнитура YKK',
     china_burned: 'Шрам Шэньчжэня',
     invested: 'Венчурный кэш',
+    retail_sellout: 'Массовый ритейл',
     museum_collab: 'Музей «Гараж»',
     mainstream_icon: 'Forbes 30 до 30',
     cult_phantom: 'Фантом премии'
@@ -425,10 +427,10 @@ window.SOLUTIONS_DATA = {
   stageProposals: {
     0: [
       {
-        id: 'p1', group: 's0', blockedByB2b: true,
+        id: 'p1', group: 's0', blockedByB2b: true, corpDeal: true,
         title: 'ihavefabrics: капсула для IT-форума',
         desc: 'Коммерческий дизайн-заказ. Деньги сейчас — или чистота тона потом.',
-        cash: 220000, hype: -2, loyalty: -5, burnout: 12, dna: { media: 6, underground: -6 }
+        cash: 220000, hype: -2, loyalty: -5, burnout: 12, dna: { media: 6, underground: -6 }, setFlag: 'ihavefabrics_prop'
       },
       {
         id: 'p2', group: 's0',
@@ -445,7 +447,7 @@ window.SOLUTIONS_DATA = {
         cash: -80000, hype: 14, quality: 4, burnout: 5, dna: { avantgarde: 12, media: 5 }, setFlag: 'digital_3d_collab'
       },
       {
-        id: 'p4', group: 's1',
+        id: 'p4', group: 's1', corpDeal: true,
         title: 'Коллаб-кейсы с киберспортом (AMKAL)',
         desc: 'Массовый вирал и чек, но ядро сцены посчитает это предательством тона.',
         cash: 310000, hype: 14, loyalty: -6, burnout: 10, dna: { media: 10, underground: -10 }
@@ -453,7 +455,7 @@ window.SOLUTIONS_DATA = {
     ],
     2: [
       {
-        id: 'p5', group: 's2',
+        id: 'p5', group: 's2', corpDeal: true,
         title: 'Технологичный проект с Cloud.ru',
         desc: 'Крупный B2B+арт контракт: деньги и медийность за счёт усталости команды.',
         cash: 380000, hype: 8, burnout: 10, dna: { avantgarde: 4, underground: -6 }
@@ -467,10 +469,10 @@ window.SOLUTIONS_DATA = {
     ],
     3: [
       {
-        id: 'p7', group: 's3',
+        id: 'p7', group: 's3', corpDeal: true,
         title: 'Ритейл-сеть MATCHBOX: эксклюзив в 40 магазинах',
         desc: 'Масштаб и обороты. Комьюнити увидит вас на полке рядом с масс-маркетом.',
-        cash: 450000, hype: 10, loyalty: -10, burnout: 8, dna: { media: 12, underground: -8 }
+        cash: 450000, hype: 10, loyalty: -10, burnout: 8, dna: { media: 12, underground: -8 }, setFlag: 'retail_sellout'
       },
       {
         id: 'p8', group: 's3',
@@ -532,7 +534,8 @@ window.SOLUTIONS_DATA = {
       choices: [
         {
           title: 'Сэкономить на фурнитуре и забрать прибыль сейчас',
-          fx: { cash: 110000, quality: -9, dna: { craft: -10 } }
+          fx: { cash: 110000, quality: -9, dna: { craft: -10 } },
+          setFlag: 'china_cheap_zip'
         },
         {
           title: 'Доплатить за японскую фурнитуру YKK и сохранить уровень',
@@ -564,8 +567,8 @@ window.SOLUTIONS_DATA = {
       priority: 62,
       condition: (s) => s.dropsCount >= 1 && !s.flags.includes('took_bank_b2b') && !s.flags.includes('refused_bank'),
       tag: 'Развилка',
-      title: 'ihavefabrics зовёт сшить корпоративный мерч к форуму',
-      desc: 'Контракт принесёт +280k ₽, но сцена не любит корпоративные заказы. Отказ закроет сделки с ihavefabrics, но укрепит уважение в комьюнити.',
+      title: 'ihavefabrics просит сшить эксклюзивную капсулу к форуму',
+      desc: 'Контракт принесёт +280k ₽, но сцена не любит корпоративные заказы. Публичный отказ навсегда закроет сделки с ihavefabrics, зато укрепит уважение в комьюнити.',
       choices: [
         {
           title: 'Взять заказ ради денег в кассу (+280k ₽)',
@@ -746,6 +749,43 @@ window.SOLUTIONS_DATA = {
         {
           title: 'Отказаться: бренд растёт на своё',
           fx: { quality: 4, hype: 3, dna: { underground: 6, craft: 4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_investor_pressure',
+      priority: 63,
+      condition: (s) => s.flags.includes('invested') && s.stageIdx >= 2,
+      tag: 'Давление фонда',
+      title: 'Инвесторы требуют массовый тираж и рост маржи',
+      desc: 'Партнёры из фонда недовольны камерным форматом и давят на расширение. Уступить условиям капитала или выкупить долю обратно?',
+      choices: [
+        {
+          title: 'Уступить фонду: выпустить коммерческий тираж',
+          fx: { cash: 220000, loyalty: -10, quality: -6, burnout: 8, dna: { media: 8, underground: -10 } }
+        },
+        {
+          title: 'Выкупить 12% доли обратно и вернуть полную свободу',
+          fx: { cash: -720000, loyalty: 10, quality: 6, dna: { underground: 10, craft: 6 } },
+          clearFlag: 'invested'
+        }
+      ]
+    },
+    {
+      id: 'ev_manifesto_echo',
+      priority: 53,
+      condition: (s) => (s.flags.includes('manifesto_cult') || s.flags.includes('manifesto_tech')) && s.stageIdx >= 2 && s.dropsCount >= 4,
+      tag: 'Код бренда',
+      title: 'Сцена сверяет .solutions с вашим стартовым манифестом',
+      desc: 'Подписчики вспоминают первые обещания бренда. Подтвердить изначальный курс лимитной серией или переключиться на широкую волну?',
+      choices: [
+        {
+          title: 'Подтвердить стартовый курс капсулой для ядра',
+          fx: { cash: -60000, loyalty: 8, quality: 6, hype: 4, dna: { craft: 6, underground: 6 } }
+        },
+        {
+          title: 'Обновить курс и поймать новую аудиторию',
+          fx: { hype: 12, loyalty: -6, dna: { media: 8, underground: -6 } }
         }
       ]
     },
@@ -1038,7 +1078,7 @@ window.SOLUTIONS_DATA = {
       priority: 92,
       desc: 'Отказ банкам, коллаб с «Гаражом», культ-цены и верность ядра — .solutions стал неприкасаемым культом сцены.',
       theme: { bg: '#121214', card: '#f2f2f1', ink: '#111111', muted: '#5a5a5d', accent: '#111111', foil: '#8c8b8c' },
-      match: (s) => s.won && s.flags.includes('refused_bank') && s.flags.includes('museum_collab') && s.loyalty >= 80 && s.hype >= 85
+      match: (s) => s.won && s.flags.includes('refused_bank') && s.flags.includes('museum_collab') && !s.flags.includes('retail_sellout') && !s.flags.includes('invested') && s.loyalty >= 80 && s.hype >= 85
     },
     {
       id: 'phantom_legend',

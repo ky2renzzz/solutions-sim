@@ -1396,17 +1396,26 @@
         }
       } else if (!state.won) {
         state.won = true;
-        const hasBank = state.flags.includes('took_bank_b2b');
-        const hasRefused = state.flags.includes('refused_bank');
-        const hasMuseum = state.flags.includes('museum_collab');
-        const hasForbes = state.flags.includes('mainstream_icon');
-        const hasPhantom = state.flags.includes('cult_phantom');
+        const f = state.flags || [];
+        const hasBank = f.includes('took_bank_b2b');
+        const hasRefused = f.includes('refused_bank');
+        const hasMuseum = f.includes('museum_collab');
+        const hasForbes = f.includes('mainstream_icon');
+        const hasPhantom = f.includes('cult_phantom');
+        const hasInvested = f.includes('invested');
+        const hasRetail = f.includes('retail_sellout');
+        const hasAtelier = f.includes('atelier_signed');
+        const has3d = f.includes('digital_3d_collab');
 
         let styleSummary = 'Путь: Сбалансированный независимый бренд';
         if (hasBank && hasForbes) styleSummary = 'Путь: Крупный коммерческий дизайн-дом';
         else if (hasBank && hasPhantom) styleSummary = 'Путь: Двойная игра — корпорации и уличный фантом';
-        else if (hasRefused && hasMuseum && hasPhantom) styleSummary = 'Путь: Абсолютный культ андеграунда и «Гаража»';
+        else if (hasRefused && hasMuseum && hasPhantom && !hasRetail && !hasInvested) styleSummary = 'Путь: Абсолютный культ андеграунда и «Гаража»';
+        else if (hasRefused && hasRetail) styleSummary = 'Путь: От андеграунда до федеральной сети';
         else if (hasRefused && hasForbes) styleSummary = 'Путь: Независимый прорыв в Forbes';
+        else if (hasInvested && hasForbes) styleSummary = 'Путь: Венчурная медиа-империя';
+        else if (hasAtelier) styleSummary = 'Путь: Авторское люкс-ателье';
+        else if (has3d) styleSummary = 'Путь: Диджитал-авангард';
         else if (hasRefused || hasPhantom) styleSummary = 'Путь: Культ андеграунда и .somewhere';
         else if (hasBank) styleSummary = 'Путь: Коммерческий дизайн-дом ihavefabrics';
 
@@ -2338,8 +2347,13 @@
         if (p.burnout) state.burnout = clamp(state.burnout + p.burnout);
         if (p.dna) shiftDNA(p.dna);
         if (p.setFlag && !state.flags.includes(p.setFlag)) state.flags.push(p.setFlag);
+        if (p.corpDeal && state.flags.includes('refused_bank')) {
+          addNews('Реакция сцены', `После громкого отказа корпорациям .solutions принял сделку «${p.title}» — в чатах спорят о смене курса.`);
+        }
         if (state.sys) state.sys.proposalsAccepted = (state.sys.proposalsAccepted || 0) + 1;
-        state.proposals = state.proposals.filter((x) => x.id !== p.id);
+        state.proposals = state.proposals
+          .filter((x) => x.id !== p.id)
+          .map((x) => (p.group && x.group === p.group && !x.locked ? { ...x, locked: true, lockedBy: p.title } : x));
         addNews('СДЕЛКА', `Принято предложение: ${p.title}.`);
         spawnFX('СДЕЛКА ПРИНЯТА');
         playSfx('action');
@@ -2708,7 +2722,8 @@
     if (fx.loyalty) push('лояльность', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Лояльность`);
     if (fx.burnout) push('усталость', fx.burnout, `${fx.burnout > 0 ? '+' : ''}${fx.burnout}% Усталость`);
     if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
-    if (fx.setFlag) parts.push('<span class="fx-branch">меняет сюжет</span>');
+    if (fx.setFlag || opts.setFlag) parts.push('<span class="fx-branch">меняет сюжет</span>');
+    if (fx.clearFlag || opts.clearFlag) parts.push('<span class="fx-branch">возвращает свободу</span>');
     return parts.join(' · ');
   }
 
@@ -2742,7 +2757,7 @@
       `${evTitle}. ${evDesc}`,
       ev.choices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
-        const label = c.fxLabel || (c.fx ? fxLabel(c.fx) : '');
+        const label = c.fxLabel || (c.fx ? fxLabel(c.fx, { setFlag: c.setFlag, clearFlag: c.clearFlag }) : '');
         return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}${label ? ` <span class="muted">(${label})</span>` : ''}</button>`;
       }).join(''),
       true
@@ -2764,6 +2779,12 @@
         }
         if (ch.fx.dna) shiftDNA(ch.fx.dna);
         if (ch.setFlag && !state.flags.includes(ch.setFlag)) state.flags.push(ch.setFlag);
+        if (ch.clearFlag) {
+          state.flags = state.flags.filter((fl) => fl !== ch.clearFlag);
+          if (ch.clearFlag === 'invested') {
+            addNews('Свобода', 'Доля фонда выкуплена — бренд снова полностью независим и без дивидендной нагрузки.');
+          }
+        }
         if (ch.setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
           const hadB2bProp = state.proposals.some((p) => p.blockedByB2b);
           if (hadB2bProp) {
