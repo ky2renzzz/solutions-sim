@@ -1987,40 +1987,36 @@ body {
 }
 
 .setup-card {
-  max-width: 500px;
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-popover);
-  padding: 22px;
+  max-width: 480px;
+  border-radius: 28px;
+  background: var(--surface, #131418);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  padding: 30px 28px 26px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .setup-head {
-  text-align: left;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
+  text-align: center;
   margin-bottom: 2px;
-}
-
-.setup-brand-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
 }
 
 .setup-brand-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
   color: var(--text);
+  margin: 0 auto 12px;
 }
 
 .setup-brand-icon {
@@ -2031,52 +2027,43 @@ body {
 }
 
 .setup-logo {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--dim);
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
 }
 
 .setup-head h2 {
-  margin: 0 0 4px;
-  font-size: 18px;
+  margin: 0 0 8px;
+  font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
+  line-height: 1.22;
   color: var(--text);
 }
 
 .setup-head p {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
+  margin: 0 auto;
+  max-width: 370px;
+  font-size: 13.5px;
+  line-height: 1.48;
 }
 
 .setup-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 12px;
 }
 
 .setup-field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .setup-label {
-  font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--dim);
+  color: var(--text);
 }
 
 .setup-days-row {
@@ -2088,7 +2075,7 @@ body {
 
 .setup-days-val {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--text);
@@ -2109,12 +2096,12 @@ body {
 .setup-field input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
-  background: var(--primary);
-  border: 2px solid var(--background);
-  box-shadow: 0 0 0 1px var(--border-hi);
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   transition: transform 0.14s var(--ease);
 }
@@ -2124,27 +2111,27 @@ body {
 }
 
 .setup-field input[type="text"] {
-  background: var(--surface);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 9px 11px;
+  border-radius: 14px;
+  padding: 11px 14px;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   outline: none;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .setup-field input[type="text"]::placeholder {
   color: var(--dim);
-  opacity: 0.7;
+  font-weight: 400;
+  opacity: 0.72;
 }
 
 .setup-field input[type="text"]:focus {
-  border-color: var(--ring);
-  background: var(--background);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 18%, transparent);
+  border-color: var(--border-hi);
+  background: var(--surface);
 }
 
 .diff-grid {
@@ -2155,10 +2142,10 @@ body {
 
 .diff-card {
   text-align: left;
-  padding: 10px 11px;
-  border-radius: var(--radius);
+  padding: 12px 13px;
+  border-radius: 16px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text);
   cursor: pointer;
   transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.14s ease;
@@ -2166,25 +2153,23 @@ body {
 
 .diff-card:hover {
   border-color: var(--border-hi);
-  background: var(--surface-2);
 }
 
 .diff-card.active {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-inv);
 }
 
 .diff-card.active .d-desc {
-  opacity: 0.85;
+  opacity: 0.84;
 }
 
 .diff-card .d-name {
   display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  margin-bottom: 3px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
 }
 
 .diff-card .d-desc {
@@ -2202,25 +2187,46 @@ body {
 
 .sig-canvas {
   width: 100%;
-  height: 90px;
-  border-radius: var(--radius);
-  border: 1px dashed var(--border-hi);
-  background: var(--surface);
+  height: 92px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
   cursor: crosshair;
   touch-action: none;
   transition: border-color 0.18s ease;
 }
 
 .sig-canvas:hover {
-  border-color: var(--ring);
+  border-color: var(--border-hi);
 }
 
 .setup-card #setup-start {
-  border-radius: var(--radius);
-  padding: 11px 16px;
-  font-size: 13.5px;
+  border-radius: 999px;
+  padding: 14px 22px;
+  font-size: 15px;
   font-weight: 600;
-  margin-top: 2px;
+  margin-top: 4px;
+}
+
+@media (max-width: 620px) {
+  .setup-card {
+    border-radius: 24px;
+    padding: 24px 18px 20px;
+    gap: 14px;
+  }
+
+  .setup-head h2 {
+    font-size: 19px;
+  }
+
+  .setup-head p {
+    font-size: 13px;
+  }
+
+  .setup-card #setup-start {
+    padding: 13px 18px;
+    font-size: 14.5px;
+  }
 }
 
 /* Brand DNA bars inside drawer */
