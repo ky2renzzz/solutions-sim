@@ -68,6 +68,9 @@
       won: false,
       passportShown: false,
       seasonEnded: false,
+      overtimeDays: 0,
+      lastChanceUsed: false,
+      deadlineWarned3d: false,
       profile,
       brand: {
         strategyId: init.brandStrategyId,
@@ -2383,6 +2386,41 @@
     return candidates;
   }
 
+  function finalizeGameOver({ catastrophic, won, deathCause }) {
+    const lim = CFG.limits;
+    state.gameOver = true;
+    state.seasonEnded = !catastrophic;
+    state.deathCause = deathCause || (catastrophic
+      ? (state.cash < lim.bankruptCash ? 'bankrupt' : state.loyalty <= lim.minLoyalty ? 'exile' : 'burnout')
+      : 'season_end');
+
+    if (state.proposals.length) {
+      const expiredCount = state.proposals.length;
+      state.expiredProposals = (state.expiredProposals || 0) + expiredCount;
+      state.proposals = [];
+      addNews(catastrophic ? 'Аннулировано' : 'Архив офферов', catastrophic ? `Бренд закрыт: ${expiredCount} открытых предложений аннулированы.` : `Срок сезона истёк: ${expiredCount} открытых предложений ушли в архив без ответа.`);
+    }
+    setSpeed(0);
+    playSfx(catastrophic ? 'gameOver' : 'achievement');
+    const reason = catastrophic
+      ? state.deathCause === 'bankrupt'
+        ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
+        : state.deathCause === 'exile'
+          ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
+          : `Выгорание достигло предела (${state.burnout}%) — студия встала.`
+      : won
+        ? 'Сезон завершён: все этапы пройдены.'
+        : 'Сезон завершён: бренд уходит в архив.';
+    addNews(catastrophic ? 'Крах' : 'Сезон', reason);
+    setBubble(catastrophic ? 'Бренд закрыт' : 'Сезон закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
+    const goBtn = $('#bubble-gameover-pp');
+    if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
+    if (!state.passportShown) {
+      state.passportShown = true;
+      setTimeout(() => openPassportModal(), 650);
+    }
+  }
+
   function tick() {
     if (state.speed === 0 || state.gameOver) return;
     state.day += 1;
@@ -2572,43 +2610,41 @@
       && lastStage.goals.every((g) => g.check(state));
     const won = state.won || finalStageDone;
     const burnoutDead = state.burnout >= lim.maxBurnout;
-    const seasonReached = state.day >= (state.profile?.targetDays || CFG.deadlines.defaultDays);
+    const baseTargetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const effectiveLimit = baseTargetDays + (state.overtimeDays || 0);
+    const seasonReached = state.day >= effectiveLimit;
     const catastrophic = state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || burnoutDead;
-    if (catastrophic || seasonReached) {
-      state.gameOver = true;
-      state.seasonEnded = !catastrophic;
-      state.deathCause = state.cash < lim.bankruptCash
-        ? 'bankrupt'
-        : state.loyalty <= lim.minLoyalty
-          ? 'exile'
+
+    if (!catastrophic && !seasonReached && state.day === effectiveLimit - 3 && !state.deadlineWarned3d && !state.activeEvent) {
+      state.deadlineWarned3d = true;
+      setBubble('Финишная прямая', 'До конца сезона осталось 3 дня — успейте завершить активные дропы и цели этапа.', '', true);
+    }
+
+    if (catastrophic) {
+      if (!state.lastChanceUsed && !state.activeEvent) {
+        state.lastChanceUsed = true;
+        const rescueId = state.cash < lim.bankruptCash
+          ? 'ev_rescue_bankrupt'
           : burnoutDead
-            ? 'burnout'
-            : 'season_end';
-      if (state.proposals.length) {
-        const expiredCount = state.proposals.length;
-        state.expiredProposals = (state.expiredProposals || 0) + expiredCount;
-        state.proposals = [];
-        addNews(catastrophic ? 'Аннулировано' : 'Архив офферов', catastrophic ? `Бренд закрыт: ${expiredCount} открытых предложений аннулированы.` : `Срок сезона истёк: ${expiredCount} открытых предложений ушли в архив без ответа.`);
+            ? 'ev_rescue_burnout'
+            : 'ev_rescue_exile';
+        const rescueEv = DATA.semanticEvents.find((e) => e.id === rescueId);
+        if (rescueEv) {
+          triggerSemanticEvent(rescueEv);
+          renderHUD();
+          syncDrawerInPlace();
+          evaluateOnboarding();
+          saveState();
+          return;
+        }
       }
-      setSpeed(0);
-      playSfx(catastrophic ? 'gameOver' : 'achievement');
-      const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
-      const reason = catastrophic
-        ? state.deathCause === 'bankrupt'
-          ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
-          : state.deathCause === 'exile'
-            ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
-            : `Выгорание достигло предела (${state.burnout}%) — студия встала.`
-        : won
-          ? 'Сезон завершён: все этапы пройдены.'
-          : 'Сезон завершён: бренд уходит в архив.';
-      addNews(catastrophic ? 'Крах' : 'Сезон', reason);
-      setBubble(catastrophic ? 'Бренд закрыт' : 'Сезон закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
-      const goBtn = $('#bubble-gameover-pp');
-      if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
-      if (!state.passportShown) {
-        state.passportShown = true;
-        setTimeout(() => openPassportModal(), 650);
+      finalizeGameOver({ catastrophic: true, won });
+    } else if (seasonReached && !state.activeEvent) {
+      const finaleEv = DATA.semanticEvents.find((e) => e.id === 'ev_season_finale');
+      if (finaleEv) {
+        triggerSemanticEvent(finaleEv);
+      } else {
+        finalizeGameOver({ catastrophic: false, won });
       }
     }
 
@@ -2622,7 +2658,10 @@
     const nick = state.profile?.nickname || 'ANON';
     const surname = (state.profile?.surname || '').trim();
     const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    return String(str || '').replace(/\{nickname\}/g, nick).replace(/\{targetDays\}/g, String(td));
+    return String(str || '')
+      .replace(/\{nickname\}/g, nick)
+      .replace(/\{targetDays\}/g, String(td))
+      .replace(/\{day\}/g, String(state.day || 1));
   }
 
   // Полярность дельты зависит от метрики, а не от знака числа:
@@ -2714,6 +2753,10 @@
         if (ch.fx.loyalty) state.loyalty = clamp(state.loyalty + ch.fx.loyalty);
         if (ch.fx.burnout) state.burnout = clamp(state.burnout + ch.fx.burnout);
         if (ch.fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - ch.fx.clearQueue);
+        if (ch.fx.overtimeDays) {
+          state.overtimeDays = (state.overtimeDays || 0) + ch.fx.overtimeDays;
+          addNews('Овертайм', `Сезон продлён ещё на ${ch.fx.overtimeDays} дн. на завершение дел.`);
+        }
         if (ch.fx.dna) shiftDNA(ch.fx.dna);
         if (ch.setFlag && !state.flags.includes(ch.setFlag)) state.flags.push(ch.setFlag);
         if (ch.setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
@@ -2729,6 +2772,20 @@
           addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Цех Москва.');
         }
         state.activeEvent = null;
+        if (ch.endGame) {
+          const lastStage = STAGES[STAGES.length - 1];
+          const wonNow = state.won || (state.stageIdx >= STAGES.length - 1 && lastStage.goals.every((g) => g.check(state)));
+          finalizeGameOver({
+            catastrophic: Boolean(ch.endGame.catastrophic),
+            won: wonNow,
+            deathCause: ch.endGame.cause
+          });
+          renderHUD();
+          syncDrawerInPlace();
+          saveState();
+          if (ch.endGame.openPassport) openPassportModal();
+          return;
+        }
         playSfx('action');
         if (state._pendingWinBubble) {
           const winSummary = state._pendingWinBubble;
