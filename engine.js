@@ -192,13 +192,18 @@
       if (onDone) onDone();
       return;
     }
+    if (modal._hideTimer) {
+      clearTimeout(modal._hideTimer);
+      modal._hideTimer = 0;
+    }
     if (modal.classList.contains('is-leaving')) return;
     modal.classList.add('is-leaving');
-    setTimeout(() => {
+    modal._hideTimer = setTimeout(() => {
+      modal._hideTimer = 0;
       modal.classList.remove('is-leaving');
       modal.classList.add('hidden');
       if (onDone) onDone();
-    }, 260);
+    }, 220);
   }
 
   const TOUR_STEPS = [
@@ -2194,14 +2199,10 @@
               </div>
               <div class="hub-title">${a.title}</div>
               <div class="hub-desc">${a.desc}</div>
-              ${ok ? `<div class="hub-actions"><button type="button" class="opt-pill" data-aw-sticker="${a.id}">Стикер</button></div>` : ''}
             </div>
           `;
       }).join('')}
       `;
-      body.querySelectorAll('[data-aw-sticker]').forEach((b) => {
-        b.addEventListener('click', () => openAwardStickerModal(b.dataset.awSticker));
-      });
       const ppOpenBtn = $('#d-open-passport');
       if (ppOpenBtn) ppOpenBtn.addEventListener('click', () => openPassportModal());
     }
@@ -4334,7 +4335,7 @@
     });
   }
 
-  // ── AWARD TOAST NOTIFICATIONS & ADAPTIVE .TGS STICKER EXPORT ──────────────
+  // ── AWARD TOAST NOTIFICATIONS ────────────────────────────────────────────
   const awardToastQueue = [];
   let awardToastShowing = false;
 
@@ -4356,11 +4357,10 @@
     toast.className = 'award-toast';
     toast.innerHTML = `
       <div class="award-toast-body">
-        <span class="award-toast-kicker">Награда</span>
+        <span class="award-toast-kicker">Награда${ach.reward ? ` · ${ach.reward}` : ''}</span>
         <span class="award-toast-title">${ach.title}</span>
       </div>
       <div class="award-toast-actions">
-        <button type="button" class="award-toast-btn" data-aw-open>Стикер</button>
         <button type="button" class="award-toast-close" data-aw-close aria-label="Закрыть">✕</button>
       </div>
     `;
@@ -4381,660 +4381,6 @@
     toast.querySelector('[data-aw-close]').addEventListener('click', () => {
       clearTimeout(timer);
       closeToast();
-    });
-    toast.querySelector('[data-aw-open]').addEventListener('click', () => {
-      clearTimeout(timer);
-      closeToast();
-      openAwardStickerModal(ach.id);
-    });
-  }
-
-  let awardStickerBaseJson = null;
-  let awardLottieAnim = null;
-  let activeAwardObj = null;
-  let activeAwardAnimData = null;
-  let activeAwardBlobUrl = null;
-  let activeAwardFile = null;
-
-  function wrapAwardTitleLines(title, maxCharsPerLine = 13) {
-    const words = String(title || '').trim().split(/\s+/).filter(Boolean);
-    if (words.length <= 1) return [String(title || '').trim()];
-    const lines = [];
-    let current = '';
-    for (let i = 0; i < words.length; i += 1) {
-      const w = words[i];
-      const candidate = current ? `${current} ${w}` : w;
-      if (candidate.length <= maxCharsPerLine || !current) {
-        current = candidate;
-      } else {
-        lines.push(current);
-        current = w;
-      }
-    }
-    if (current) lines.push(current);
-    if (lines.length > 2) {
-      return [lines[0], lines.slice(1).join(' ')];
-    }
-    return lines;
-  }
-
-  function buildStickerTextShapes(lines, opts) {
-    const {
-      centerX = -1.8,
-      baseY = 0,
-      lineHeight = 28,
-      scaleFactor = 1.6,
-      rgb = [0.333, 0.333, 0.333],
-      shadowRgb = [0.22, 0.22, 0.22],
-      strokeW = 3.2,
-      shadowOffset = [1.6, 2.0]
-    } = opts || {};
-
-    const advance = 12.2;
-    const shapes = [];
-    const totalH = (lines.length - 1) * lineHeight;
-    const startBlockY = baseY - totalH / 2;
-
-    const addPass = (passName, colorRgb, w, oxShift, oyShift) => {
-      const passItems = [];
-      lines.forEach((rawLine, lineIdx) => {
-        const str = String(rawLine || '').toUpperCase();
-        const totalW = Math.max(1, str.length * advance - 3);
-        const startX = -totalW / 2;
-        const lineY = startBlockY + lineIdx * lineHeight;
-
-        for (let i = 0; i < str.length; i += 1) {
-          const ch = str[i];
-          const strokes = VECTOR_GLYPHS[ch];
-          if (!strokes) continue;
-          const ox = startX + i * advance;
-          strokes.forEach((pts, sIdx) => {
-            const mapped = pts.map(([px, py]) => [
-              Math.round((centerX + (ox + px) * scaleFactor + oxShift) * 10) / 10,
-              Math.round((lineY + (py - 7) * scaleFactor + oyShift) * 10) / 10
-            ]);
-            passItems.push({
-              ty: 'gr',
-              nm: `${passName}_${lineIdx}_${i}_${sIdx}`,
-              it: [
-                {
-                  ind: 0,
-                  ty: 'sh',
-                  ix: 1,
-                  ks: {
-                    a: 0,
-                    k: {
-                      i: mapped.map(() => [0, 0]),
-                      o: mapped.map(() => [0, 0]),
-                      v: mapped,
-                      c: false
-                    }
-                  }
-                },
-                {
-                  ty: 'st',
-                  c: { a: 0, k: [...colorRgb, 1] },
-                  o: { a: 0, k: 100 },
-                  w: { a: 0, k: w },
-                  lc: 2,
-                  lj: 2,
-                  nm: 'Stroke'
-                },
-                {
-                  ty: 'tr',
-                  p: { a: 0, k: [0, 0] },
-                  a: { a: 0, k: [0, 0] },
-                  s: { a: 0, k: [100, 100] },
-                  r: { a: 0, k: 0 },
-                  o: { a: 0, k: 100 }
-                }
-              ]
-            });
-          });
-        }
-      });
-      return passItems;
-    };
-
-    if (shadowRgb) {
-      shapes.push(...addPass('Shadow', shadowRgb, strokeW + 0.6, shadowOffset[0], shadowOffset[1]));
-    }
-    shapes.push(...addPass('Main', rgb, strokeW, 0, 0));
-    return shapes;
-  }
-
-  function createSparklePathData(radius, innerRatio = 0.22) {
-    const r = radius;
-    const ir = radius * innerRatio;
-    const d = ir * 0.7;
-    return {
-      c: true,
-      v: [
-        [0, -r], [ir, -ir], [r, 0], [ir, ir],
-        [0, r], [-ir, ir], [-r, 0], [-ir, -ir]
-      ],
-      i: [
-        [0, 0], [-d, 0], [0, 0], [0, -d],
-        [0, 0], [d, 0], [0, 0], [0, d]
-      ],
-      o: [
-        [0, 0], [0, d], [0, 0], [-d, 0],
-        [0, 0], [0, -d], [0, 0], [d, 0]
-      ]
-    };
-  }
-
-  function buildSparkleKeyframes(startFrame, peakFrame, endFrame, maxScale, rotStart, rotEnd) {
-    const easeIn = { x: [0.2, 0.2, 1], y: [0.8, 0.8, 1] };
-    const easeOut = { x: [0.4, 0.4, 1], y: [0, 0, 1] };
-    const s = [
-      { t: 0, s: [0, 0, 100] },
-      { t: startFrame, s: [0, 0, 100], i: { x: [0.15, 0.15, 1], y: [1, 1, 1] }, o: { x: [0.35, 0.35, 1], y: [0, 0, 1] } },
-      { t: peakFrame, s: [maxScale, maxScale, 100], i: easeOut, o: easeIn },
-      { t: endFrame, s: [0, 0, 100] }
-    ];
-    const o = [
-      { t: 0, s: [0] },
-      { t: startFrame, s: [0], i: { x: [0.2], y: [1] }, o: { x: [0.3], y: [0] } },
-      { t: peakFrame, s: [100], i: { x: [0.4], y: [1] }, o: { x: [0.6], y: [0] } },
-      { t: endFrame, s: [0] }
-    ];
-    const r = [
-      { t: startFrame, s: [rotStart], i: { x: [0.3], y: [1] }, o: { x: [0.3], y: [0] } },
-      { t: endFrame, s: [rotEnd] }
-    ];
-    return { s, o, r };
-  }
-
-  function buildRankSparkleLayers(rankId, rankInfo) {
-    const shine = (rankInfo && rankInfo.shine) || {
-      sweep: [0.93, 0.95, 0.98],
-      glint: [1, 1, 1],
-      sparkle: [0.89, 0.91, 0.94]
-    };
-
-    const presets = {
-      easy: {
-        sweeps: [
-          { width: 24, opacity: 14, start: 22, end: 92, color: shine.sweep }
-        ],
-        sparkles: [
-          { x: 112, y: 126, size: 16, start: 18, peak: 52, end: 88, scale: 95, rot: [0, 35], color: shine.glint },
-          { x: 398, y: 372, size: 14, start: 96, peak: 132, end: 168, scale: 90, rot: [15, -20], color: shine.sparkle }
-        ]
-      },
-      weak_mid: {
-        sweeps: [
-          { width: 30, opacity: 18, start: 18, end: 88, color: shine.sweep }
-        ],
-        sparkles: [
-          { x: 108, y: 128, size: 18, start: 12, peak: 46, end: 82, scale: 100, rot: [0, 45], color: shine.glint },
-          { x: 404, y: 148, size: 14, start: 58, peak: 92, end: 128, scale: 92, rot: [-15, 25], color: shine.sparkle },
-          { x: 386, y: 386, size: 16, start: 104, peak: 138, end: 174, scale: 96, rot: [10, -35], color: shine.sweep }
-        ]
-      },
-      medium: {
-        sweeps: [
-          { width: 38, opacity: 24, start: 16, end: 86, color: shine.sweep }
-        ],
-        sparkles: [
-          { x: 102, y: 124, size: 20, start: 10, peak: 42, end: 78, scale: 105, rot: [0, 50], color: shine.glint },
-          { x: 410, y: 136, size: 16, start: 44, peak: 76, end: 112, scale: 95, rot: [-20, 30], color: shine.sparkle },
-          { x: 118, y: 390, size: 15, start: 82, peak: 116, end: 150, scale: 95, rot: [15, -30], color: shine.sweep },
-          { x: 396, y: 376, size: 19, start: 112, peak: 144, end: 176, scale: 102, rot: [-10, 40], color: shine.glint }
-        ]
-      },
-      good: {
-        sweeps: [
-          { width: 44, opacity: 28, start: 14, end: 82, color: shine.sweep },
-          { width: 14, opacity: 34, start: 24, end: 90, color: shine.glint }
-        ],
-        sparkles: [
-          { x: 96, y: 122, size: 22, start: 8, peak: 40, end: 76, scale: 108, rot: [0, 60], color: shine.glint },
-          { x: 414, y: 128, size: 18, start: 34, peak: 66, end: 102, scale: 100, rot: [-25, 35], color: shine.sparkle },
-          { x: 86, y: 274, size: 14, start: 64, peak: 96, end: 130, scale: 95, rot: [10, -40], color: shine.sweep },
-          { x: 418, y: 368, size: 20, start: 92, peak: 126, end: 160, scale: 105, rot: [-15, 45], color: shine.glint },
-          { x: 124, y: 404, size: 16, start: 118, peak: 148, end: 176, scale: 98, rot: [20, -30], color: shine.sparkle }
-        ]
-      },
-      top: {
-        sweeps: [
-          { width: 48, opacity: 32, start: 12, end: 78, color: shine.sweep },
-          { width: 16, opacity: 42, start: 20, end: 86, color: shine.glint }
-        ],
-        sparkles: [
-          { x: 94, y: 118, size: 24, start: 6, peak: 38, end: 74, scale: 112, rot: [0, 75], color: shine.glint },
-          { x: 416, y: 122, size: 20, start: 26, peak: 58, end: 94, scale: 105, rot: [-20, 50], color: shine.sparkle },
-          { x: 78, y: 256, size: 16, start: 52, peak: 84, end: 118, scale: 100, rot: [15, -45], color: shine.sweep },
-          { x: 432, y: 262, size: 15, start: 74, peak: 106, end: 140, scale: 98, rot: [-15, 45], color: shine.glint },
-          { x: 118, y: 404, size: 19, start: 96, peak: 128, end: 162, scale: 106, rot: [25, -40], color: shine.sparkle },
-          { x: 398, y: 392, size: 22, start: 114, peak: 146, end: 177, scale: 110, rot: [-10, 60], color: shine.glint }
-        ]
-      },
-      limited: {
-        sweeps: [
-          { width: 56, opacity: 36, start: 10, end: 74, color: shine.sweep },
-          { width: 18, opacity: 48, start: 18, end: 82, color: shine.glint },
-          { width: 34, opacity: 28, start: 98, end: 160, color: shine.sparkle }
-        ],
-        sparkles: [
-          { x: 92, y: 112, size: 26, start: 4, peak: 36, end: 72, scale: 116, rot: [0, 90], color: shine.glint },
-          { x: 420, y: 116, size: 23, start: 20, peak: 52, end: 88, scale: 110, rot: [-30, 60], color: shine.sparkle },
-          { x: 256, y: 74, size: 18, start: 38, peak: 70, end: 104, scale: 104, rot: [0, 65], color: shine.sweep },
-          { x: 74, y: 248, size: 17, start: 54, peak: 86, end: 120, scale: 102, rot: [20, -55], color: shine.glint },
-          { x: 438, y: 252, size: 17, start: 70, peak: 102, end: 136, scale: 102, rot: [-20, 55], color: shine.sparkle },
-          { x: 110, y: 406, size: 22, start: 88, peak: 120, end: 154, scale: 108, rot: [15, -60], color: shine.glint },
-          { x: 404, y: 398, size: 24, start: 104, peak: 136, end: 170, scale: 114, rot: [-15, 70], color: shine.sparkle },
-          { x: 256, y: 434, size: 16, start: 122, peak: 150, end: 178, scale: 100, rot: [0, -50], color: shine.sweep }
-        ]
-      }
-    };
-
-    const profile = presets[rankId] || presets.easy;
-    const fgLayers = [];
-    const bgLayers = [];
-    const sweepGroups = [];
-
-    (profile.sweeps || []).forEach((sw, idx) => {
-      const mid = Math.round((sw.start + sw.end) / 2);
-      const beamW = sw.width * 2.6;
-      const maxA = Math.min(0.85, (sw.opacity || 25) / 100);
-      const c1 = sw.color || shine.sweep;
-      const c2 = shine.glint || [1, 1, 1];
-      const c3 = shine.sparkle || c1;
-      sweepGroups.push({
-        ty: 'gr',
-        nm: `SweepBeam_${idx + 1}`,
-        it: [
-          {
-            ty: 'rc',
-            nm: 'BeamRect',
-            d: 1,
-            s: { a: 0, k: [beamW, 860] },
-            p: { a: 0, k: [0, 0] },
-            r: { a: 0, k: 0 }
-          },
-          {
-            ty: 'gf',
-            nm: 'GradientFill',
-            o: { a: 0, k: 100 },
-            r: 1,
-            t: 1,
-            s: { a: 0, k: [-beamW / 2, 0] },
-            e: { a: 0, k: [beamW / 2, 0] },
-            g: {
-              p: 3,
-              k: {
-                a: 0,
-                k: [
-                  0, ...c1,
-                  0.5, ...c2,
-                  1, ...c3,
-                  0, 0,
-                  0.5, maxA,
-                  1, 0
-                ]
-              }
-            }
-          },
-          {
-            ty: 'tr',
-            p: {
-              a: 1,
-              k: [
-                { t: 0, s: [-160, -160] },
-                { t: sw.start, s: [-160, -160], i: { x: [0.22], y: [1] }, o: { x: [0.32], y: [0] } },
-                { t: sw.end, s: [672, 672] }
-              ]
-            },
-            a: { a: 0, k: [0, 0] },
-            s: { a: 0, k: [100, 100] },
-            r: { a: 0, k: -45 },
-            o: {
-              a: 1,
-              k: [
-                { t: 0, s: [0] },
-                { t: sw.start, s: [0], i: { x: [0.25], y: [1] }, o: { x: [0.35], y: [0] } },
-                { t: mid, s: [100], i: { x: [0.4], y: [1] }, o: { x: [0.6], y: [0] } },
-                { t: sw.end, s: [0] }
-              ]
-            }
-          }
-        ]
-      });
-    });
-
-    const sweepLayer = sweepGroups.length ? {
-      ddd: 0,
-      ind: 90,
-      ty: 4,
-      nm: `RankSweep_${rankId}`,
-      sr: 1,
-      tt: 1,
-      ks: {
-        o: { a: 0, k: 100 },
-        r: { a: 0, k: 0 },
-        p: { a: 0, k: [0, 0, 0] },
-        a: { a: 0, k: [0, 0, 0] },
-        s: { a: 0, k: [100, 100, 100] }
-      },
-      ao: 0,
-      shapes: sweepGroups,
-      ip: 0,
-      op: 180,
-      st: 0,
-      bm: 0
-    } : null;
-
-    profile.sparkles.forEach((sp, idx) => {
-      const kf = buildSparkleKeyframes(sp.start, sp.peak, sp.end, sp.scale, sp.rot[0], sp.rot[1]);
-      fgLayers.push({
-        ddd: 0,
-        ind: 100 + idx,
-        ty: 4,
-        nm: `RankSparkle_${rankId}_${idx + 1}`,
-        sr: 1,
-        ks: {
-          o: { a: 1, k: kf.o },
-          r: { a: 1, k: kf.r },
-          p: { a: 0, k: [sp.x, sp.y, 0] },
-          a: { a: 0, k: [0, 0, 0] },
-          s: { a: 1, k: kf.s }
-        },
-        ao: 0,
-        shapes: [
-          {
-            ty: 'gr',
-            nm: 'SparkleGroup',
-            it: [
-              {
-                ty: 'sh',
-                nm: 'Star4',
-                ks: { a: 0, k: createSparklePathData(sp.size, 0.22) },
-                d: 1
-              },
-              {
-                ty: 'fl',
-                nm: 'Fill',
-                c: { a: 0, k: [...sp.color, 1] },
-                o: { a: 0, k: 100 },
-                r: 1
-              },
-              {
-                ty: 'tr',
-                p: { a: 0, k: [0, 0] },
-                a: { a: 0, k: [0, 0] },
-                s: { a: 0, k: [100, 100] },
-                r: { a: 0, k: 0 },
-                o: { a: 0, k: 100 }
-              }
-            ]
-          }
-        ],
-        ip: 0,
-        op: 180,
-        st: 0,
-        bm: 0
-      });
-    });
-
-    if (sweepLayer) fgLayers.push(sweepLayer);
-
-    return { fgLayers, bgLayers };
-  }
-
-  function prepareAdaptiveAwardStickerJson(baseJson, ach) {
-    const cloned = JSON.parse(JSON.stringify(baseJson));
-    const comp0 = (cloned.assets || []).find((a) => a.id === 'comp_0');
-    if (!comp0 || !Array.isArray(comp0.layers)) return cloned;
-
-    const atIdx = comp0.layers.findIndex((l) => l.ind === 7 || l.nm === '@');
-    const atLayer = atIdx >= 0 ? comp0.layers[atIdx] : null;
-    if (!atLayer) return cloned;
-
-    const lines = wrapAwardTitleLines(ach.title, 13);
-    const maxLen = Math.max(...lines.map((l) => l.length), 6);
-    const titleScale = Math.min(2.0, Math.max(1.05, 255 / Math.max(1, maxLen * 12.2)));
-    const titleStroke = Math.max(2.6, Math.round(titleScale * 2.0 * 10) / 10);
-    const lineHeight = Math.round(titleScale * 18.0);
-    const titleBaseY = 18;
-
-    const titleShapes = buildStickerTextShapes(lines, {
-      centerX: -1.8,
-      baseY: titleBaseY,
-      lineHeight,
-      scaleFactor: titleScale,
-      rgb: [0.24, 0.24, 0.27],
-      shadowRgb: [0.15, 0.15, 0.18],
-      strokeW: titleStroke,
-      shadowOffset: [1.2, 1.6]
-    });
-
-    atLayer.nm = `Award_${ach.id}`;
-    atLayer.shapes = titleShapes;
-
-    const rankId = ach.rank || 'easy';
-    const rankInfo = (DATA.achievementRanks && DATA.achievementRanks[rankId]) || (DATA.achievementRanks && DATA.achievementRanks.easy);
-    const { fgLayers, bgLayers } = buildRankSparkleLayers(rankId, rankInfo);
-    if (fgLayers.length) comp0.layers.unshift(...fgLayers);
-    if (bgLayers.length) comp0.layers.push(...bgLayers);
-
-    return cloned;
-  }
-
-  let activeAwardBlob = null;
-
-  function closeAwardExportPreview() {
-    const preview = $('#aw-export-preview');
-    const img = $('#aw-export-img');
-    if (preview) preview.classList.add('hidden');
-    if (img) img.removeAttribute('src');
-    if (activeAwardBlobUrl) {
-      URL.revokeObjectURL(activeAwardBlobUrl);
-      activeAwardBlobUrl = null;
-    }
-    activeAwardFile = null;
-    activeAwardBlob = null;
-  }
-
-  function showAwardExportPreview(blob, filename, mimeType) {
-    closeAwardExportPreview();
-    const preview = $('#aw-export-preview');
-    const img = $('#aw-export-img');
-    const link = $('#aw-export-link');
-    const shareBtn = $('#aw-export-share');
-    if (!preview || !img) return false;
-
-    const blobUrl = URL.createObjectURL(blob);
-    activeAwardBlobUrl = blobUrl;
-    activeAwardBlob = blob;
-    activeAwardFile = typeof File !== 'undefined' ? new File([blob], filename, { type: mimeType }) : null;
-
-    if (mimeType.startsWith('image/')) {
-      img.src = blobUrl;
-      img.style.display = 'block';
-    } else {
-      img.style.display = 'none';
-    }
-    if (link) {
-      if (isCapacitorNative()) {
-        link.classList.add('hidden');
-      } else {
-        link.classList.remove('hidden');
-        link.href = blobUrl;
-        link.download = filename;
-      }
-    }
-    if (shareBtn) {
-      const canNativeShare = isCapacitorNative() && Boolean(window.Capacitor?.Plugins?.Share && window.Capacitor?.Plugins?.Filesystem);
-      const canWebShare = Boolean(activeAwardFile && navigator.share && navigator.canShare && navigator.canShare({ files: [activeAwardFile] }));
-      shareBtn.classList.toggle('hidden', !(canNativeShare || canWebShare));
-    }
-    preview.classList.remove('hidden');
-    return true;
-  }
-
-  async function deliverAwardBlob(blob, filename, mimeType) {
-    return deliverExportBlob({
-      blob,
-      filename,
-      mimeType,
-      shareTitle: activeAwardObj ? activeAwardObj.title : 'Награда .solutions',
-      showPreview: mimeType.startsWith('image/') ? showAwardExportPreview : null,
-      getActiveBlobUrl: () => activeAwardBlobUrl
-    });
-  }
-
-  async function gzipJsonToTgsBlob(jsonObj) {
-    const jsonStr = JSON.stringify(jsonObj);
-    if (typeof CompressionStream !== 'undefined') {
-      const stream = new Blob([jsonStr], { type: 'application/json' })
-        .stream()
-        .pipeThrough(new CompressionStream('gzip'));
-      const buf = await new Response(stream).arrayBuffer();
-      return new Blob([buf], { type: 'application/x-tgsticker' });
-    }
-    return new Blob([jsonStr], { type: 'application/json' });
-  }
-
-  async function openAwardStickerModal(achId) {
-    const ach = DATA.achievements.find((a) => a.id === achId);
-    const modal = $('#award-sticker-modal');
-    const box = $('#aw-lottie');
-    if (!ach || !modal || !box) return;
-
-    activeAwardObj = ach;
-    const rInfo = (DATA.achievementRanks && DATA.achievementRanks[ach.rank]) || { label: 'Награда', color: '#f5b841' };
-    const rankEl = $('#aw-modal-rank');
-    const titleEl = $('#aw-modal-title');
-    if (rankEl) {
-      rankEl.textContent = rInfo.label;
-      rankEl.style.setProperty('--aw-color', rInfo.color);
-    }
-    if (titleEl) titleEl.textContent = ach.title;
-
-    closeAwardExportPreview();
-    modal.classList.remove('hidden');
-
-    if (awardLottieAnim) {
-      awardLottieAnim.destroy();
-      awardLottieAnim = null;
-    }
-    box.innerHTML = '';
-
-    try {
-      if (!awardStickerBaseJson) {
-        if (window.LOTTIE_DATA && window.LOTTIE_DATA.award_sticker) {
-          awardStickerBaseJson = window.LOTTIE_DATA.award_sticker;
-        } else {
-          const res = await fetch('assets/lottie/award_sticker.json');
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          awardStickerBaseJson = await res.json();
-        }
-      }
-      activeAwardAnimData = prepareAdaptiveAwardStickerJson(awardStickerBaseJson, ach);
-      if (window.lottie) {
-        awardLottieAnim = window.lottie.loadAnimation({
-          container: box,
-          renderer: lottieRenderer(),
-          loop: true,
-          autoplay: true,
-          animationData: activeAwardAnimData
-        });
-        awardLottieAnim.addEventListener('DOMLoaded', () => {
-          if (awardLottieAnim) awardLottieAnim.goToAndPlay(0, true);
-        });
-      }
-    } catch (err) { console.error('award-sticker-modal', err); }
-  }
-
-  function closeAwardStickerModal() {
-    closeAwardExportPreview();
-    const modal = $('#award-sticker-modal');
-    if (modal) modal.classList.add('hidden');
-    if (awardLottieAnim) {
-      awardLottieAnim.destroy();
-      awardLottieAnim = null;
-    }
-  }
-
-  async function downloadAwardTGS() {
-    if (!activeAwardObj || !activeAwardAnimData) return;
-    const btn = $('#aw-download-tgs');
-    const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Сборка .TGS...'; }
-    try {
-      const blob = await gzipJsonToTgsBlob(activeAwardAnimData);
-      const filename = `solutions-award-${activeAwardObj.id}.tgs`;
-      await deliverAwardBlob(blob, filename, 'application/x-tgsticker');
-    } catch (_) {
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = prevText; }
-    }
-  }
-
-  async function downloadAwardPNG() {
-    const svg = $('#aw-lottie svg');
-    if (!svg || !activeAwardObj) return;
-    const btn = $('#aw-download-png');
-    const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Подготовка...'; }
-    try {
-      const c = await svgToCanvasFrame(svg, 2048, null);
-      const blob = await canvasToPngBlob(c);
-      const filename = `solutions-award-${activeAwardObj.id}.png`;
-      await deliverAwardBlob(blob, filename, 'image/png');
-    } catch (_) {
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = prevText; }
-    }
-  }
-
-  async function downloadAwardGIF() {
-    const anim = awardLottieAnim;
-    const svg = $('#aw-lottie svg');
-    const btn = $('#aw-download-gif');
-    if (!anim || !svg || !activeAwardObj) return;
-    const prevText = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = 'Рендер GIF...'; }
-    try {
-      const size = 512;
-      const total = anim.totalFrames || 180;
-      const step = Math.max(1, Math.floor(total / 24));
-      const frames = [];
-      anim.pause();
-      for (let f = 0; f < total; f += step) {
-        anim.goToAndStop(f, true);
-        const c = await svgToCanvasFrame(svg, size, '#121214');
-        frames.push(c.getContext('2d').getImageData(0, 0, size, size).data);
-      }
-      anim.play();
-      const blob = encodeGif89a(frames, size, size, 8);
-      const filename = `solutions-award-${activeAwardObj.id}.gif`;
-      await deliverAwardBlob(blob, filename, 'image/gif');
-    } catch (_) {
-      anim.play();
-    } finally {
-      if (btn) { btn.disabled = false; btn.textContent = prevText; }
-    }
-  }
-
-  if ($('#aw-modal-close')) $('#aw-modal-close').addEventListener('click', closeAwardStickerModal);
-  if ($('#aw-close-btn')) $('#aw-close-btn').addEventListener('click', closeAwardStickerModal);
-  if ($('#aw-download-tgs')) $('#aw-download-tgs').addEventListener('click', downloadAwardTGS);
-  if ($('#aw-download-png')) $('#aw-download-png').addEventListener('click', downloadAwardPNG);
-  if ($('#aw-download-gif')) $('#aw-download-gif').addEventListener('click', downloadAwardGIF);
-  if ($('#aw-export-close')) $('#aw-export-close').addEventListener('click', closeAwardExportPreview);
-  if ($('#aw-export-share')) {
-    $('#aw-export-share').addEventListener('click', async () => {
-      if (isCapacitorNative() && activeAwardBlob && activeAwardFile) {
-        const ok = await shareBlobViaCapacitor(activeAwardBlob, activeAwardFile.name, activeAwardObj ? activeAwardObj.title : 'Стикер .solutions');
-        if (ok) return;
-      }
-      if (!activeAwardFile || !navigator.share) return;
-      try {
-        await navigator.share({ files: [activeAwardFile], title: activeAwardObj ? activeAwardObj.title : 'Стикер .solutions' });
-      } catch (_) {}
     });
   }
 
@@ -5576,6 +4922,10 @@
           playSfx('drawerClose');
           hideModalSmooth(windows[prevTab]);
         } else {
+          if (windows[prevTab]._hideTimer) {
+            clearTimeout(windows[prevTab]._hideTimer);
+            windows[prevTab]._hideTimer = 0;
+          }
           windows[prevTab].classList.remove('is-leaving', 'is-tab-switch');
           windows[prevTab].classList.add('hidden');
         }
@@ -5587,6 +4937,10 @@
         }
         if (state.activeDrawer) closeDrawer();
         const win = windows[nextTab];
+        if (win._hideTimer) {
+          clearTimeout(win._hideTimer);
+          win._hideTimer = 0;
+        }
         win.classList.remove('is-leaving', 'is-tab-switch', 'hidden');
         if (prevTab !== 'game') {
           void win.offsetWidth;
@@ -5719,12 +5073,6 @@
         if (dlModal && !dlModal.classList.contains('hidden')) {
           const dlClose = $('#dl-close');
           if (dlClose) dlClose.click();
-          return;
-        }
-
-        const awModal = $('#award-sticker-modal');
-        if (awModal && !awModal.classList.contains('hidden')) {
-          closeAwardStickerModal();
           return;
         }
 

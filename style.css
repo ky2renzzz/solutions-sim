@@ -3587,7 +3587,8 @@ button,
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  animation: tabPageIn 0.24s var(--ease) both;
+  will-change: transform, opacity;
+  animation: tabPageIn 0.22s var(--ease) both;
 }
 
 [data-theme="light"] .tab-window {
@@ -3600,7 +3601,19 @@ button,
 
 .tab-window.is-leaving {
   pointer-events: none;
-  animation: modalBackdropOut 0.18s var(--ease) forwards;
+  animation: tabPageOut 0.22s var(--ease) forwards;
+}
+
+@keyframes tabPageOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
 }
 
 .tab-window.is-tab-switch {

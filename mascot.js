@@ -20,8 +20,7 @@
     'ob-brief-modal',
     'passport-modal',
     'download-modal',
-    'event-modal',
-    'award-sticker-modal'
+    'event-modal'
   ].map((id) => document.getElementById(id));
   const isMascotObscured = () => {
     if (tabWinTea && !tabWinTea.classList.contains('hidden')) return true;

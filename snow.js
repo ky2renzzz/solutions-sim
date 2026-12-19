@@ -33,7 +33,6 @@
     'passport-modal',
     'download-modal',
     'event-modal',
-    'award-sticker-modal',
     'ob-tour-overlay'
   ].map((id) => document.getElementById(id));
   const isTabCovering = () => {
