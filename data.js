@@ -113,7 +113,8 @@ window.SOLUTIONS_DATA = {
       burnout: 75,
       queue: 80,
       hypeLow: 35,
-      qualityLow: 65
+      qualityLow: 65,
+      cashLow: 200000
     },
     bots: {
       minHype: 68,
@@ -535,7 +536,8 @@ window.SOLUTIONS_DATA = {
         },
         {
           title: 'Доплатить за японскую фурнитуру YKK и сохранить уровень',
-          fx: { cash: -60000, quality: 8, loyalty: 4, dna: { craft: 10 } }
+          fx: { cash: -60000, quality: 8, loyalty: 4, dna: { craft: 10 } },
+          setFlag: 'china_ykk_paid'
         }
       ]
     },
@@ -618,8 +620,8 @@ window.SOLUTIONS_DATA = {
       priority: 66,
       condition: (s) => s.flags.includes('refused_bank'),
       tag: 'Музей «Гараж»',
-      title: 'После отказа банку вас заметил Музей «Гараж»',
-      desc: 'Кураторы предлагают сделать лимитированную капсулу арт-объектов и униформы. Институция или анонимность?',
+      title: 'После отказа ihavefabrics вас заметил Музей «Гараж»',
+      desc: 'Кураторы предлагают сделать лимитированную капсулу арт-объектов и униформы. Независимый выбор окупился — институция или уличная анонимность?',
       choices: [
         {
           title: 'Согласиться на музейную капсулу',
@@ -637,8 +639,8 @@ window.SOLUTIONS_DATA = {
       priority: 66,
       condition: (s) => s.flags.includes('took_bank_b2b'),
       tag: 'Реакция сцены',
-      title: 'Старые фанаты обвиняют .solutions в «продаже корпорациям»',
-      desc: 'После банковского мерча в Telegram-чатах пошла волна критики.',
+      title: 'Старые фанаты критикуют .solutions за «продажу корпорациям»',
+      desc: 'После корпоративного мерча для ihavefabrics в Telegram-чатах пошла волна недовольства.',
       choices: [
         {
           title: 'Сделать бесплатный закрытый квест с подарками',
@@ -673,7 +675,7 @@ window.SOLUTIONS_DATA = {
     {
       id: 'ev_press',
       priority: 54,
-      condition: (s) => s.hype >= 70 && !s.flags.includes('mainstream_icon') && !s.flags.includes('press_cover') && !s.flags.includes('press_shadow'),
+      condition: (s) => s.hype >= 70 && !s.flags.includes('mainstream_icon') && !s.flags.includes('cult_phantom') && !s.flags.includes('press_cover') && !s.flags.includes('press_shadow'),
       tag: 'Пресса',
       title: 'Крупный журнал зовёт сняться для обложки',
       desc: 'Интервью принесёт большой шум и новых зрителей, а отказ сделает бренд ещё более закрытым и загадочным.',
@@ -712,7 +714,7 @@ window.SOLUTIONS_DATA = {
     {
       id: 'ev_factory_strike',
       priority: 61,
-      condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 3 && !s.flags.includes('china_burned'),
+      condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 3 && !s.flags.includes('china_burned') && !s.flags.includes('china_ykk_paid'),
       tag: 'Шэньчжэнь',
       title: 'Партия пришла с браком фурнитуры — скандал в чатах',
       desc: 'Покупатели выложили фото перекошенных молний. Признать и отозвать — или списать на «деконструкцию».',
@@ -791,10 +793,10 @@ window.SOLUTIONS_DATA = {
       repeatable: true,
       cooldownDays: 6,
       priority: 90,
-      condition: (s) => s.quality < 64,
+      condition: (s) => s.quality < __solutionsCfg().threats.qualityLow,
       tag: 'Контроль качества',
       title: 'Жалобы на кривую строчку и молнии с фабрики',
-      desc: 'Качество просело ниже 64%. Покупатели выкладывают фото брака в чаты — репутация горит.',
+      desc: 'Качество просело ниже допустимого порога. Покупатели выкладывают фото брака в чаты — репутация горит.',
       choices: [
         {
           title: 'Отозвать партию и перешить за свой счёт',
@@ -811,10 +813,10 @@ window.SOLUTIONS_DATA = {
       repeatable: true,
       cooldownDays: 7,
       priority: 91,
-      condition: (s) => s.burnout >= 80,
+      condition: (s) => s.burnout >= __solutionsCfg().threats.burnout,
       tag: 'Выгорание',
       title: 'Студия на пределе: дизайнеры срывают правки',
-      desc: 'Усталость команды перевалила за 80%. Без перезагрузки пострадает и скорость, и пошив.',
+      desc: 'Усталость команды достигла критической отметки. Без перезагрузки пострадает и скорость, и пошив.',
       choices: [
         {
           title: 'Устроить выездную перезагрузку команды',
@@ -831,10 +833,10 @@ window.SOLUTIONS_DATA = {
       repeatable: true,
       cooldownDays: 8,
       priority: 64,
-      condition: (s) => s.hype < 34 && s.dropsCount >= 1,
+      condition: (s) => s.hype < __solutionsCfg().threats.hypeLow && s.dropsCount >= 1,
       tag: 'Охлаждение',
       title: 'Лента остыла: аудитория почти не обсуждает .solutions',
-      desc: 'Хайп опустился ниже 34%. Нужен осознанный импульс, чтобы вернуть внимание сцены.',
+      desc: 'Хайп опустился ниже критического уровня. Нужен осознанный импульс, чтобы вернуть внимание сцены.',
       choices: [
         {
           title: 'Запустить ночную расклейку постеров по городу',
@@ -851,7 +853,7 @@ window.SOLUTIONS_DATA = {
       repeatable: true,
       cooldownDays: 6,
       priority: 94,
-      condition: (s) => s.cash < 200000,
+      condition: (s) => s.cash < (__solutionsCfg().threats.cashLow || 200000),
       tag: 'Кассовый разрыв',
       title: 'На счету меньше 200k ₽ — цех просит предоплату заранее',
       desc: 'Оборотных средств впритык. Нужно честно решить, как закрыть кассовый разрыв, пока не стало поздно.',

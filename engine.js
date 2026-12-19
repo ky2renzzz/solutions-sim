@@ -686,7 +686,8 @@
     // Лимитированная
     if (f.includes('cult_phantom')) unlockAchievement('ach_phantom_award');
     if (f.includes('museum_collab')) unlockAchievement('ach_museum_garage');
-    if (state.won && state.day <= 40) unlockAchievement('ach_speedrun_season');
+    const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    if (state.won && state.day * 3 <= targetDays * 2) unlockAchievement('ach_speedrun_season');
     if (state.quality >= 85 && state.loyalty >= 85) unlockAchievement('ach_clean_rep');
     // Топ
     if (state.won) unlockAchievement('ach_icon');
@@ -1498,7 +1499,7 @@
     let mascotMood = 'idle';
     if (state.gameOver) mascotMood = 'gameover';
     else if (state.botAttackTicks > 0) mascotMood = 'alert';
-    else if (state.burnout >= 75) mascotMood = 'burnout';
+    else if (state.burnout >= CFG.threats.burnout) mascotMood = 'burnout';
     else if (state.crafting) mascotMood = 'craft';
     else if (drops.length) mascotMood = 'drop';
 
@@ -1517,7 +1518,7 @@
 
     const loadBox = $('#studio-load-emoji');
     if (loadBox) {
-      const showLoad = Boolean(state.crafting && !state.gameOver && state.botAttackTicks <= 0 && state.burnout < 80 && !drops.length);
+      const showLoad = Boolean(state.crafting && !state.gameOver && state.botAttackTicks <= 0 && state.burnout < CFG.threats.burnout && !drops.length);
       loadBox.classList.toggle('hidden', !showLoad);
       if (showLoad && !loadBox.dataset.mounted && window.lottie) {
         loadBox.dataset.mounted = '1';
@@ -1545,7 +1546,7 @@
       $('#char-status-text').textContent = 'Бренд закрыт · Сброс вверху';
     } else if (state.botAttackTicks > 0) {
       $('#char-status-text').textContent = 'Тревога: боты на сайте';
-    } else if (state.burnout >= 80) {
+    } else if (state.burnout >= CFG.threats.burnout) {
       $('#char-status-text').textContent = `Выгорание студии (${state.burnout}%)`;
     } else if (drops.length) {
       $('#char-status-text').textContent = drops.map((d) => `${d.name}: ${d.left}/${d.total}`).join(' · ');
@@ -2443,8 +2444,9 @@
     if (craftingBusy) {
       const fac = getFactoryById(state.craftTarget.factoryId || state.factoryId);
       const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
-      const qtyFactor = 110 / (60 + state.craftTarget.total * 0.35);
-      state.craftProgress += (5 + state.designers * 3) * fac.speed * burnoutMult * qtyFactor;
+      const cr = CFG.craft;
+      const qtyFactor = cr.qtyBase / (cr.qtyConst + state.craftTarget.total * cr.qtyRate);
+      state.craftProgress += (cr.base + state.designers * cr.perDesigner) * fac.speed * burnoutMult * qtyFactor;
       if (state.craftProgress >= 100) {
         if (dropsFull) {
           state.craftProgress = 99.9;
@@ -2461,7 +2463,7 @@
     for (const drop of dropsNow) {
       drop.daysActive += 1;
       const m = computeDailyDemand(state, drop);
-      const demand = Math.max(2, Math.round(m.perDay));
+      const demand = Math.max(CFG.economy.minDailyDemand, Math.round(m.perDay));
       const sold = Math.min(drop.left, demand);
       const remPerUnit = drop.remainingUnitCost || 0;
       if (sold > 0) {
@@ -2494,7 +2496,7 @@
       }
 
       if (drop.left <= 0) {
-        const soldOutHype = Math.max(3, Math.min(10, Math.round(drop.total / 25)));
+        const soldOutHype = Math.max(CFG.economy.soldOutHypeBase, Math.min(10, Math.round(drop.total / CFG.economy.soldOutHypeDiv)));
         state.hype = clamp(state.hype + soldOutHype);
         state.dropsCompleted = (state.dropsCompleted || 0) + 1;
         addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
@@ -2516,10 +2518,13 @@
       }
     }
 
-    // Чистим завершённые дропы
+    // Чистим завершённые дропы; сбрасываем ботов только если не осталось их цели
     if (dropEndedThisTick) {
+      const prevVictim = primaryDrop();
       state.activeDrops = (state.activeDrops || []).filter((d) => d.left > 0 && d.daysActive < CFG.limits.maxDropDays);
-      state.botAttackTicks = 0;
+      if (!state.activeDrops.length || (prevVictim && (prevVictim.left <= 0 || prevVictim.daysActive >= CFG.limits.maxDropDays))) {
+        state.botAttackTicks = 0;
+      }
       if (state.activeDrawer === 'drops') renderDrawer();
     }
 
@@ -2768,8 +2773,8 @@
           }
         }
         if (ch.setFlag === 'china_burned' && state.factoryId === 'china_oem') {
-          state.factoryId = 'local_msk';
-          addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Цех Москва.');
+          state.factoryId = 'ru_outsource';
+          addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
         }
         state.activeEvent = null;
         if (ch.endGame) {
