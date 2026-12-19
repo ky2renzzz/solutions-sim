@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=39" />
+  <link rel="stylesheet" href="style.css?v=37" />
 </head>
 <body>
 
@@ -245,13 +245,9 @@
   <div id="setup-modal" class="sim-modal hidden" role="dialog" aria-modal="true" aria-labelledby="setup-title">
     <div class="sim-modal-card setup-card">
       <div class="setup-head">
-        <div class="setup-brand-pill">
-          <img src="assets/logo.webp" alt="" class="setup-brand-icon" aria-hidden="true" />
-          <span>.solutions</span>
-          <span class="setup-logo">Контракт основателя</span>
-        </div>
+        <span class="setup-logo">Контракт основателя</span>
         <h2 id="setup-title">Настройка сезона бренда</h2>
-        <p class="muted">Задайте параметры старта — имя, сложность, срок и подпись определят ваш путь и финальный паспорт.</p>
+        <p class="muted">Задайте параметры старта. Имя, фамилия, сложность, срок и подпись определят ваш путь и финальный паспорт.</p>
       </div>
 
       <div class="setup-grid">
@@ -261,16 +257,13 @@
         </label>
 
         <label class="setup-field">
-          <span class="setup-label">Фамилия <span class="muted">(необяз.)</span></span>
+          <span class="setup-label">Фамилия <span class="muted">(необязательно)</span></span>
           <input id="setup-surname" type="text" maxlength="20" placeholder="Не указывать — скроется" autocomplete="off" />
         </label>
       </div>
 
       <div class="setup-field">
-        <div class="setup-days-row">
-          <span class="setup-label">Целевой срок сезона</span>
-          <strong id="setup-days-val" class="setup-days-val">60 дней</strong>
-        </div>
+        <span class="setup-label">Целевой срок сезона: <strong id="setup-days-val">60 дней</strong></span>
         <input id="setup-days" type="range" min="25" max="90" step="5" value="60" />
         <div id="setup-days-presets" class="pill-list"></div>
       </div>
@@ -282,7 +275,7 @@
 
       <div class="setup-field">
         <div class="sig-head">
-          <span class="setup-label">Личная подпись (в паспорт)</span>
+          <span class="setup-label">Личная подпись (попадёт в паспорт)</span>
           <button type="button" id="setup-sig-clear" class="opt-pill">Очистить</button>
         </div>
         <canvas id="setup-sig-canvas" class="sig-canvas" width="460" height="100"></canvas>

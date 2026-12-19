@@ -1987,77 +1987,56 @@ body {
 }
 
 .setup-card {
-  max-width: 480px;
+  max-width: 520px;
   border-radius: 28px;
-  background: var(--surface, #131418);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
-  padding: 30px 28px 26px;
+  padding: 28px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 2px;
 }
 
 .setup-head {
   text-align: center;
-  margin-bottom: 2px;
-}
-
-.setup-brand-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--text);
-  margin: 0 auto 12px;
-}
-
-.setup-brand-icon {
-  width: 15px;
-  height: 15px;
-  object-fit: contain;
-  display: block;
+  margin-bottom: 20px;
 }
 
 .setup-logo {
-  font-size: 11.5px;
+  display: inline-block;
+  font-size: 12px;
   font-weight: 500;
   color: var(--dim);
+  margin-bottom: 4px;
 }
 
 .setup-head h2 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 22px;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.22;
-  color: var(--text);
+  letter-spacing: -0.02em;
 }
 
 .setup-head p {
-  margin: 0 auto;
-  max-width: 370px;
-  font-size: 13.5px;
-  line-height: 1.48;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .setup-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  gap: 14px;
+  margin-bottom: 14px;
 }
 
 .setup-field {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  margin-bottom: 14px;
+}
+
+.setup-grid .setup-field {
+  margin-bottom: 0;
 }
 
 .setup-label {
@@ -2066,67 +2045,23 @@ body {
   color: var(--text);
 }
 
-.setup-days-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.setup-days-val {
-  font-family: var(--mono);
-  font-size: 12.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
-
 .setup-field input[type="range"] {
-  -webkit-appearance: none;
-  appearance: none;
   width: 100%;
-  height: 5px;
-  border-radius: 9999px;
-  background: var(--secondary);
-  outline: none;
+  accent-color: var(--accent);
   cursor: pointer;
-  margin: 4px 0;
-}
-
-.setup-field input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid var(--surface);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-  transition: transform 0.14s var(--ease);
-}
-
-.setup-field input[type="range"]::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
 }
 
 .setup-field input[type="text"] {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 11px 14px;
+  padding: 12px 14px;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   outline: none;
   transition: border-color 0.18s ease, background 0.18s ease;
-}
-
-.setup-field input[type="text"]::placeholder {
-  color: var(--dim);
-  font-weight: 400;
-  opacity: 0.72;
 }
 
 .setup-field input[type="text"]:focus {
@@ -2162,7 +2097,7 @@ body {
 }
 
 .diff-card.active .d-desc {
-  opacity: 0.84;
+  opacity: 0.82;
 }
 
 .diff-card .d-name {
@@ -2187,17 +2122,12 @@ body {
 
 .sig-canvas {
   width: 100%;
-  height: 92px;
+  height: 96px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   cursor: crosshair;
   touch-action: none;
-  transition: border-color 0.18s ease;
-}
-
-.sig-canvas:hover {
-  border-color: var(--border-hi);
 }
 
 .setup-card #setup-start {
@@ -2206,27 +2136,6 @@ body {
   font-size: 15px;
   font-weight: 600;
   margin-top: 4px;
-}
-
-@media (max-width: 620px) {
-  .setup-card {
-    border-radius: 24px;
-    padding: 24px 18px 20px;
-    gap: 14px;
-  }
-
-  .setup-head h2 {
-    font-size: 19px;
-  }
-
-  .setup-head p {
-    font-size: 13px;
-  }
-
-  .setup-card #setup-start {
-    padding: 13px 18px;
-    font-size: 14.5px;
-  }
 }
 
 /* Brand DNA bars inside drawer */
