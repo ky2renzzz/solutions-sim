@@ -1475,34 +1475,7 @@
 
     const pct = state.crafting ? Math.round(state.craftProgress) : (drops.length ? 100 : 0);
     const burnoutBar = $('#burnout-bar');
-    let barPct = Math.max(0, Math.min(100, state.burnout));
-    let barTone = state.burnout >= 55 ? 'is-warn' : '';
-
-    if (state.gameOver) {
-      barPct = 100;
-      barTone = 'is-danger';
-    } else if (state.botAttackTicks > 0) {
-      const maxTicks = Math.max(1, (CFG.bots && CFG.bots.attackTicks) || 4);
-      barPct = Math.max(10, Math.min(100, Math.round((state.botAttackTicks / maxTicks) * 100)));
-      barTone = 'is-danger';
-    } else if (state.burnout >= 80) {
-      barPct = Math.max(0, Math.min(100, state.burnout));
-      barTone = 'is-danger';
-    } else if (drops.length) {
-      const totalItems = drops.reduce((sum, d) => sum + Math.max(1, Number(d.total) || 1), 0);
-      const leftItems = drops.reduce((sum, d) => sum + Math.max(0, Number(d.left) || 0), 0);
-      const soldPct = Math.round(((totalItems - leftItems) / totalItems) * 100);
-      barPct = Math.max(4, Math.min(100, soldPct));
-      barTone = 'is-good';
-    } else if (state.crafting) {
-      barPct = Math.max(4, Math.min(100, pct));
-      barTone = 'is-craft';
-    }
-
-    if (burnoutBar) {
-      burnoutBar.style.width = `${barPct}%`;
-      burnoutBar.className = 'progress-fill burnout-fill' + (barTone ? ` ${barTone}` : '');
-    }
+    if (burnoutBar) burnoutBar.style.width = `${state.burnout}%`;
 
     let mascotMood = 'idle';
     if (state.gameOver) mascotMood = 'gameover';
