@@ -1047,11 +1047,19 @@ body {
   transition: width 0.6s var(--spring-soft);
 }
 
-/* Burnout fill: gradient bar */
+/* Activity progress fill: clean solid bar (craft / sales) */
 .progress-fill.burnout-fill {
-  background: linear-gradient(90deg, var(--dim) 0%, var(--accent) 50%, var(--dim) 100%);
-  background-size: 200% 100%;
-  animation: liquidSheen 2.4s linear infinite;
+  background: var(--primary);
+  animation: none;
+  transition: width 0.35s var(--ease-out), background-color 0.25s var(--ease);
+}
+
+.progress-fill.burnout-fill.is-sale {
+  background: var(--fx-good);
+}
+
+.progress-fill.burnout-fill.is-alert {
+  background: var(--fx-bad);
 }
 
 /* STAGE / GOALS TRACKER — full-width row under the mascot card */
@@ -1437,37 +1445,37 @@ body {
   font-weight: 400;
 }
 
-/* Дельты good/bad — цвет по смыслу метрики, а не по знаку числа */
+/* Дельты good/bad — единый мягкий цвет как в вариантах выбора */
+:root {
+  --fx-good: color-mix(in srgb, #4ade80 52%, var(--muted-foreground));
+  --fx-bad: color-mix(in srgb, #f87171 52%, var(--muted-foreground));
+  --fx-branch: color-mix(in srgb, #a78bfa 58%, var(--muted-foreground));
+}
+
+[data-theme="light"] {
+  --fx-good: color-mix(in srgb, #16a34a 62%, var(--muted-foreground));
+  --fx-bad: color-mix(in srgb, #dc2626 62%, var(--muted-foreground));
+  --fx-branch: color-mix(in srgb, #7c3aed 60%, var(--muted-foreground));
+}
+
 .fx-good {
-  color: #35d07f;
+  color: var(--fx-good);
   font-weight: 600;
 }
 
 .fx-bad {
-  color: #ff5d5d;
+  color: var(--fx-bad);
   font-weight: 600;
 }
 
 .fx-branch {
-  color: #9a8cff;
+  color: var(--fx-branch);
   font-weight: 600;
 }
 
 .fx-pop.fx-good,
 .fx-pop.fx-bad {
   font-weight: 800;
-}
-
-[data-theme="light"] .fx-good {
-  color: #159a52;
-}
-
-[data-theme="light"] .fx-bad {
-  color: #d63c3c;
-}
-
-[data-theme="light"] .fx-branch {
-  color: #6a5fd0;
 }
 
 .hidden {
@@ -4487,11 +4495,11 @@ body::after,
 }
 
 .mascot-arena .bubble-actions .btn-mini .muted .fx-good {
-  color: color-mix(in srgb, #4ade80 52%, var(--muted-foreground)) !important;
+  color: var(--fx-good) !important;
 }
 
 .mascot-arena .bubble-actions .btn-mini .muted .fx-bad {
-  color: color-mix(in srgb, #f87171 52%, var(--muted-foreground)) !important;
+  color: var(--fx-bad) !important;
 }
 
 /* Bottom Footer: Status & Burnout Bar */

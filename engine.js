@@ -1475,7 +1475,22 @@
 
     const pct = state.crafting ? Math.round(state.craftProgress) : (drops.length ? 100 : 0);
     const burnoutBar = $('#burnout-bar');
-    if (burnoutBar) burnoutBar.style.width = `${state.burnout}%`;
+    let workPct = 0;
+    let workTone = '';
+    if (!state.gameOver) {
+      if (drops.length) {
+        const totalItems = drops.reduce((sum, d) => sum + Math.max(1, Number(d.total) || 1), 0);
+        const leftItems = drops.reduce((sum, d) => sum + Math.max(0, Number(d.left) || 0), 0);
+        workPct = Math.max(0, Math.min(100, Math.round(((totalItems - leftItems) / totalItems) * 100)));
+        workTone = state.botAttackTicks > 0 ? 'is-alert' : 'is-sale';
+      } else if (state.crafting) {
+        workPct = Math.max(0, Math.min(100, Math.round(state.craftProgress)));
+      }
+    }
+    if (burnoutBar) {
+      burnoutBar.style.width = `${workPct}%`;
+      burnoutBar.className = 'progress-fill burnout-fill' + (workTone ? ` ${workTone}` : '');
+    }
 
     let mascotMood = 'idle';
     if (state.gameOver) mascotMood = 'gameover';
@@ -1534,7 +1549,7 @@
     } else if (state.crafting) {
       $('#char-status-text').textContent = `Цех (${fac.name}): ${pct}%`;
     } else {
-      $('#char-status-text').textContent = `Усталость: ${state.burnout}% · Клик по маскоту — вдохновение`;
+      $('#char-status-text').textContent = 'Ожидает задачу · Клик по маскоту — вдохновение';
     }
 
     const achCount = (state.achievements || []).length;
