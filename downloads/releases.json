@@ -1,16 +1,16 @@
 {
   "appName": ".solutions — Brand Simulator",
   "version": "1.0.0",
-  "updatedAt": "2026-12-19",
+  "updatedAt": "2026-12-23",
   "publisher": ".solutions",
   "androidApk": {
     "available": true,
     "version": "1.0.0",
     "fileName": "solutions-sim-1.0.0.apk",
     "url": "downloads/solutions-sim-1.0.0.apk",
-    "sha256": "36cb3f1336fd407215944a131eaaf780deab27fb3ea35f9009075448d259ab69",
-    "sizeBytes": 23332614,
+    "sha256": "c91b2040efe4054bc75d0de82bfb9dd7c46995829b27c67311a811cd8cb48212",
+    "sizeBytes": 23332334,
     "minAndroid": "8.0+",
-    "build": 32
+    "build": 33
   }
 }
