@@ -17,6 +17,21 @@ function __solutionsSeasonEnded(s) {
   return Boolean(s.seasonEnded || s.deathCause === 'season_end' || s.deathCause === 'deadline' || (s.gameOver && s.day >= td));
 }
 
+function __st(s) {
+  return (s && s.story) || {};
+}
+function __act(s, id) { return ((__st(s).actions || {})[id]) || 0; }
+function __fmt(s, id) { return ((__st(s).formats || {})[id]) || 0; }
+function __prod(s, id) { return ((__st(s).products || {})[id]) || 0; }
+function __fac(s, id) { return ((__st(s).factories || {})[id]) || 0; }
+function __logDays(s, id) { return ((__st(s).logisticsDays || {})[id]) || 0; }
+function __drops(s) { return (__st(s).drops) || {}; }
+function __props(s) { return (__st(s).proposals) || { accepted: [], declined: [], corpAccepted: 0, artAccepted: 0 }; }
+function __accepted(s, id) { return (__props(s).accepted || []).includes(id); }
+function __declined(s, id) { return (__props(s).declined || []).includes(id); }
+function __hasFlag(s, f) { return Boolean(s && Array.isArray(s.flags) && s.flags.includes(f)); }
+function __dna(s, axis) { return (s && s.brand && s.brand.dna && typeof s.brand.dna[axis] === 'number') ? s.brand.dna[axis] : 50; }
+
 window.SOLUTIONS_DATA = {
   config: {
     initial: {
@@ -234,6 +249,7 @@ window.SOLUTIONS_DATA = {
     manifesto_pivoted: 'Смена курса',
     office_meme: 'Офисный клерк',
     strict_nda: 'Закрытый цех',
+    ihavefabrics_prop: 'Сделка ihavefabrics',
     took_bank_b2b: 'Корпоративный контракт',
     refused_bank: 'Независимый',
     press_cover: 'Обложка прессы',
@@ -250,7 +266,34 @@ window.SOLUTIONS_DATA = {
     retail_sellout: 'Массовый ритейл',
     museum_collab: 'Музей «Гараж»',
     mainstream_icon: 'Forbes 30 до 30',
-    cult_phantom: 'Фантом премии'
+    cult_phantom: 'Фантом премии',
+    // Расширенные семантические флаги
+    showroom_flagship: 'Флагманский шоурум',
+    fabric_vault: 'Фонд тканей',
+    collector_certs: 'Номерные сертификаты',
+    signature_uniform: 'Фирменный силуэт',
+    upcycle_line: 'Апсайкл-капсула',
+    preorder_diary: 'Честный дневник пошива',
+    street_legend: 'Городская легенда',
+    creative_director: 'Креативный директор',
+    ru_priority_slot: 'Свой слот в РФ',
+    china_tech_fabric: 'Секретная ткань OEM',
+    studio_culture: 'Культура студии',
+    somewhere_salon: 'Ночной салон',
+    courier_uniform: 'Форма курьеров',
+    cdek_personal: 'Личный курьер-замена',
+    otc_crackdown: 'Война с ресейлом',
+    ar_showroom: 'AR-шоурум',
+    esports_wave: 'Киберспорт-волна',
+    tech_speaker: 'Спикер тех-прессы',
+    sample_archive_sold: 'Распроданный архив',
+    corp_label: 'Ярлык «мерч-студия»',
+    corp_rebelled: 'Анти-корп реванш',
+    rebrand_healed: 'Пережитый ребрендинг',
+    memo_viral: 'Мем-вселенная MEMO-BOX',
+    open_qa: 'Открытый контроль качества',
+    school_mentee: 'Выпускник-наследник',
+    tax_clean: 'Белый контур учёта'
   },
 
   brandStrategies: [
@@ -430,73 +473,242 @@ window.SOLUTIONS_DATA = {
     drops8: (s) => s.dropsCount >= 8
   },
 
-  stageProposals: {
-    0: [
-      {
-        id: 'p1', group: 's0', blockedByB2b: true, corpDeal: true,
-        title: 'ihavefabrics: капсула для IT-форума',
-        desc: 'Коммерческий дизайн-заказ. Деньги сейчас — или чистота тона потом.',
-        cash: 220000, hype: -2, loyalty: -5, burnout: 12, dna: { media: 6, underground: -6 }, setFlag: 'ihavefabrics_prop'
-      },
-      {
-        id: 'p2', group: 's0',
-        title: 'Закрытый поп-ап в .somewhere',
-        desc: 'Ночная презентация семплов для своих. Дорого по нервам, но сцена запомнит.',
-        cash: -50000, hype: 10, loyalty: 8, burnout: 6, dna: { underground: 8, avantgarde: 4 }
-      }
-    ],
-    1: [
-      {
-        id: 'p3', group: 's1',
-        title: 'Диджитал-дроп с 3D-художником',
-        desc: 'Визуальный эксперимент: NFT-эстетика, рендеры, квест-механика.',
-        cash: -80000, hype: 14, quality: 4, burnout: 5, dna: { avantgarde: 12, media: 5 }, setFlag: 'digital_3d_collab'
-      },
-      {
-        id: 'p4', group: 's1', corpDeal: true,
-        title: 'Коллаб-кейсы с киберспортом (AMKAL)',
-        desc: 'Массовый вирал и чек, но ядро сцены посчитает это предательством тона.',
-        cash: 310000, hype: 14, loyalty: -6, burnout: 10, dna: { media: 10, underground: -10 }
-      }
-    ],
-    2: [
-      {
-        id: 'p5', group: 's2', corpDeal: true,
-        title: 'Технологичный проект с Cloud.ru',
-        desc: 'Крупный B2B+арт контракт: деньги и медийность за счёт усталости команды.',
-        cash: 380000, hype: 8, burnout: 10, dna: { avantgarde: 4, underground: -6 }
-      },
-      {
-        id: 'p6', group: 's2',
-        title: 'Архивная выставка «Богема → .solutions»',
-        desc: 'Имиджевая ретроспектива: медленно, дорого, но крафт-репутация растёт.',
-        cash: -120000, loyalty: 15, quality: 10, hype: 8, dna: { craft: 12, underground: 6 }
-      }
-    ],
-    3: [
-      {
-        id: 'p7', group: 's3', corpDeal: true,
-        title: 'Ритейл-сеть MATCHBOX: эксклюзив в 40 магазинах',
-        desc: 'Масштаб и обороты. Комьюнити увидит вас на полке рядом с масс-маркетом.',
-        cash: 450000, hype: 10, loyalty: -10, burnout: 8, dna: { media: 12, underground: -8 }, setFlag: 'retail_sellout'
-      },
-      {
-        id: 'p8', group: 's3',
-        title: 'Кураторская программа в школе дизайна',
-        desc: 'Вы ведёте воркшопы для молодых дизайнеров. Денег нет — приходит наследие.',
-        cash: -160000, loyalty: 10, quality: 6, hype: 4, dna: { craft: 10, underground: 4 }
-      }
-    ]
-  },
+  // Все предложения больше НЕ привязаны к календарю или номеру этапа.
+  // Оставлено пустым для совместимости с загрузкой старых сохранений.
+  stageProposals: { 0: [], 1: [], 2: [], 3: [] },
+
+  // Единый семантический пул предложений (24 оффера):
+  // каждый появляется только когда бренд реально заработал его действиями,
+  // деньгами, доставкой, фабрикой, дропами или репутацией.
+  proposalPool: [
+    {
+      id: 'p1', blockedByB2b: true, corpDeal: true,
+      condition: (s) => !__hasFlag(s, 'refused_bank') && (s.dropsCount >= 1 || s.cash < 1100000 || (s.b2bCount || 0) >= 1),
+      relevance: (s) => 56 + (s.cash < 700000 ? 18 : 0) + (s.b2bCount || 0) * 6,
+      cause: 'Нужна оборотка или есть первый релиз',
+      title: 'ihavefabrics: капсула для IT-форума',
+      desc: 'Быстрые деньги в кассу, но ядро сцены не любит корпоративный мерч.',
+      cash: 220000, hype: -2, loyalty: -5, burnout: 12, dna: { media: 6, underground: -6 }, setFlag: 'ihavefabrics_prop'
+    },
+    {
+      id: 'p2', artDeal: true,
+      condition: (s) => s.logisticsId === 'somewhere' || __dna(s, 'underground') >= 54 || s.dropsCount >= 1,
+      relevance: (s) => 58 + (__dna(s, 'underground') - 50) * 0.7 + (s.logisticsId === 'somewhere' ? 12 : 0),
+      cause: 'Интерес локальной сцены',
+      title: 'Закрытый поп-ап в .somewhere',
+      desc: 'Ночная презентация семплов для своих. Укрепит лояльность и хайп.',
+      cash: -50000, hype: 10, loyalty: 8, burnout: 6, dna: { underground: 8, avantgarde: 4 }
+    },
+    {
+      id: 'p3', artDeal: true,
+      condition: (s) => s.hype >= 52 || __dna(s, 'avantgarde') >= 54 || s.brand?.strategyId === 'digital_avantgarde',
+      relevance: (s) => 57 + (__dna(s, 'avantgarde') - 50) * 0.9 + (s.hype >= 60 ? 8 : 0),
+      cause: 'Рост визуального хайпа',
+      title: 'Диджитал-дроп с 3D-художником',
+      desc: 'Рендеры, цифровой образ и квест-механика вместо обычного лукбука.',
+      cash: -80000, hype: 14, quality: 4, burnout: 5, dna: { avantgarde: 12, media: 5 }, setFlag: 'digital_3d_collab'
+    },
+    {
+      id: 'p4', corpDeal: true,
+      condition: (s) => s.hype >= 56 || __dna(s, 'media') >= 55 || (s.dropsSold || 0) >= 80,
+      relevance: (s) => 55 + (__dna(s, 'media') - 50) * 0.9 + (s.cash < 800000 ? 10 : 0),
+      cause: 'Высокие охваты в ленте',
+      title: 'Коллаб с киберспортом (AMKAL)',
+      desc: 'Большой чек и вирусный охват, но старое комьюнити остынет.',
+      cash: 310000, hype: 14, loyalty: -6, burnout: 10, dna: { media: 10, underground: -10 }
+    },
+    {
+      id: 'p5', corpDeal: true,
+      condition: (s) => (s.designers >= 2 && s.dropsCount >= 2) || (s.b2bCount || 0) >= 1,
+      relevance: (s) => 54 + s.designers * 5 + (s.b2bCount || 0) * 8,
+      cause: 'Студия выросла до крупных заказов',
+      title: 'Технологичный проект с Cloud.ru',
+      desc: 'Крупный B2B-контракт: сильный плюс в кассу и хайп, но команда устанет.',
+      cash: 380000, hype: 8, burnout: 10, dna: { avantgarde: 4, underground: -6 }
+    },
+    {
+      id: 'p6', artDeal: true,
+      condition: (s) => s.dropsCount >= 3 && (s.quality >= 78 || __dna(s, 'craft') >= 58),
+      relevance: (s) => 58 + (s.quality - 70) * 0.8 + (__dna(s, 'craft') - 50) * 0.7,
+      cause: 'Высокое качество кроя и архив релизов',
+      title: 'Архивная выставка «Богема → .solutions»',
+      desc: 'Имиджевая ретроспектива. Дорого, зато сильно поднимает репутацию и качество.',
+      cash: -120000, loyalty: 15, quality: 10, hype: 8, dna: { craft: 12, underground: 6 }
+    },
+    {
+      id: 'p7', corpDeal: true,
+      condition: (s) => (s.dropsSold || 0) >= 220 || (s.dropsCount >= 4 && s.hype >= 65),
+      relevance: (s) => 56 + ((s.dropsSold || 0) >= 350 ? 12 : 0) + (__dna(s, 'media') - 50) * 0.6,
+      cause: 'Стабильные объёмы продаж',
+      title: 'Ритейл-сеть MATCHBOX (40 магазинов)',
+      desc: 'Крупный чек и полки по всей стране — рядом с масс-маркетом.',
+      cash: 450000, hype: 10, loyalty: -10, burnout: 8, dna: { media: 12, underground: -8 }, setFlag: 'retail_sellout'
+    },
+    {
+      id: 'p8', artDeal: true,
+      condition: (s) => s.dropsCount >= 4 && s.loyalty >= 72 && s.quality >= 78,
+      relevance: (s) => 56 + (s.loyalty - 70) * 0.8 + (__dna(s, 'craft') - 50) * 0.6,
+      cause: 'Авторитет на сцене и доверие ядра',
+      title: 'Кураторство в школе дизайна',
+      desc: 'Воркшопы для молодых дизайнеров. Без выручки, но даёт наследие.',
+      cash: -160000, loyalty: 10, quality: 6, hype: 4, dna: { craft: 10, underground: 4 }
+    },
+    {
+      id: 'pp_somewhere_market', artDeal: true,
+      condition: (s) => s.logisticsId === 'somewhere' && (s.dropsCount >= 1 || s.deliveryQueue >= 10),
+      relevance: (s) => 58 + (__dna(s, 'underground') - 50) * 0.5 + (s.deliveryQueue >= 15 ? 8 : 0),
+      cause: 'Самовывоз у точки .somewhere',
+      title: 'Ночной маркет у .somewhere',
+      desc: 'Диджеи и стрит-фуд превращают выдачу заказов в событие района.',
+      cash: -65000, hype: 11, loyalty: 9, burnout: 5, dna: { underground: 9, media: 3 }
+    },
+    {
+      id: 'pp_moped_collab', corpDeal: false,
+      condition: (s) => s.mopeds >= 2 && s.logisticsId === 'moped',
+      relevance: (s) => 54 + s.mopeds * 10 + (__act(s, 'moped')) * 4,
+      cause: (s) => `На линии ${s.mopeds} мопеда`,
+      title: 'Коллаб с кофейней: «Курьерский маршрут»',
+      desc: 'Мопеды .solutions развозят мерч вместе с фильтр-кофе.',
+      cash: 120000, hype: 9, loyalty: 5, burnout: 4, dna: { media: 6, underground: 4 }
+    },
+    {
+      id: 'pp_cdek_hub', corpDeal: true,
+      condition: (s) => s.logisticsId === 'cdek' && (s.dropsSold || 0) >= 60,
+      relevance: (s) => 52 + ((s.dropsSold || 0) >= 150 ? 14 : 0),
+      cause: 'Большой поток через СДЭК',
+      title: 'Брендированные постаматы в 5 городах',
+      desc: 'Витринные экраны на постаматах дадут охваты по всей стране.',
+      cash: -90000, hype: 10, loyalty: -2, dna: { media: 8, underground: -4 }
+    },
+    {
+      id: 'pp_spb_archive', artDeal: true,
+      condition: (s) => s.factoryId === 'spb_atelier' && s.dropsCount >= 1,
+      relevance: (s) => 60 + __fac(s, 'spb_atelier') * 12 + (__dna(s, 'craft') - 50) * 0.6,
+      cause: 'Работа с Цехом СПб',
+      title: 'Номерная серия для коллекционеров СПб',
+      desc: '30 эталонных образцов на историческом оборудовании.',
+      cash: -110000, quality: 10, loyalty: 9, hype: 5, dna: { craft: 12, underground: 5 }
+    },
+    {
+      id: 'pp_china_jv', corpDeal: true,
+      condition: (s) => s.factoryId === 'china_oem' && !__hasFlag(s, 'china_burned') && s.dropsCount >= 1,
+      relevance: (s) => 56 + __fac(s, 'china_oem') * 10 + (__hasFlag(s, 'china_ykk_paid') ? 14 : 0),
+      cause: 'Контакты в Шэньчжэне',
+      title: 'Собственная фурнитура в Шэньчжэне',
+      desc: 'Кастомные пуллеры с логотипом .solutions и лучшее качество сборки.',
+      cash: -130000, quality: 9, hype: 4, dna: { craft: 8, avantgarde: 4 }
+    },
+    {
+      id: 'pp_bridge_syndicate', corpDeal: true,
+      condition: (s) => s.cash < 550000 || (__st(s).lowCashDays || 0) >= 2,
+      relevance: (s) => 78 + (s.cash < 300000 ? 22 : 0),
+      cause: 'Просадка бюджета студии',
+      title: 'Выкуп предпродажи синдикатом байеров',
+      desc: 'Быстрые деньги в кассу за ранний доступ к следующему дропу.',
+      cash: 260000, loyalty: -9, hype: 3, burnout: 4, dna: { media: 6, underground: -8 }
+    },
+    {
+      id: 'pp_indie_collective', artDeal: true,
+      condition: (s) => __hasFlag(s, 'refused_bank') || __declined(s, 'p1') || __declined(s, 'p4'),
+      relevance: (s) => 66 + (__props(s).declined.length * 6),
+      cause: 'Отказ от корпоративных сделок',
+      title: 'Альянс трёх независимых брендов',
+      desc: 'Общий дроп и обмен лекалами без спонсоров.',
+      cash: -70000, loyalty: 13, quality: 5, hype: 8, dna: { underground: 12, craft: 5 }
+    },
+    {
+      id: 'pp_hunt_city_quest', artDeal: true,
+      condition: (s) => __fmt(s, 'hunt') >= 1 || __act(s, 'hunt') >= 1,
+      relevance: (s) => 58 + (__fmt(s, 'hunt') + __act(s, 'hunt')) * 9,
+      cause: 'Опыт формата «Охота»',
+      title: 'Городской квест с NFC-метками',
+      desc: 'Фанаты ищут секретные точки по всему городу всю ночь.',
+      cash: -85000, hype: 15, loyalty: 8, burnout: 7, dna: { avantgarde: 10, underground: 6 }
+    },
+    {
+      id: 'pp_preorder_escrow',
+      condition: (s) => __fmt(s, 'preorder') >= 2,
+      relevance: (s) => 60 + __fmt(s, 'preorder') * 8,
+      cause: 'Частые предзаказы',
+      title: 'Трекер пошива в Telegram',
+      desc: 'Прозрачные статусы для покупателей — снимает тревогу ожидания.',
+      cash: -55000, loyalty: 10, quality: 4, dna: { craft: 6, media: 4 }
+    },
+    {
+      id: 'pp_upcycle_workshop', artDeal: true,
+      condition: (s) => (__drops(s).unsoldDrops || 0) >= 1,
+      relevance: (s) => 70 + (__drops(s).unsoldDrops || 0) * 12,
+      cause: 'Нераспроданные остатки на складе',
+      title: 'Перешив остатков в апсайкл-вещи',
+      desc: 'Неликвид превращается в редкие 1-of-1 позиции с высокой маржой.',
+      cash: 145000, hype: 8, quality: 6, burnout: 6, dna: { craft: 9, avantgarde: 8 }
+    },
+    {
+      id: 'pp_ar_tryon', artDeal: true,
+      condition: (s) => __accepted(s, 'p3') || __hasFlag(s, 'digital_3d_collab') || s.brand?.strategyId === 'digital_avantgarde',
+      relevance: (s) => 68 + (__dna(s, 'avantgarde') - 50) * 0.6,
+      cause: 'Ставка на 3D и диджитал',
+      title: 'AR-примерка в Telegram-боте',
+      desc: 'Покупатели примеряют вещи через камеру перед дропом.',
+      cash: -105000, hype: 14, loyalty: 6, dna: { avantgarde: 12, media: 7 }, setFlag: 'ar_showroom'
+    },
+    {
+      id: 'pp_corp_merch_retainer', corpDeal: true,
+      condition: (s) => (__props(s).corpAccepted || 0) >= 1 && !__hasFlag(s, 'refused_bank'),
+      relevance: (s) => 62 + (__props(s).corpAccepted || 0) * 12,
+      cause: 'Опыт коммерческих контрактов',
+      title: 'Ретейнер на форму для стартапов',
+      desc: 'Стабильные крупные выплаты в обмен на часть независимости.',
+      cash: 420000, loyalty: -10, burnout: 9, dna: { media: 8, underground: -12 }
+    },
+    {
+      id: 'pp_collector_auction', artDeal: true,
+      condition: (s) => __hasFlag(s, 'collector_certs') || (__drops(s).cultPrices || 0) >= 1,
+      relevance: (s) => 64 + (__drops(s).cultPrices || 0) * 10 + (__dna(s, 'craft') - 50) * 0.5,
+      cause: 'Спрос коллекционеров',
+      title: 'Закрытый аукцион архива',
+      desc: '10 номерных вещей уходят на торги в частной галерее.',
+      cash: 230000, hype: 10, quality: 5, dna: { craft: 10, avantgarde: 6 }
+    },
+    {
+      id: 'pp_night_radio', artDeal: true,
+      condition: (s) => __dna(s, 'underground') >= 55 || __hasFlag(s, 'street_legend'),
+      relevance: (s) => 56 + (__dna(s, 'underground') - 50) * 0.9,
+      cause: 'Андеграунд-тон бренда',
+      title: 'Ночной эфир на интернет-радио',
+      desc: 'Тихая волна новых ценителей вместо прямой рекламы.',
+      cash: -40000, loyalty: 9, hype: 8, dna: { underground: 10, avantgarde: 5 }
+    },
+    {
+      id: 'pp_ru_capsule', artDeal: true,
+      condition: (s) => __hasFlag(s, 'ru_priority_slot') || __fac(s, 'ru_outsource') >= 2,
+      relevance: (s) => 56 + __fac(s, 'ru_outsource') * 8,
+      cause: 'Партнёрство с Аутсорс РФ',
+      title: 'Экспериментальная линия с технологом РФ',
+      desc: 'Новый плотный хлопок и сложные швы без переплаты за ателье.',
+      cash: -75000, quality: 10, burnout: -5, dna: { craft: 9 }
+    },
+    {
+      id: 'pp_b2b_pivot_agency', corpDeal: true,
+      condition: (s) => s.b2bCount >= 2 || __hasFlag(s, 'corp_label'),
+      relevance: (s) => 62 + (s.b2bCount || 0) * 11,
+      cause: 'Серия коммерческих B2B-заказов',
+      title: 'Дизайн-бюро под брендом .solutions',
+      desc: 'Крупный квартальный контракт, но усталость и критика вырастут.',
+      cash: 480000, loyalty: -12, burnout: 14, dna: { media: 10, underground: -14 }
+    }
+  ],
 
   semanticEvents: [
     {
       id: 'ev_manifesto',
+      domain: 'manifesto',
+      cause: 'Первые шаги бренда',
       priority: 55,
-      condition: (s) => s.day >= 3 && s.stageIdx === 0 && !s.flags.includes('manifesto_cult') && !s.flags.includes('manifesto_tech'),
+      condition: (s) => (s.dropsCount >= 1 || s.crafting || s.hype >= 45 || s.loyalty >= 68) && !s.flags.includes('manifesto_cult') && !s.flags.includes('manifesto_tech'),
       tag: 'Манифест',
-      title: '{nickname}, каким все увидят .solutions на старте?',
-      desc: 'Первые подписчики в Telegram спрашивают, в чём ваш стиль. Выберите курс — он задаст характер бренда на весь сезон.',
+      title: 'Каким все увидят .solutions?',
+      desc: 'Подписчики спрашивают, в чём ваш стиль. Выбор задаст характер бренда.',
       choices: [
         {
           title: 'Закрытый андеграунд: «Для своих, без лишнего шума»',
@@ -512,6 +724,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_leak',
+      domain: 'drops',
+      cause: 'Утечка образца после старта производства',
       priority: 58,
       condition: (s) => s.dropsCount >= 1 || s.crafting,
       tag: 'Утечка',
@@ -532,6 +746,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_china_audit',
+      domain: 'studio',
+      cause: 'Выбор фабрики Китай OEM',
       priority: 60,
       condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 1 && !s.flags.includes('china_burned'),
       tag: 'Шэньчжэнь',
@@ -552,6 +768,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_spb_craft',
+      domain: 'studio',
+      cause: 'Работа через питерский Цех СПб',
       priority: 60,
       condition: (s) => s.factoryId === 'spb_atelier' && s.dropsCount >= 1,
       tag: 'Цех СПб',
@@ -570,7 +788,9 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_bank_capsule',
-      priority: 62,
+      domain: 'proposals',
+      cause: 'Первый выход бренда в публичное поле',
+      priority: 60,
       condition: (s) => s.dropsCount >= 1 && !s.flags.includes('took_bank_b2b') && !s.flags.includes('refused_bank'),
       tag: 'Развилка',
       title: 'ihavefabrics просит сшить эксклюзивную капсулу к форуму',
@@ -590,6 +810,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_copycat',
+      domain: 'drops',
+      cause: (s) => `Рост хайпа до ${s.hype}% после ${s.dropsCount} дропов`,
       priority: 57,
       condition: (s) => s.hype >= 58 && s.dropsCount >= 2,
       tag: 'Плагиат',
@@ -608,6 +830,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_resell_boom',
+      domain: 'community',
+      cause: (s) => `Ажиотаж: лояльность ${s.loyalty}% и хайп ${s.hype}%`,
       priority: 56,
       condition: (s) => s.loyalty >= 70 && s.hype >= 62 && s.dropsCount >= 2,
       tag: 'Вторичка',
@@ -626,6 +850,9 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_garage_museum',
+      domain: 'proposals',
+      cause: 'Эхо: публичный отказ корпорации ihavefabrics',
+      causal: true,
       priority: 66,
       condition: (s) => s.flags.includes('refused_bank'),
       tag: 'Музей «Гараж»',
@@ -645,6 +872,9 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_underground_clash',
+      domain: 'proposals',
+      cause: 'Эхо: контракт с ihavefabrics',
+      causal: true,
       priority: 66,
       condition: (s) => s.flags.includes('took_bank_b2b'),
       tag: 'Реакция сцены',
@@ -663,8 +893,10 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_forbes',
+      domain: 'media',
+      cause: (s) => `Хайп ${s.hype}% и ${s.dropsCount} дропа`,
       priority: 63,
-      condition: (s) => s.stageIdx >= 2 && (s.dropsCount >= 5 || s.hype >= 75),
+      condition: (s) => (s.dropsCount >= 4 && s.hype >= 75) || ((s.dropsSold || 0) >= 350 && s.hype >= 72),
       tag: 'Forbes и ТОП50',
       title: 'Номинация в рейтинг Forbes «30 до 30» и «ТОП50»',
       desc: 'Медиа хотят вывести {nickname} на большую сцену. Пойти за охватом и деньгами или устроить легендарный перформанс с курьером?',
@@ -683,6 +915,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_press',
+      domain: 'media',
+      cause: (s) => `Медийный пик: хайп ${s.hype}%`,
       priority: 54,
       condition: (s) => s.hype >= 70 && !s.flags.includes('mainstream_icon') && !s.flags.includes('cult_phantom') && !s.flags.includes('press_cover') && !s.flags.includes('press_shadow'),
       tag: 'Пресса',
@@ -703,6 +937,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_collab_artist',
+      domain: 'studio',
+      cause: (s) => `Уровень крафта: качество ${s.quality}%`,
       priority: 55,
       condition: (s) => s.dropsCount >= 2 && (s.quality >= 78 || (s.brand?.dna?.craft || 0) >= 62),
       tag: 'Ателье',
@@ -722,6 +958,9 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_factory_strike',
+      domain: 'studio',
+      cause: 'Серия партий через Китай OEM без доплаты за YKK',
+      causal: true,
       priority: 61,
       condition: (s) => s.factoryId === 'china_oem' && s.dropsCount >= 3 && !s.flags.includes('china_burned') && !s.flags.includes('china_ykk_paid'),
       tag: 'Шэньчжэнь',
@@ -741,8 +980,10 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_investor',
+      domain: 'budget',
+      cause: (s) => `Касса ${Math.round(s.cash / 1000)}k ₽`,
       priority: 57,
-      condition: (s) => s.cash >= 3000000 && s.stageIdx >= 1 && !s.flags.includes('invested'),
+      condition: (s) => s.cash >= 3000000 && s.dropsCount >= 1 && !s.flags.includes('invested'),
       tag: 'Инвестор',
       title: 'Фонд предлагает 600k ₽ за 12% «голоса в стратегии»',
       desc: 'Деньги ускорят рост, но ежемесячные «дивиденды» будут есть кассу всегда. Свобода или топливо?',
@@ -760,8 +1001,11 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_investor_pressure',
+      domain: 'budget',
+      cause: 'Доля фонда в бренде',
+      causal: true,
       priority: 63,
-      condition: (s) => s.flags.includes('invested') && s.stageIdx >= 2,
+      condition: (s) => s.flags.includes('invested') && s.dropsCount >= 3,
       tag: 'Давление фонда',
       title: 'Инвесторы требуют массовый тираж и рост маржи',
       desc: 'Партнёры из фонда недовольны камерным форматом и давят на расширение. Уступить условиям капитала или выкупить долю обратно?',
@@ -780,8 +1024,11 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_manifesto_echo',
+      domain: 'strategy',
+      cause: 'Стартовый манифест бренда',
+      causal: true,
       priority: 53,
-      condition: (s) => (s.flags.includes('manifesto_cult') || s.flags.includes('manifesto_tech')) && s.stageIdx >= 2 && s.dropsCount >= 4 && !s.flags.includes('manifesto_kept') && !s.flags.includes('manifesto_pivoted'),
+      condition: (s) => (s.flags.includes('manifesto_cult') || s.flags.includes('manifesto_tech')) && s.dropsCount >= 4 && !s.flags.includes('manifesto_kept') && !s.flags.includes('manifesto_pivoted'),
       tag: 'Код бренда',
       title: 'Сцена сверяет .solutions с вашим стартовым манифестом',
       desc: 'Подписчики вспоминают первые обещания бренда. Подтвердить изначальный курс лимитной серией или переключиться на широкую волну?',
@@ -800,8 +1047,11 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_underground_zine',
+      domain: 'media',
+      cause: 'Отказ от обложки',
+      causal: true,
       priority: 61,
-      condition: (s) => s.flags.includes('press_shadow') && s.stageIdx >= 2 && !s.flags.includes('zine_archive'),
+      condition: (s) => s.flags.includes('press_shadow') && s.dropsCount >= 2 && !s.flags.includes('zine_archive'),
       tag: 'Самиздат',
       title: 'Независимый печатный зин просит архивные лекала для номера',
       desc: 'Редакция без рекламы и тиражом 300 экземпляров хочет задокументировать историю .solutions на бумаге.',
@@ -819,8 +1069,11 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_fashion_week',
+      domain: 'media',
+      cause: 'Обложка в журнале',
+      causal: true,
       priority: 61,
-      condition: (s) => s.flags.includes('press_cover') && s.stageIdx >= 2 && !s.flags.includes('fashion_week'),
+      condition: (s) => s.flags.includes('press_cover') && (s.dropsCount >= 2 || s.hype >= 75) && !s.flags.includes('fashion_week'),
       tag: 'Подиум',
       title: 'Приглашение на закрытый показ Недели моды',
       desc: 'После обложки в прессе организаторы дают слот в расписании. Громкий арт-перформанс или строгий шоурум для байеров?',
@@ -839,6 +1092,9 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_retail_backlash',
+      domain: 'proposals',
+      cause: 'Эхо: полки MATCHBOX при андеграунд-имидже',
+      causal: true,
       priority: 65,
       condition: (s) => s.flags.includes('retail_sellout') && (s.flags.includes('refused_bank') || (s.brand?.dna?.underground || 0) >= 60),
       tag: 'Конфликт курса',
@@ -856,8 +1112,877 @@ window.SOLUTIONS_DATA = {
         }
       ]
     },
+    // ── ГЛУБОКИЕ СЕМАНТИЧЕСКИЕ ВЕТКИ: БЮДЖЕТ ──
+    {
+      id: 'ev_wealth_ambition',
+      domain: 'budget',
+      cause: (s) => `Касса ${Math.round(s.cash / 1000)}k ₽`,
+      priority: 59,
+      condition: (s) => s.cash >= 2200000 && s.dropsCount >= 1 && !__hasFlag(s, 'showroom_flagship') && !__hasFlag(s, 'fabric_vault'),
+      tag: 'Капитал',
+      title: 'На счету больше 2.2M ₽ — как распорядиться запасом?',
+      desc: 'Свободный капитал даёт выбор: вложиться в видимый флагманский шоурум или собрать тихий фонд редких тканей на чёрный день.',
+      choices: [
+        {
+          title: 'Открыть камерный флагманский шоурум',
+          fx: { cash: -240000, hype: 11, loyalty: 8, dna: { media: 8, avantgarde: 6 } },
+          setFlag: 'showroom_flagship'
+        },
+        {
+          title: 'Сформировать закрытый склад редких тканей',
+          fx: { cash: -180000, quality: 10, burnout: -6, dna: { craft: 11, underground: 5 } },
+          setFlag: 'fabric_vault'
+        }
+      ]
+    },
+    {
+      id: 'ev_cash_recovery',
+      domain: 'budget',
+      cause: 'Выход из просадки кассы выше 1.2M ₽',
+      priority: 62,
+      causal: true,
+      condition: (s) => ((__st(s).lowCashDays || 0) >= 2 || (__st(s).cashMin || 9999999) < 400000) && s.cash >= 1200000,
+      tag: 'Разворот кассы',
+      title: 'Бренд вытянул кассу после жёсткой просадки',
+      desc: 'Недавно денег едва хватало на аренду, а теперь на счету снова свыше 1.2M ₽. Рассказать сцене честно о пути или держать тихий резерв?',
+      choices: [
+        {
+          title: 'Честный пост о выживании и благодарность своим',
+          fx: { loyalty: 11, hype: 7, dna: { underground: 8, media: 4 } }
+        },
+        {
+          title: 'Запереть подушку и не раздувать ожидания',
+          fx: { quality: 5, burnout: -8, dna: { craft: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_margin_trap',
+      domain: 'budget',
+      cause: 'Продажи ниже себестоимости или частый демпинг',
+      priority: 61,
+      causal: true,
+      condition: (s) => (__drops(s).belowCost || 0) >= 1 || (__drops(s).dumpings || 0) >= 2,
+      tag: 'Ценовой шум',
+      title: 'Сцена привыкает ждать .solutions со скидками',
+      desc: 'После дешёвых релизов покупатели начали писать, что «нет смысла брать по полной цене». Как вернуть уважение к чеку?',
+      choices: [
+        {
+          title: 'Жёсткий манифест: «Скидок больше не будет никогда»',
+          fx: { hype: 5, loyalty: 6, quality: 5, dna: { craft: 8, underground: 6 } }
+        },
+        {
+          title: 'Сыграть на масштабе и доступной базе',
+          fx: { cash: 95000, hype: 6, loyalty: -6, dna: { media: 9, underground: -8 } }
+        }
+      ]
+    },
+    // ── ГЛУБОКИЕ СЕМАНТИЧЕСКИЕ ВЕТКИ: ДРОПЫ И ПРОДУКТЫ ──
+    {
+      id: 'ev_preorder_fatigue',
+      domain: 'drops',
+      cause: (s) => `${__fmt(s, 'preorder')} дропа через Предзаказ`,
+      priority: 63,
+      causal: true,
+      condition: (s) => __fmt(s, 'preorder') >= 2,
+      tag: 'Предзаказы',
+      title: 'В чатах устали ждать отшива предзаказов',
+      desc: 'Модель предзаказа бережёт кэш, но аудитория начинает нервничать из-за сроков. Открыть дневник пошива или вложить бонус в каждую посылку?',
+      choices: [
+        {
+          title: 'Вести честный видео-дневник прямо из цеха',
+          fx: { loyalty: 9, hype: 4, burnout: 5, dna: { craft: 6, underground: 5 } },
+          setFlag: 'preorder_diary'
+        },
+        {
+          title: 'Вложить всем редкий патч-извинение',
+          fx: { cash: -55000, loyalty: 11, hype: 5, dna: { underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_hunt_police',
+      domain: 'drops',
+      cause: (s) => `Активные квесты и «Охота» (${__fmt(s, 'hunt') + __act(s, 'hunt')})`,
+      priority: 63,
+      causal: true,
+      condition: (s) => __fmt(s, 'hunt') >= 2 || __act(s, 'hunt') >= 2,
+      tag: 'Городской шум',
+      title: 'Очередная уличная охота собрала толпу и вопросы от района',
+      desc: 'Люди бегали по координатам из Telegram в полночь — об этом уже пишут городские паблики. Уйти в ещё более хитрый шифр или легализовать формат?',
+      choices: [
+        {
+          title: 'Спрятать координаты глубже: только для старых чатов',
+          fx: { loyalty: 10, hype: 6, dna: { underground: 12, avantgarde: 5 } },
+          setFlag: 'street_legend'
+        },
+        {
+          title: 'Согласовать площадку и позвать фотографов прессы',
+          fx: { cash: -60000, hype: 14, loyalty: -3, dna: { media: 10, underground: -4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_repeat_signature',
+      domain: 'drops',
+      cause: 'Повтор силуэта в двух дропах подряд',
+      priority: 60,
+      causal: true,
+      condition: (s) => (__drops(s).repeats || 0) >= 1,
+      tag: 'Силуэт',
+      title: 'Подписчики спорят: фирменный силуэт или застой?',
+      desc: 'Часть аудитории любит постоянство кроя, другая просит полностью новый эксперимент.',
+      choices: [
+        {
+          title: 'Закрепить вещь как «вечную униформу» бренда',
+          fx: { loyalty: 8, quality: 5, dna: { underground: 8, craft: 6 } },
+          setFlag: 'signature_uniform'
+        },
+        {
+          title: 'Публично пообещать радикально новый крой',
+          fx: { hype: 10, burnout: 6, dna: { avantgarde: 10, media: 4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_cult_frenzy',
+      domain: 'drops',
+      cause: (s) => `Успех высокой цены (${__drops(s).cultPrices || 1} культ-дроп)`,
+      priority: 62,
+      causal: true,
+      condition: (s) => (__drops(s).cultPrices || 0) >= 1,
+      tag: 'Коллекционеры',
+      title: 'Дорогая капсула ушла моментально — требуют сертификаты',
+      desc: 'Покупатели культ-релизов просят официальную архивную верификацию, чтобы вещи стали объектами коллекции.',
+      choices: [
+        {
+          title: 'Ввести металлические номерные сертификаты',
+          fx: { cash: -75000, quality: 9, loyalty: 8, dna: { craft: 12, underground: 4 } },
+          setFlag: 'collector_certs'
+        },
+        {
+          title: 'Наоборот, выпустить честный базовый тираж для всех',
+          fx: { hype: 8, loyalty: 6, dna: { media: 6, underground: -3 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_unsold_warehouse',
+      domain: 'drops',
+      cause: (s) => `Неликвид: списано ${__drops(s).unsoldUnits || 0} шт.`,
+      priority: 65,
+      causal: true,
+      condition: (s) => (__drops(s).unsoldDrops || 0) >= 1,
+      tag: 'Склад',
+      title: 'Коробки с остатками дропа занимают полстудии',
+      desc: 'Нераспроданный тираж давит на атмосферу и напоминает об ошибке с ценой или объёмом. Слить тихо на сэмпл-сейле или перешить в апсайкл?',
+      choices: [
+        {
+          title: 'Распороть и перешить в лимитную апсайкл-капсулу',
+          fx: { cash: -45000, quality: 8, loyalty: 8, hype: 6, dna: { craft: 9, avantgarde: 9 } },
+          setFlag: 'upcycle_line'
+        },
+        {
+          title: 'Устроить закрытый сэмпл-сейл за кэш',
+          fx: { cash: 135000, hype: -4, loyalty: -3, dna: { media: 4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_double_drop_chaos',
+      domain: 'drops',
+      cause: 'Два одновременных дропа на витрине',
+      priority: 59,
+      causal: true,
+      condition: (s) => (__drops(s).doubleDropDays || 0) >= 2,
+      tag: 'Перегруз витрины',
+      title: 'Два дропа одновременно разрывают внимание аудитории',
+      desc: 'В чатах путаются, какой релиз главный. Превратить это в хаотичный арт-концепт или навести строгий порядок?',
+      choices: [
+        {
+          title: 'Свести всё в двойную концепцию «A/B Тест»',
+          fx: { hype: 10, burnout: 6, dna: { avantgarde: 9, media: 5 } }
+        },
+        {
+          title: 'Усилить продюсирование и развести кампании',
+          fx: { cash: -65000, loyalty: 7, burnout: -8, dna: { craft: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_bomber_icon',
+      domain: 'drops',
+      cause: 'Ставка на силуэт ABC BOMBER',
+      priority: 56,
+      condition: (s) => __prod(s, 'abc_bomber') >= 2,
+      tag: 'ABC BOMBER',
+      title: 'В бомберах .solutions начали узнавать своих в метро',
+      desc: 'ABC BOMBER стал визитной карточкой бренда. Укрепить его как медиа-символ или усложнить крой до тяжелого люкса?',
+      choices: [
+        {
+          title: 'Снять короткий уличный клип только с бомберами',
+          fx: { cash: -40000, hype: 12, dna: { media: 9, avantgarde: 4 } }
+        },
+        {
+          title: 'Пересобрать посадку и ткань для следующей версии',
+          fx: { cash: -55000, quality: 8, loyalty: 5, dna: { craft: 9 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_parka_craft',
+      domain: 'drops',
+      cause: 'Ставка на пуховик VOROT PUFFER',
+      priority: 56,
+      condition: (s) => __prod(s, 'vorot_parka') >= 2,
+      tag: 'VOROT PUFFER',
+      title: 'Зимний дроп VOROT PUFFER сравнивают с европейским архивом',
+      desc: 'Покупатели хвалят тепло и объём, но ждут проверки морозами. Записать честный краш-тест или выпустить тихую капсулу аксессуаров?',
+      choices: [
+        {
+          title: 'Сделать честный краш-тест на улице в мороз',
+          fx: { hype: 9, loyalty: 8, dna: { craft: 7, media: 5 } }
+        },
+        {
+          title: 'Доработать штормовую фурнитуру в цеху',
+          fx: { cash: -50000, quality: 9, dna: { craft: 10 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_knit_community',
+      domain: 'drops',
+      cause: 'Ставка на вязку SKELETON KNIT',
+      priority: 56,
+      condition: (s) => __prod(s, 'skeleton_knit') >= 2,
+      tag: 'SKELETON KNIT',
+      title: 'Фанаты собирают неформальные встречи в свитерах SKELETON KNIT',
+      desc: 'Вязка для своих породила настоящее комьюнити. Поддержать встречи подарками или оставить это полностью органическим?',
+      choices: [
+        {
+          title: 'Передать на встречу архивные нашивки и чай',
+          fx: { cash: -30000, loyalty: 12, dna: { underground: 10, craft: 4 } }
+        },
+        {
+          title: 'Не вмешиваться — пусть живёт само',
+          fx: { loyalty: 6, hype: 5, dna: { underground: 8 } }
+        }
+      ]
+    },
+    // ── ГЛУБОКИЕ СЕМАНТИЧЕСКИЕ ВЕТКИ: СТУДИЯ И ФАБРИКИ ──
+    {
+      id: 'ev_studio_politics',
+      domain: 'studio',
+      cause: (s) => `Команда выросла до ${s.designers} дизайнеров`,
+      priority: 62,
+      causal: true,
+      condition: (s) => s.designers >= 3 && !__hasFlag(s, 'creative_director'),
+      tag: 'Внутри студии',
+      title: 'Старший дизайнер просит статус креативного директора',
+      desc: 'Студия перестала быть «гаражом на двоих». Дать свободу на под-линию или оставить жёсткое авторское управление за {nickname}?',
+      choices: [
+        {
+          title: 'Назначить креативным директором и разгрузить себя',
+          fx: { cash: -70000, burnout: -18, quality: 6, dna: { craft: 6, avantgarde: 5 } },
+          setFlag: 'creative_director'
+        },
+        {
+          title: 'Сохранить единый голос бренда за основателем',
+          fx: { hype: 5, burnout: 8, loyalty: 5, dna: { underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_ru_outsource_pivot',
+      domain: 'studio',
+      cause: 'Серия отшивов на Аутсорс РФ',
+      priority: 58,
+      condition: (s) => s.factoryId === 'ru_outsource' && __fac(s, 'ru_outsource') >= 2 && !__hasFlag(s, 'ru_priority_slot'),
+      tag: 'Аутсорс РФ',
+      title: 'Директор фабрики предлагает закрытый приоритетный слот',
+      desc: 'После нескольких успешных партий цех готов шить ваши дропы без очереди — взамен на предоплату сезона.',
+      choices: [
+        {
+          title: 'Выкупить приоритетный слот на сезон',
+          fx: { cash: -95000, quality: 9, burnout: -10, dna: { craft: 8 } },
+          setFlag: 'ru_priority_slot'
+        },
+        {
+          title: 'Оставаться гибкими и не привязываться',
+          fx: { cash: 40000, hype: 2 }
+        }
+      ]
+    },
+    {
+      id: 'ev_factory_switch_drama',
+      domain: 'studio',
+      cause: 'Смена подрядчика/фабрики',
+      priority: 60,
+      causal: true,
+      condition: (s) => (__st(s).factorySwitches || 0) >= 1 && s.dropsCount >= 1,
+      tag: 'Разрыв с цехом',
+      title: 'Прошлый цех обижен уходом и предлагает вернуть условия',
+      desc: 'После смены фабрики старые подрядчики проснулись: зовут обратно со скидкой, но могут затянуть с возвратом лекал.',
+      choices: [
+        {
+          title: 'Забрать лекала официально и закрыть вопрос',
+          fx: { cash: -40000, quality: 6, dna: { craft: 6 } }
+        },
+        {
+          title: 'Оставить их как запасной вариант без ссоры',
+          fx: { hype: 3, loyalty: 4 }
+        }
+      ]
+    },
+    {
+      id: 'ev_rest_culture',
+      domain: 'studio',
+      cause: (s) => `Забота о команде: ${__act(s, 'rest')} отпуска`,
+      priority: 57,
+      condition: (s) => __act(s, 'rest') >= 2 && !__hasFlag(s, 'studio_culture'),
+      tag: 'Культура',
+      title: 'В индустрии заговорили о здоровой атмосфере в .solutions',
+      desc: 'Молодые дизайнеры сами присылают портфолио, потому что команда не выгорает дотла.',
+      choices: [
+        {
+          title: 'Превратить это в принцип и открыть стажировку',
+          fx: { cash: -45000, quality: 8, burnout: -12, loyalty: 6, dna: { craft: 8, underground: 4 } },
+          setFlag: 'studio_culture'
+        },
+        {
+          title: 'Оставить это внутри студии без лишнего пиара',
+          fx: { burnout: -10, quality: 4 }
+        }
+      ]
+    },
+    {
+      id: 'ev_china_joint_venture',
+      domain: 'studio',
+      cause: 'Ставка на качество YKK в Шэньчжэне',
+      priority: 64,
+      causal: true,
+      condition: (s) => s.factoryId === 'china_oem' && __hasFlag(s, 'china_ykk_paid') && !__hasFlag(s, 'china_tech_fabric'),
+      tag: 'Шэньчжэнь',
+      title: 'Китайский технолог впечатлён вашими требованиями к YKK',
+      desc: 'Фабрика открывает доступ к закрытому стоку мембранной ткани, которую обычно отдают только японским брендам.',
+      choices: [
+        {
+          title: 'Выкупить рулон секретной мембраны',
+          fx: { cash: -85000, quality: 12, hype: 6, dna: { craft: 11, avantgarde: 6 } },
+          setFlag: 'china_tech_fabric'
+        },
+        {
+          title: 'Отказаться и не морозить оборотку',
+          fx: { cash: 50000 }
+        }
+      ]
+    },
+    // ── ГЛУБОКИЕ СЕМАНТИЧЕСКИЕ ВЕТКИ: ДОСТАВКА ──
+    {
+      id: 'ev_somewhere_neighbors',
+      domain: 'delivery',
+      cause: 'Очереди у точки .somewhere',
+      priority: 62,
+      causal: true,
+      condition: (s) => s.logisticsId === 'somewhere' && (s.deliveryQueue >= 15 || (s.dropsSold || 0) >= 60) && !__hasFlag(s, 'somewhere_salon'),
+      tag: '.somewhere',
+      title: 'Соседи жалуются на ночные очереди у точки .somewhere',
+      desc: 'У двери собираются фанаты, играет музыка и горят экраны телефонов. Закрыть выдачу по тайм-слотам или устроить настоящий салон с правилами?',
+      choices: [
+        {
+          title: 'Сделать закрытый ночной салон с записью по времени',
+          fx: { cash: -45000, loyalty: 11, hype: 7, dna: { underground: 10, craft: 4 } },
+          setFlag: 'somewhere_salon'
+        },
+        {
+          title: 'Ускорить выдачу молча, чтобы не привлекать внимание',
+          fx: { loyalty: -4, burnout: -6 }
+        }
+      ]
+    },
+    {
+      id: 'ev_cdek_lost_parcel',
+      domain: 'delivery',
+      cause: 'Поток посылок через СДЭК',
+      priority: 61,
+      causal: true,
+      condition: (s) => s.logisticsId === 'cdek' && ((s.dropsSold || 0) >= 50 || s.deliveryQueue >= 20) && !__hasFlag(s, 'cdek_personal'),
+      tag: 'СДЭК',
+      title: 'На сортировке ПВЗ потеряли 6 редких посылок',
+      desc: 'Клиенты ждут в чате. Можно лично отвезти замены из архива или публично переложить вину на службу доставки.',
+      choices: [
+        {
+          title: 'Отвезти замены из архива лично и с подарком',
+          fx: { cash: -55000, loyalty: 13, hype: 5, dna: { craft: 6, underground: 6 } },
+          setFlag: 'cdek_personal'
+        },
+        {
+          title: 'Составить претензию и попросить клиентов подождать',
+          fx: { loyalty: -9, cash: 25000 }
+        }
+      ]
+    },
+    {
+      id: 'ev_moped_gang',
+      domain: 'delivery',
+      cause: (s) => `Парк вырос до ${s.mopeds} мопедов`,
+      priority: 62,
+      causal: true,
+      condition: (s) => s.mopeds >= 3 && !__hasFlag(s, 'courier_uniform'),
+      tag: 'Флот мопедов',
+      title: 'Ваших курьеров на мопедах снимают в TikTok как банду бренда',
+      desc: 'Чёрные мопеды стали живой рекламой города. Одеть их в фирменную униформу или сохранить анонимный стиль?',
+      choices: [
+        {
+          title: 'Сшить фирменную ветрозащитную форму для курьеров',
+          fx: { cash: -60000, hype: 12, loyalty: 7, dna: { media: 9, underground: 5 } },
+          setFlag: 'courier_uniform'
+        },
+        {
+          title: 'Оставить их без логотипов — только посвящённые поймут',
+          fx: { loyalty: 9, hype: 5, dna: { underground: 11 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_turbo_habit',
+      domain: 'delivery',
+      cause: (s) => `${__act(s, 'turbo')} экспресс-разгрузки подряд`,
+      priority: 58,
+      condition: (s) => __act(s, 'turbo') >= 2,
+      tag: 'Экспресс-ритм',
+      title: 'Покупатели привыкли к молниеносной доставке',
+      desc: 'После серии экспресс-разгрузок аудитория теперь ждёт трек-номер в тот же вечер.',
+      choices: [
+        {
+          title: 'Закрепить стандарт «доставка в день релиза»',
+          fx: { cash: -50000, hype: 8, loyalty: 8, dna: { media: 6, craft: 4 } }
+        },
+        {
+          title: 'Честно предупредить о реальных сроках упаковки',
+          fx: { burnout: -8, loyalty: 4, dna: { underground: 4 } }
+        }
+      ]
+    },
+    // ── ГЛУБОКИЕ СЕМАНТИЧЕСКИЕ ВЕТКИ: СТРАТЕГИЯ И БОТЫ ──
+    {
+      id: 'ev_rebrand_backlash',
+      domain: 'strategy',
+      cause: 'Смена позиционирования бренда',
+      priority: 64,
+      causal: true,
+      condition: (s) => (__st(s).strategySwitches || 0) >= 1 && !__hasFlag(s, 'rebrand_healed'),
+      tag: 'Ребрендинг',
+      title: 'Сцена обсуждает смену курса .solutions',
+      desc: 'Резкий разворот стратегии не остался незамеченным. Объяснить логику нового этапа или ответить без слов сильной вещью?',
+      choices: [
+        {
+          title: 'Выйти с честным письмом о росте бренда',
+          fx: { loyalty: 11, hype: 5, dna: { underground: 5, media: 4 } },
+          setFlag: 'rebrand_healed'
+        },
+        {
+          title: 'Молчать и ответить качеством следующего дропа',
+          fx: { quality: 8, hype: 6, dna: { craft: 8, avantgarde: 5 } },
+          setFlag: 'rebrand_healed'
+        }
+      ]
+    },
+    {
+      id: 'ev_shield_peace',
+      domain: 'community',
+      cause: 'Установленная анти-бот защита',
+      priority: 58,
+      condition: (s) => s.botShield && s.hype >= 68 && !__hasFlag(s, 'otc_crackdown'),
+      tag: 'Перекупы',
+      title: 'Боты отсечены, но перекупы ушли на серый OTC-рынок',
+      desc: 'Скрипты больше не берут сайт, поэтому реселлеры скупают слоты у людей вручную. Объявить войну или игнорировать?',
+      choices: [
+        {
+          title: 'Банить замеченных перекупов по базе заказов',
+          fx: { cash: -35000, loyalty: 12, hype: 4, dna: { underground: 10 } },
+          setFlag: 'otc_crackdown'
+        },
+        {
+          title: 'Не тратить нервы — вторичка лишь подогревает спрос',
+          fx: { hype: 9, loyalty: -5, dna: { media: 7 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_bot_hero',
+      domain: 'community',
+      cause: 'Ручная блокировка ботов-реселлеров',
+      priority: 59,
+      causal: true,
+      condition: (s) => (s.sys?.botsBanned || 0) >= 1 && !s.botShield,
+      tag: 'Комьюнити',
+      title: 'После ручного бана ботов фанаты предложили помощь',
+      desc: 'Подписчики оценили, что {nickname} лично защитил тираж, и готовы бесплатно модерировать чаты релиза.',
+      choices: [
+        {
+          title: 'Собрать закрытый совет модераторов из своих',
+          fx: { loyalty: 10, burnout: -8, dna: { underground: 9 } }
+        },
+        {
+          title: 'Поблагодарить всех и оставить контроль у команды',
+          fx: { loyalty: 5, quality: 4 }
+        }
+      ]
+    },
+    // ── ЭХО ПРИНЯТЫХ И ОТКЛОНЁННЫХ ПРЕДЛОЖЕНИЙ ──
+    {
+      id: 'ev_after_popup_success',
+      domain: 'proposals',
+      cause: 'Эхо: принятый поп-ап в .somewhere',
+      priority: 63,
+      causal: true,
+      condition: (s) => __accepted(s, 'p2') && s.dropsCount >= 2,
+      tag: 'Эхо поп-апа',
+      title: 'После ночного поп-апа в .somewhere требуют продолжения',
+      desc: 'Тот вечер стал легендарным в чатах. Постоянные гости просят сделать закрытые примерки регулярными.',
+      choices: [
+        {
+          title: 'Устроить серию тайных примерок для своих',
+          fx: { cash: -50000, loyalty: 12, hype: 6, dna: { underground: 10, craft: 4 } }
+        },
+        {
+          title: 'Оставить тот вечер единственной легендой',
+          fx: { hype: 9, dna: { avantgarde: 6, underground: 5 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_decline_popup',
+      domain: 'proposals',
+      cause: 'Эхо: отказ от ночного поп-апа в .somewhere',
+      priority: 62,
+      causal: true,
+      condition: (s) => __declined(s, 'p2') && s.dropsCount >= 1,
+      tag: 'Тень онлайна',
+      title: 'Локальные блоги спрашивают, почему .solutions избегает улицы',
+      desc: 'После отказа от поп-апа в .somewhere о бренде говорят как о «чисто экранном проекте». Выйти в люди или защитить онлайн-эстетику?',
+      choices: [
+        {
+          title: 'Сделать тихий вечерний показ без анонсов',
+          fx: { cash: -40000, loyalty: 10, hype: 6, dna: { underground: 9 } }
+        },
+        {
+          title: 'Закрепить образ загадочного диджитал-бренда',
+          fx: { hype: 8, dna: { avantgarde: 9, media: 4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_3d_drop',
+      domain: 'proposals',
+      cause: 'Эхо: диджитал-дроп с 3D-художником',
+      priority: 64,
+      causal: true,
+      condition: (s) => __accepted(s, 'p3') || __hasFlag(s, 'digital_3d_collab'),
+      tag: 'Эхо 3D',
+      title: '3D-художник предлагает развить визуальную вселенную',
+      desc: 'Рендеры прошлого коллаба разошлись по дизайн-каналам. Инвестировать в полноценный виртуальный шоурум?',
+      choices: [
+        {
+          title: 'Запустить интерактивный AR-шоурум',
+          fx: { cash: -85000, hype: 14, dna: { avantgarde: 12, media: 6 } },
+          setFlag: 'ar_showroom'
+        },
+        {
+          title: 'Ограничиться красивым архивным каталогом',
+          fx: { quality: 6, loyalty: 5, dna: { craft: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_esports',
+      domain: 'proposals',
+      cause: 'Эхо: коллаб с киберспортом (AMKAL)',
+      priority: 64,
+      causal: true,
+      condition: (s) => __accepted(s, 'p4'),
+      tag: 'Эхо AMKAL',
+      title: 'Волна геймеров заполнила Telegram-канал бренда',
+      desc: 'После кейса с киберспортом пришло много новой аудитории. Подстроиться под массовый хайп или мягко отфильтровать ядро?',
+      choices: [
+        {
+          title: 'Поймать волну и сделать яркий мерч-дроп',
+          fx: { cash: 190000, hype: 10, loyalty: -7, dna: { media: 10, underground: -8 } },
+          setFlag: 'esports_wave'
+        },
+        {
+          title: 'Опубликовать строгий арт-лукбук, чтобы вернуть тон',
+          fx: { loyalty: 9, quality: 5, hype: -4, dna: { underground: 8, craft: 5 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_cloud',
+      domain: 'proposals',
+      cause: 'Эхо: технологичный проект с Cloud.ru',
+      priority: 63,
+      causal: true,
+      condition: (s) => __accepted(s, 'p5'),
+      tag: 'Эхо Cloud.ru',
+      title: 'Тех-медиа зовут {nickname} выступить про будущее моды',
+      desc: 'После контракта с Cloud.ru бренд воспринимают как серьёзного игрока на стыке технологий и одежды.',
+      choices: [
+        {
+          title: 'Выступить со сцены и собрать деловые связи',
+          fx: { cash: 140000, hype: 9, loyalty: -3, dna: { media: 8, avantgarde: 5 } },
+          setFlag: 'tech_speaker'
+        },
+        {
+          title: 'Отказаться от микрофона и вернуть деньги в цех',
+          fx: { quality: 8, loyalty: 6, dna: { craft: 8 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_exhibition',
+      domain: 'proposals',
+      cause: 'Эхо: архивная выставка «Богема → .solutions»',
+      priority: 63,
+      causal: true,
+      condition: (s) => __accepted(s, 'p6'),
+      tag: 'Эхо выставки',
+      title: 'Частные коллекционеры хотят выкупить самые первые семплы',
+      desc: 'После ретроспективы поступило предложение откупить прототипы первого дня.',
+      choices: [
+        {
+          title: 'Продать часть раннего архива за крупный чек',
+          fx: { cash: 240000, hype: 5, loyalty: -4 },
+          setFlag: 'sample_archive_sold'
+        },
+        {
+          title: 'Оставить архив нетронутым как память студии',
+          fx: { loyalty: 10, quality: 7, dna: { craft: 10, underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_corp_pattern',
+      domain: 'proposals',
+      cause: (s) => `Принято ${__props(s).corpAccepted || 2} корпоративных сделок`,
+      priority: 65,
+      causal: true,
+      condition: (s) => (__props(s).corpAccepted || 0) >= 2 && !__hasFlag(s, 'corp_label') && !__hasFlag(s, 'corp_rebelled'),
+      tag: 'Репутация',
+      title: 'Соперники по сцене прозвали .solutions «мерч-студией»',
+      desc: 'Серия коммерческих контрактов принесла деньги, но андеграунд-тусовка ставит под сомнение независимость бренда.',
+      choices: [
+        {
+          title: 'Принять бизнес-роль и поднять чеки в B2B',
+          fx: { cash: 210000, loyalty: -8, dna: { media: 8, underground: -10 } },
+          setFlag: 'corp_label'
+        },
+        {
+          title: 'Выпустить дерзкий самокритичный дроп без спонсоров',
+          fx: { cash: -75000, loyalty: 13, hype: 8, dna: { underground: 10, avantgarde: 6 } },
+          setFlag: 'corp_rebelled'
+        }
+      ]
+    },
+    // ── ВНУТРЕННИЙ КОНФЛИКТ ДНК БРЕНДА ──
+    {
+      id: 'ev_dna_identity_crisis',
+      domain: 'strategy',
+      cause: 'Конфликт андеграунда и медиа',
+      priority: 61,
+      condition: (s) => __dna(s, 'underground') >= 60 && __dna(s, 'media') >= 60 && s.dropsCount >= 1,
+      tag: 'На лезвии',
+      title: '.solutions разрывается между культом и мейнстримом',
+      desc: 'О бренде пишут большие каналы, но ядро всё ещё требует камерности. Решите, какая половина сейчас главная.',
+      choices: [
+        {
+          title: 'Сместить баланс в сторону закрытой сцены',
+          fx: { loyalty: 10, hype: -4, dna: { underground: 10, media: -8 } }
+        },
+        {
+          title: 'Открыть двери и превратить шум в империю',
+          fx: { cash: 130000, hype: 10, loyalty: -6, dna: { media: 10, underground: -8 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_memo_box',
+      domain: 'drops',
+      cause: 'Ставка на формат MEMO-BOX',
+      priority: 56,
+      condition: (s) => __prod(s, 'memo_box') >= 2 && !__hasFlag(s, 'memo_viral'),
+      tag: 'MEMO-BOX',
+      title: 'Распаковки MEMO-BOX захватили ленту коротких видео',
+      desc: 'Коробки стали вирусным объектом — люди снимают анбоксинг чаще, чем сами вещи. Вложиться в арт-упаковку или вернуть фокус на одежду?',
+      choices: [
+        {
+          title: 'Сделать коллекционную упаковку с секретным вложением',
+          fx: { cash: -45000, hype: 13, loyalty: 6, dna: { media: 10, avantgarde: 6 } },
+          setFlag: 'memo_viral'
+        },
+        {
+          title: 'Упростить коробку и пустить бюджет в ткани',
+          fx: { quality: 9, loyalty: 5, dna: { craft: 9 } },
+          setFlag: 'memo_viral'
+        }
+      ]
+    },
+    {
+      id: 'ev_audit_transparency',
+      domain: 'studio',
+      cause: (s) => `Проведено ${__act(s, 'audit')} аудита фабрики`,
+      priority: 58,
+      causal: true,
+      condition: (s) => __act(s, 'audit') >= 2 && !__hasFlag(s, 'open_qa'),
+      tag: 'Контроль качества',
+      title: 'Ваши регулярные аудиты фабрики стали темой в проф-чатах',
+      desc: 'Подписчики хотят увидеть, как вы реально проверяете швы и фурнитуру. Выложить честный отчёт или держать стандарты закрытыми?',
+      choices: [
+        {
+          title: 'Опубликовать открытый разбор брака и стандартов',
+          fx: { loyalty: 11, quality: 7, hype: 5, dna: { craft: 9, underground: 5 } },
+          setFlag: 'open_qa'
+        },
+        {
+          title: 'Держать внутренние чек-листы в секрете',
+          fx: { quality: 6, burnout: -6, dna: { craft: 5 } },
+          setFlag: 'open_qa'
+        }
+      ]
+    },
+    {
+      id: 'ev_logistics_switch_shock',
+      domain: 'delivery',
+      cause: 'Смена канала доставки по ходу сезона',
+      priority: 57,
+      causal: true,
+      condition: (s) => (__st(s).logisticsSwitches || 0) >= 1 && s.dropsCount >= 2,
+      tag: 'Перестройка доставки',
+      title: 'Постоянные покупатели заметили смену формата доставки',
+      desc: 'Часть клиентов скучает по прошлому опыту получения посылок. Объяснить выгоду нового канала или добавить фирменный жест?',
+      choices: [
+        {
+          title: 'Вложить открытку с объяснением от основателя',
+          fx: { cash: -25000, loyalty: 9, hype: 3, dna: { underground: 6 } }
+        },
+        {
+          title: 'Сфокусироваться на чистой скорости без сантиментов',
+          fx: { hype: 5, burnout: -5, dna: { media: 4 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_tax_inspection',
+      domain: 'budget',
+      cause: 'Крупный оборот и совмещение B2B с розницей',
+      priority: 61,
+      causal: true,
+      condition: (s) => (__st(s).cashPeak || 0) >= 2800000 && (s.b2bCount || 0) >= 1 && !__hasFlag(s, 'tax_clean'),
+      tag: 'Финансы',
+      title: 'Бухгалтер предупреждает о смешении B2B и розничных потоков',
+      desc: 'Рост бренда привлёк внимание к документам. Навести порядок в учёте заранее или рискнуть и отложить ради темпа?',
+      choices: [
+        {
+          title: 'Перестроить учёт и закрыть все риски',
+          fx: { cash: -85000, quality: 4, burnout: -8, dna: { craft: 5 } },
+          setFlag: 'tax_clean'
+        },
+        {
+          title: 'Отложить бумаги — сейчас важнее рост',
+          fx: { cash: 40000, burnout: 10, loyalty: -3 }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_matchbox_deal',
+      domain: 'proposals',
+      cause: 'Эхо: сделка с сетью MATCHBOX',
+      priority: 62,
+      causal: true,
+      condition: (s) => __accepted(s, 'p7'),
+      tag: 'Эхо ритейла',
+      title: 'Региональные магазины MATCHBOX просят вторую полку',
+      desc: 'Первая партия в 40 точках разлетелась быстрее плана. Удвоить присутствие в масс-маркете или поставить лимит на бренд?',
+      choices: [
+        {
+          title: 'Расширить контракт и забрать объём',
+          fx: { cash: 260000, hype: 8, loyalty: -8, dna: { media: 10, underground: -9 } }
+        },
+        {
+          title: 'Жёстко ограничить тираж для сетей',
+          fx: { loyalty: 9, quality: 6, dna: { craft: 7, underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_design_school',
+      domain: 'proposals',
+      cause: 'Эхо: кураторство в школе дизайна',
+      priority: 63,
+      causal: true,
+      condition: (s) => __accepted(s, 'p8') && !__hasFlag(s, 'school_mentee'),
+      tag: 'Наследие',
+      title: 'Лучший студент курса принёс гениальный скетч куртки',
+      desc: 'Ваши воркшопы дали реальный плод: появился талант, который понимает код .solutions с полуслова.',
+      choices: [
+        {
+          title: 'Взять в студию и выпустить капсулу под его именем',
+          fx: { cash: -60000, quality: 10, loyalty: 11, hype: 6, dna: { craft: 11, underground: 7 } },
+          setFlag: 'school_mentee'
+        },
+        {
+          title: 'Помочь ему запустить собственный мини-бренд',
+          fx: { loyalty: 10, hype: 8, dna: { underground: 10, avantgarde: 5 } },
+          setFlag: 'school_mentee'
+        }
+      ]
+    },
+    {
+      id: 'ev_after_decline_esports',
+      domain: 'proposals',
+      cause: 'Эхо: отказ от киберспорт-коллаба AMKAL',
+      priority: 60,
+      causal: true,
+      condition: (s) => __declined(s, 'p4'),
+      tag: 'Верность тону',
+      title: 'После отказа AMKAL независимые режиссёры предложили коллаб',
+      desc: 'Отказ от лёгких денег киберспорта заметили в арт-среде: ваш вкус снова стоит дороже чеков.',
+      choices: [
+        {
+          title: 'Снять короткометражку-манифест о бренде',
+          fx: { cash: -55000, hype: 10, loyalty: 10, dna: { avantgarde: 9, underground: 8 } }
+        },
+        {
+          title: 'Поблагодарить и остаться в тихом режиме',
+          fx: { loyalty: 6, burnout: -6, dna: { underground: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_after_decline_bank_prop',
+      domain: 'proposals',
+      cause: 'Эхо: отказ от предложения ihavefabrics',
+      priority: 59,
+      causal: true,
+      condition: (s) => __declined(s, 'p1') && !__hasFlag(s, 'refused_bank'),
+      tag: 'Независимый жест',
+      title: 'Редакторы нишевых каналов заметили ваш тихий отказ B2B',
+      desc: 'Даже без громкого скандала комьюнити ценит, что студия не взяла первый попавшийся корпоративный контракт.',
+      choices: [
+        {
+          title: 'Выпустить тихий пост о приоритете качества',
+          fx: { loyalty: 8, quality: 5, dna: { underground: 7, craft: 5 } }
+        },
+        {
+          title: 'Ничего не объяснять — говорить только вещами',
+          fx: { hype: 5, loyalty: 5, dna: { underground: 6 } }
+        }
+      ]
+    },
     {
       id: 'ev_deadline_warning',
+      domain: 'season',
+      cause: (s) => `До дедлайна осталось ~${Math.max(1, (s.profile?.targetDays || 60) - s.day)} дн.`,
       priority: 59,
       once: true,
       condition: (s) => s.day >= (s.profile?.targetDays || 60) - 10 && !s.won,
@@ -877,6 +2002,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_queue',
+      domain: 'delivery',
+      cause: (s) => `В очереди доставки скопилось ${s.deliveryQueue} шт.`,
       repeatable: true,
       cooldownDays: 5,
       priority: 93,
@@ -897,6 +2024,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_defect',
+      domain: 'studio',
+      cause: (s) => `Качество просело до ${s.quality}%`,
       repeatable: true,
       cooldownDays: 6,
       priority: 90,
@@ -917,6 +2046,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_burnout_crisis',
+      domain: 'studio',
+      cause: (s) => `Усталость команды достигла ${s.burnout}%`,
       repeatable: true,
       cooldownDays: 7,
       priority: 91,
@@ -937,6 +2068,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_hype_plateau',
+      domain: 'media',
+      cause: (s) => `Хайп опустился до ${s.hype}%`,
       repeatable: true,
       cooldownDays: 8,
       priority: 64,
@@ -957,6 +2090,8 @@ window.SOLUTIONS_DATA = {
     },
     {
       id: 'ev_cash_crunch',
+      domain: 'budget',
+      cause: (s) => `На счету осталось ${Math.round(s.cash / 1000)}k ₽`,
       repeatable: true,
       cooldownDays: 6,
       priority: 94,
@@ -988,9 +2123,9 @@ window.SOLUTIONS_DATA = {
           endGame: { catastrophic: false, cause: 'season_end', openPassport: true }
         },
         {
-          title: 'Взять овертайм (+15 дней)',
+          title: 'Взять овертайм',
           fx: { overtimeDays: 15 },
-          fxLabel: '+15 дн. на доработку'
+          fxLabel: '+15 дней на доработку'
         }
       ]
     },
@@ -1280,6 +2415,54 @@ window.SOLUTIONS_DATA = {
       match: (s) => s.won && s.day >= (s.profile?.targetDays || 60) * 0.8
     },
     {
+      id: 'street_legend_end',
+      code: 'END-20 // УЛИЧНАЯ ЛЕГЕНДА',
+      title: 'Ночная легенда города',
+      rank: 'STREET MYTH',
+      stamp: 'SECRET COORDS',
+      tier: 'rare',
+      priority: 86,
+      desc: 'Тайные квесты, ночные очереди у .somewhere и курьеры на мопедах превратили .solutions в городской миф.',
+      theme: { bg: '#101216', card: '#1a1e26', ink: '#edf1f7', muted: '#8c97aa', accent: '#6ee7b7', foil: '#206b50' },
+      match: (s) => s.won && (__hasFlag(s, 'street_legend') || __hasFlag(s, 'somewhere_salon')) && (__hasFlag(s, 'courier_uniform') || s.mopeds >= 3)
+    },
+    {
+      id: 'digital_ar_end',
+      code: 'END-21 // AR-ВСЕЛЕННАЯ',
+      title: 'Архитектор цифровой моды',
+      rank: 'VIRTUAL ATELIER',
+      stamp: 'AR SHOWROOM',
+      tier: 'good',
+      priority: 81,
+      desc: '3D-коллабы, вирусные коробки и AR-примерка стёрли границу между тканью и экраном.',
+      theme: { bg: '#0f161b', card: '#16222a', ink: '#e8f5fc', muted: '#84a5ba', accent: '#38bdf8', foil: '#125a7a' },
+      match: (s) => s.won && __hasFlag(s, 'ar_showroom')
+    },
+    {
+      id: 'atelier_artisan_end',
+      code: 'END-22 // РЕМЕСЛО',
+      title: 'Дом чистого ремесла',
+      rank: 'MASTER HOUSE',
+      stamp: 'PURE CRAFT',
+      tier: 'good',
+      priority: 79,
+      desc: 'Номерные сертификаты, редкий склад тканей, открытый контроль качества и верность лекалам.',
+      theme: { bg: '#161412', card: '#f0ebe3', ink: '#1d1915', muted: '#6d6256', accent: '#9a6b3d', foil: '#c7a17a' },
+      match: (s) => s.won && (__hasFlag(s, 'collector_certs') || __hasFlag(s, 'china_tech_fabric') || __hasFlag(s, 'fabric_vault')) && s.quality >= 85
+    },
+    {
+      id: 'corporate_studio_end',
+      code: 'END-23 // БЮРО',
+      title: 'Коммерческое дизайн-бюро',
+      rank: 'B2B POWERHOUSE',
+      stamp: 'CORP STUDIO',
+      tier: 'simple',
+      priority: 72,
+      desc: 'Вы честно выбрали деньги, контракты и масштаб: .solutions стал стабильной индустриальной студией.',
+      theme: { bg: '#13161b', card: '#1d222b', ink: '#eef2f7', muted: '#929eb0', accent: '#94a3b8', foil: '#475569' },
+      match: (s) => s.won && (__props(s).corpAccepted || 0) >= 2 && (s.b2bCount || 0) >= 1
+    },
+    {
       id: 'factory_mogul',
       code: 'END-03 // МАГНАТ',
       title: 'Магнат цехов',
@@ -1341,6 +2524,10 @@ window.SOLUTIONS_DATA = {
     { id: 'ach_cash_millionaire', title: 'Кэш-резерв 5M', desc: 'Накопить 5 000 000 ₽ на счёте бренда.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
     { id: 'ach_quality_streak', title: 'Трижды безупречно', desc: 'Выпустить 3 дропа подряд с качеством ≥80%.', reward: '+5% Качество', fx: { quality: 5 }, rank: 'medium' },
     { id: 'ach_moped_cult', title: 'Мопедный культ', desc: 'Доставить 250+ заказов фирменными мопедами.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'medium' },
-    { id: 'ach_proposals_3', title: 'Мастер сделок', desc: 'Принять минимум 3 партнёрских предложения из «Сводки».', reward: '+60k ₽', fx: { cash: 60000 }, rank: 'medium' }
+    { id: 'ach_proposals_3', title: 'Мастер сделок', desc: 'Принять минимум 3 партнёрских предложения из «Сводки».', reward: '+60k ₽', fx: { cash: 60000 }, rank: 'medium' },
+    { id: 'ach_street_legend', title: 'Ночная легенда', desc: 'Увести квесты глубже в подполье и получить статус городской легенды.', reward: '+5% Комьюнити', fx: { loyalty: 5 }, rank: 'top' },
+    { id: 'ach_upcycle_master', title: 'Вторая жизнь архива', desc: 'Перешить нераспроданные остатки в апсайкл-капсулу.', reward: '+4% Качество', fx: { quality: 4 }, rank: 'good' },
+    { id: 'ach_china_membrane', title: 'Секретный рулон', desc: 'Завоевать доверие фабрики Шэньчжэня через YKK и получить закрытую мембрану.', reward: '+5% Качество', fx: { quality: 5 }, rank: 'top' },
+    { id: 'ach_courier_crew', title: 'Банда на мопедах', desc: 'Одеть курьеров в фирменную униформу при парке 3+ мопедов.', reward: '+5% Хайп', fx: { hype: 5 }, rank: 'good' }
   ]
 };

@@ -35,6 +35,131 @@
     }))
   }));
 
+  function createEmptyStory(startCash = 1500000) {
+    return {
+      actions: {},
+      formats: {},
+      products: {},
+      factories: {},
+      logisticsDays: {},
+      logisticsSwitches: 0,
+      factorySwitches: 0,
+      strategySwitches: 0,
+      lastStrategyFrom: null,
+      lastFactoryFrom: null,
+      lastLogisticsFrom: null,
+      drops: {
+        cultPrices: 0,
+        dumpings: 0,
+        belowCost: 0,
+        repeats: 0,
+        soldOuts: 0,
+        unsoldDrops: 0,
+        unsoldUnits: 0,
+        doubleDropDays: 0,
+        maxQty: 0,
+        minQty: 9999
+      },
+      proposals: {
+        accepted: [],
+        declined: [],
+        corpAccepted: 0,
+        artAccepted: 0
+      },
+      cashPeak: startCash,
+      cashMin: startCash,
+      lowCashDays: 0,
+      overloadEvents: 0,
+      lastDomain: null,
+      domainHistory: [],
+      arcLog: []
+    };
+  }
+
+  function ensureStory(s = state) {
+    if (!s) return createEmptyStory();
+    if (!s.story || typeof s.story !== 'object') {
+      s.story = createEmptyStory(s.cash || 1500000);
+    }
+    const st = s.story;
+    if (!st.actions) st.actions = {};
+    if (!st.formats) st.formats = {};
+    if (!st.products) st.products = {};
+    if (!st.factories) st.factories = {};
+    if (!st.logisticsDays) st.logisticsDays = {};
+    if (!st.drops) st.drops = createEmptyStory().drops;
+    if (!st.proposals) st.proposals = createEmptyStory().proposals;
+    if (!Array.isArray(st.proposals.accepted)) st.proposals.accepted = [];
+    if (!Array.isArray(st.proposals.declined)) st.proposals.declined = [];
+    if (!Array.isArray(st.domainHistory)) st.domainHistory = [];
+    if (!Array.isArray(st.arcLog)) st.arcLog = [];
+    if (typeof st.cashPeak !== 'number') st.cashPeak = s.cash || 0;
+    if (typeof st.cashMin !== 'number') st.cashMin = s.cash || 0;
+    return st;
+  }
+
+  function recordArcBeat(domain, title, cause, choice, tag = '') {
+    const st = ensureStory(state);
+    st.arcLog.unshift({
+      day: state.day,
+      domain: domain || 'general',
+      title: String(title || ''),
+      cause: String(cause || ''),
+      choice: String(choice || ''),
+      tag: String(tag || '')
+    });
+    if (st.arcLog.length > 24) st.arcLog.length = 24;
+  }
+
+  // Непрерывный семантический движок предложений:
+  // НИКАКОГО календаря и НИКАКОЙ привязки к этапам.
+  // Оффер приходит только тогда, когда бренд реально заслужил его своими действиями.
+  function evaluateSemanticProposals() {
+    if (state.gameOver) return;
+    const MAX_OPEN = 3;
+    const open = (state.proposals || []).filter((p) => !p.locked && !(p.blockedByB2b && b2bBlocked(state)));
+    if (open.length >= MAX_OPEN) return;
+
+    const st = ensureStory(state);
+    const lastAt = typeof st.lastProposalDay === 'number' ? st.lastProposalDay : -99;
+    // Пауза между непрошенными офферами, чтобы не спамить в один тик.
+    if (open.length > 0 && (state.day - lastAt) < 3) return;
+
+    const pool = Array.isArray(DATA.proposalPool) ? DATA.proposalPool : [];
+    const existingIds = new Set([
+      ...(state.proposals || []).map((p) => p.id),
+      ...(st.proposals.accepted || []),
+      ...(st.proposals.declined || [])
+    ]);
+
+    const eligible = [];
+    for (const p of pool) {
+      if (existingIds.has(p.id)) continue;
+      if (p.blockedByB2b && b2bBlocked(state)) continue;
+      let ok = false;
+      try { ok = Boolean(p.condition(state)); } catch (_) { ok = false; }
+      if (!ok) continue;
+      let rel = 50;
+      try { rel = typeof p.relevance === 'function' ? p.relevance(state) : (p.relevance || 50); } catch (_) { rel = 50; }
+      const causeText = typeof p.cause === 'function' ? p.cause(state) : (p.cause || '');
+      eligible.push({ ...p, cause: causeText, _rel: rel });
+    }
+    if (!eligible.length) return;
+
+    eligible.sort((a, b) => {
+      if (b._rel !== a._rel) return b._rel - a._rel;
+      return String(a.id).localeCompare(String(b.id));
+    });
+    const best = { ...eligible[0] };
+    delete best._rel;
+    delete best.condition;
+    delete best.relevance;
+    state.proposals.push(best);
+    st.lastProposalDay = state.day;
+    state.hubDirty = true;
+    addNews('Предложение', `Новое предложение: «${best.title}».`);
+  }
+
   function createInitialState(profileOverride = null) {
     const init = CFG.initial;
     const profile = profileOverride || {
@@ -112,7 +237,8 @@
       activeDrawer: null,
       hubFilter: 'all',
       hubDirty: false,
-      proposals: DATA.stageProposals[0].map((p) => ({ ...p })),
+      story: createEmptyStory(diff.startCash),
+      proposals: [],
       expiredProposals: 0,
       news: [{ day: 1, tag: 'СТАРТ', text: `Операционный цикл .solutions запущен (${profile.nickname}${profile.surname ? ` ${profile.surname}` : ''} · ${diff.name} · цель ${profile.targetDays} дн.).` }],
       activeEvent: null,
@@ -341,7 +467,7 @@
 
   function placeTourCard(spotRect) {
     const card = $('#ob-tour-card');
-    if (!card) return true;
+    if (!card) return { clear: true, top: 0, left: 0 };
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const cw = card.offsetWidth || 360;
@@ -378,25 +504,40 @@
       const l = clampL(c.l);
       const t = clampT(c.t);
       if (!hits(l, t)) {
-        card.style.left = `${Math.round(l)}px`;
-        card.style.top = `${Math.round(t)}px`;
-        return true;
+        const rl = Math.round(l);
+        const rt = Math.round(t);
+        card.style.left = `${rl}px`;
+        card.style.top = `${rt}px`;
+        return { clear: true, top: rt, left: rl };
       }
     }
-    card.style.left = `${Math.round(clampL((vw - cw) / 2))}px`;
-    card.style.top = `${Math.round(clampT(vh - ch - m))}px`;
-    return false;
+    const rl = Math.round(clampL((vw - cw) / 2));
+    const rt = Math.round(clampT(vh - ch - m));
+    card.style.left = `${rl}px`;
+    card.style.top = `${rt}px`;
+    return { clear: false, top: rt, left: rl };
   }
 
   function layoutTour(targetEl) {
     const card = $('#ob-tour-card');
     if (!card) return;
     const rect = updateTourSpotlight(targetEl);
-    const clear = placeTourCard(rect);
-    if (!clear && rect) {
-      const cr = card.getBoundingClientRect();
-      updateTourSpotlight(targetEl, cr.top - 10);
+    const placed = placeTourCard(rect);
+    if (!placed.clear && rect) {
+      updateTourSpotlight(targetEl, placed.top - 10);
     }
+  }
+
+  let tourScrollRaf = 0;
+  function syncTourLayoutOnScroll() {
+    if (!tourActive || tourScrollRaf) return;
+    tourScrollRaf = requestAnimationFrame(() => {
+      tourScrollRaf = 0;
+      if (!tourActive) return;
+      const step = TOUR_STEPS[tourIdx];
+      const targetEl = step ? document.querySelector(step.target) : null;
+      if (targetEl) layoutTour(targetEl);
+    });
   }
 
   function positionTourStep(step) {
@@ -404,7 +545,7 @@
     const vw = window.innerWidth;
 
     if (vw <= 680 && targetEl) {
-      targetEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+      targetEl.scrollIntoView({ block: 'center', behavior: 'instant' });
       layoutTour(targetEl);
       requestAnimationFrame(() => {
         if (tourActive && TOUR_STEPS[tourIdx] === step) layoutTour(targetEl);
@@ -516,6 +657,11 @@
   window.addEventListener('resize', () => {
     if (tourActive) positionTourStep(TOUR_STEPS[tourIdx]);
   });
+  window.addEventListener('scroll', syncTourLayoutOnScroll, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncTourLayoutOnScroll);
+    window.visualViewport.addEventListener('scroll', syncTourLayoutOnScroll);
+  }
 
   window.addEventListener('keydown', (e) => {
     if (!tourActive) return;
@@ -637,8 +783,6 @@
       const allStageProps = Object.values(DATA.stageProposals || {}).flat();
       parsed.proposals.forEach((p) => {
         if (p && typeof p === 'object') {
-          delete p.locked;
-          delete p.lockedBy;
           const def = allStageProps.find((x) => x.id === p.id);
           if (def && def.blockedByB2b) p.blockedByB2b = true;
         }
@@ -649,6 +793,7 @@
       if (parsed.deathCause === 'deadline') parsed.deathCause = 'season_end';
       if (typeof parsed.seasonEnded !== 'boolean') parsed.seasonEnded = parsed.deathCause === 'season_end';
       if (parsed.deathCause === 'season_end') parsed.seasonEnded = true;
+      ensureStory(parsed);
       return parsed;
     } catch (_) {
       return null;
@@ -707,6 +852,10 @@
     if ((state.sys.qualityStreak || 0) >= 3) unlockAchievement('ach_quality_streak');
     if (state.sys.mopedDelivered >= 250) unlockAchievement('ach_moped_cult');
     if ((state.sys.proposalsAccepted || 0) >= 3) unlockAchievement('ach_proposals_3');
+    if (f.includes('street_legend')) unlockAchievement('ach_street_legend');
+    if (f.includes('upcycle_line')) unlockAchievement('ach_upcycle_master');
+    if (f.includes('china_tech_fabric')) unlockAchievement('ach_china_membrane');
+    if (f.includes('courier_uniform')) unlockAchievement('ach_courier_crew');
   }
 
   function getFactory() {
@@ -1074,6 +1223,19 @@
     if (target.effQuality >= 80) state.sys.qualityStreak += 1;
     else state.sys.qualityStreak = 0;
 
+    // Семантическая телеметрия дропа
+    const st = ensureStory(state);
+    const fmtId = drop.format?.id || drop.formatId || 'instock';
+    st.formats[fmtId] = (st.formats[fmtId] || 0) + 1;
+    st.products[drop.id] = (st.products[drop.id] || 0) + 1;
+    st.factories[dropFactoryId] = (st.factories[dropFactoryId] || 0) + 1;
+    if (drop.isCultPrice) st.drops.cultPrices = (st.drops.cultPrices || 0) + 1;
+    if (drop.isDumping) st.drops.dumpings = (st.drops.dumpings || 0) + 1;
+    if (drop.isBelowCost) st.drops.belowCost = (st.drops.belowCost || 0) + 1;
+    if (drop.isRepeat) st.drops.repeats = (st.drops.repeats || 0) + 1;
+    if (drop.total > (st.drops.maxQty || 0)) st.drops.maxQty = drop.total;
+    if (drop.total < (st.drops.minQty || 9999)) st.drops.minQty = drop.total;
+
     const dropFac = getFactoryById(dropFactoryId);
     if (dropFactoryId === 'china_oem') {
       let qLoss = state.flags.includes('strict_nda') ? 1 : 4;
@@ -1293,6 +1455,8 @@
       if (!state.actionCooldowns) state.actionCooldowns = {};
       state.actionCooldowns[actionId] = state.day + act.cooldownDays;
     }
+    const stAct = ensureStory(state);
+    stAct.actions[actionId] = (stAct.actions[actionId] || 0) + 1;
     if (state.activeDrawer) {
       setTimeout(() => showDrawerFeedback(`✓ ${act.label}`), 0);
     }
@@ -1375,15 +1539,8 @@
           state._lastAdvancedToStage = nextIdx;
           state.stageIdx = nextIdx;
           const nextSt = STAGES[state.stageIdx];
-          // Открыть новые предложения этапа
-          if (DATA.stageProposals[state.stageIdx] && !state.unlockedProposalStages.includes(state.stageIdx)) {
-            state.unlockedProposalStages.push(state.stageIdx);
-            state.proposals = state.proposals.filter((p) => !p.locked);
-            state.proposals.push(...DATA.stageProposals[state.stageIdx].map((p) => ({ ...p })));
-            state.hubDirty = true;
-          }
-          addNews('Этап', `Достигнут новый уровень: ${nextSt.name}! Появились новые предложения.`);
-          setBubble('Новый этап', `Мы вышли на ${nextSt.name}. Во вкладке «Сводка» появились новые предложения.`);
+          addNews('Этап', `Новый уровень: ${nextSt.name}.`);
+          setBubble('Новый этап', `Мы вышли на «${nextSt.name}».`);
           spawnFX('Новый этап!');
           playSfx('stageUp');
           playArenaLottie('clap', 3400, 'stage');
@@ -1475,7 +1632,7 @@
       state.hubDirty = true;
     }
     const threatsCount = threats.length;
-    const activeProposals = state.proposals.filter((p) => !p.locked).length;
+    const activeProposals = state.proposals.filter((p) => !p.locked && !(p.blockedByB2b && b2bBlocked(state))).length;
     $('#sub-hub').textContent = threatsCount > 0
       ? `Угроз: ${threatsCount} · Предложений: ${activeProposals}`
       : `Предложений: ${activeProposals} · Новостей: ${state.news.length}`;
@@ -2027,6 +2184,12 @@
       body.querySelectorAll('[data-fac]').forEach((b) => {
         b.addEventListener('click', () => {
           if (state.gameOver) return;
+          const prevFac = state.factoryId;
+          if (prevFac !== b.dataset.fac) {
+            const st = ensureStory(state);
+            st.factorySwitches = (st.factorySwitches || 0) + 1;
+            st.lastFactoryFrom = prevFac;
+          }
           state.factoryId = b.dataset.fac;
           state.draftQty = Math.min(state.draftQty, getFactory().maxBatch);
           addNews('Цех', `Подрядчик для следующих дропов: ${getFactory().name}.`);
@@ -2074,6 +2237,12 @@
       body.querySelectorAll('[data-log]').forEach((b) => {
         b.addEventListener('click', () => {
           if (state.gameOver) return;
+          const prevLog = state.logisticsId;
+          if (prevLog !== b.dataset.log) {
+            const st = ensureStory(state);
+            st.logisticsSwitches = (st.logisticsSwitches || 0) + 1;
+            st.lastLogisticsFrom = prevLog;
+          }
           state.logisticsId = b.dataset.log;
           addNews('Логистика', `Канал доставки изменён на: ${getLogistics().name}.`);
           renderHUD();
@@ -2138,9 +2307,13 @@
           if (!state.brand) state.brand = { strategyId: newId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
           if (state.brand.strategyId === newId) return;
           if (state.cash < sw.cost || state.day < (state.strategyCooldownUntilDay || 0)) return;
+          const prevStrat = state.brand.strategyId;
           state.cash -= sw.cost;
           state.strategyCooldownUntilDay = state.day + sw.cooldownDays;
           state.brand.strategyId = newId;
+          const stStrat = ensureStory(state);
+          stStrat.strategySwitches = (stStrat.strategySwitches || 0) + 1;
+          stStrat.lastStrategyFrom = prevStrat;
           state.loyalty = clamp(state.loyalty - sw.loyaltyHit);
           state.hype = clamp(state.hype - sw.hypeHit);
           const ns = getBrandStrategy(state);
@@ -2219,6 +2392,7 @@
       { id: 'all', label: 'Все' },
       { id: 'threats', label: 'Угрозы' },
       { id: 'proposals', label: 'Предложения' },
+      { id: 'story', label: 'Сюжет' },
       { id: 'news', label: 'Новости' },
       { id: 'help', label: 'Помощь' }
     ];
@@ -2241,32 +2415,82 @@
       }
     }
 
-    const activeProposals = state.proposals.filter((p) => !p.locked);
+    const activeProposals = state.proposals.filter((p) => !p.locked && !(p.blockedByB2b && b2bBlocked(state)));
     if (state.hubFilter === 'all' || state.hubFilter === 'proposals') {
       if (activeProposals.length === 0 && state.hubFilter === 'proposals') {
-        const noPropDesc = state.stageIdx >= STAGES.length - 1
-          ? 'Все предложения текущего сезона уже рассмотрены.'
-          : 'Новые предложения откроются на следующем этапе.';
-        cardsHtml += `<div class="hub-card"><div class="hub-title">Нет новых предложений</div><div class="hub-desc">${noPropDesc}</div></div>`;
-      } else {
-        cardsHtml += state.proposals.map((p) => {
+        cardsHtml += `<div class="hub-card"><div class="hub-title">Пока нет предложений</div><div class="hub-desc">Предложения приходят по мере развития бренда: от дропов, бюджета, доставки и репутации.</div></div>`;
+      } else if (activeProposals.length > 0) {
+        cardsHtml += activeProposals.map((p) => {
           const cantAfford = (p.cash || 0) < 0 && state.cash < Math.abs(p.cash);
-          const blockedByB2b = Boolean(p.blockedByB2b && b2bBlocked(state));
-          const isDisabled = state.gameOver || p.locked || cantAfford || blockedByB2b;
-          const okLabel = blockedByB2b ? 'Заблокировано' : cantAfford ? 'Мало бюджета' : 'Принять';
+          const isDisabled = state.gameOver || cantAfford;
+          const okLabel = cantAfford ? 'Мало бюджета' : 'Принять';
           return `
-          <div class="hub-card${p.locked || blockedByB2b ? ' is-locked' : ''}">
-            <div class="hub-meta"><span>${p.locked ? 'Закрыто' : blockedByB2b ? 'Отозвано' : 'Предложение'}</span><span class="${(p.cash ?? 0) >= 0 ? 'fx-good' : 'fx-bad'}">${(p.cash ?? 0) >= 0 ? (p.cash ? `+${fmtShort(p.cash)}` : '—') : fmtShort(p.cash)}</span></div>
+          <div class="hub-card">
+            <div class="hub-meta"><span>Предложение</span><span class="${(p.cash ?? 0) >= 0 ? 'fx-good' : 'fx-bad'}">${(p.cash ?? 0) >= 0 ? (p.cash ? `+${fmtShort(p.cash)}` : '—') : fmtShort(p.cash)}</span></div>
             <div class="hub-title">${p.title}</div>
-            <div class="hub-desc">${colorizeDeltas(p.desc)}${p.locked ? ` <span class="muted">(Закрыто: ${p.lockedBy || 'другой офертой'})</span>` : ''}${blockedByB2b ? ' <span class="muted">(Недоступно: ihavefabrics в чёрном списке)</span>' : ''}</div>
+            <div class="hub-desc">${colorizeDeltas(p.desc)}</div>
+            ${p.cause ? `<div class="hub-desc muted" style="font-size:11px;">Откуда: ${p.cause}</div>` : ''}
             ${fxLabel(p, { skipCash: true }) ? `<div class="hub-desc">${fxLabel(p, { skipCash: true })}</div>` : ''}
             <div class="hub-actions">
               <button class="btn-mini" data-prop-ok="${p.id}" ${isDisabled ? 'disabled' : ''}>${okLabel}</button>
-              <button class="opt-pill" data-prop-no="${p.id}" ${state.gameOver || p.locked ? 'disabled' : ''}>Отклонить</button>
+              <button class="opt-pill" data-prop-no="${p.id}" ${state.gameOver ? 'disabled' : ''}>Отклонить</button>
             </div>
           </div>
         `;
         }).join('');
+      }
+    }
+
+    const stArch = ensureStory(state);
+    const topFmt = Object.entries(stArch.formats || {}).sort((a, b) => b[1] - a[1])[0];
+    const topFac = Object.entries(stArch.factories || {}).sort((a, b) => b[1] - a[1])[0];
+    const topLog = Object.entries(stArch.logisticsDays || {}).sort((a, b) => b[1] - a[1])[0];
+    const dnaObj = state.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+    const topDna = Object.entries(dnaObj).sort((a, b) => b[1] - a[1])[0];
+    const fSet = new Set(state.flags || []);
+    let archetype = 'Независимый конструктор';
+    if (fSet.has('refused_bank') && fSet.has('museum_collab')) archetype = 'Хранитель чистого культа';
+    else if (fSet.has('street_legend') && (fSet.has('somewhere_salon') || state.mopeds >= 3)) archetype = 'Ночная легенда улиц';
+    else if (fSet.has('ar_showroom') || fSet.has('digital_3d_collab')) archetype = 'Цифровой авангардист';
+    else if ((stArch.proposals.corpAccepted || 0) >= 2 && (state.b2bCount || 0) >= 1) archetype = 'Коммерческое дизайн-бюро';
+    else if (fSet.has('collector_certs') || fSet.has('fabric_vault') || fSet.has('china_tech_fabric')) archetype = 'Дом чистого ремесла';
+    else if (fSet.has('mainstream_icon') || fSet.has('fashion_week')) archetype = 'Медиа-магнат сцены';
+    else if (topDna && topDna[0] === 'underground' && topDna[1] >= 58) archetype = 'Закрытый андеграунд';
+    else if (topDna && topDna[0] === 'craft' && topDna[1] >= 58) archetype = 'Мастерская лекал';
+    else if (topDna && topDna[0] === 'avantgarde' && topDna[1] >= 58) archetype = 'Арт-лаборатория';
+    else if (topDna && topDna[0] === 'media' && topDna[1] >= 58) archetype = 'Вирусный медиа-бренд';
+
+    if (state.hubFilter === 'story') {
+      const stStory = stArch;
+      const fmtName = topFmt ? ((DATA.dropFormats.find((x) => x.id === topFmt[0]) || {}).name || topFmt[0]) : '—';
+      const facName = topFac ? ((DATA.factories.find((x) => x.id === topFac[0]) || {}).name || topFac[0]) : getFactory().name;
+      const logName = topLog ? ((DATA.logisticsChannels.find((x) => x.id === topLog[0]) || {}).name || topLog[0]) : getLogistics().name;
+      const dnaName = topDna ? ((DATA.dnaLabels && DATA.dnaLabels[topDna[0]]) || topDna[0]) : '—';
+      const openThreads = [];
+      if (fSet.has('refused_bank') && !fSet.has('museum_collab')) openThreads.push('Отказ ihavefabrics ждёт ответа сцены');
+      if (fSet.has('took_bank_b2b')) openThreads.push('Контракт ihavefabrics влияет на лояльность');
+      if (fSet.has('invested')) openThreads.push('Венчурная доля давит на курс и расходы');
+      if (fSet.has('china_ykk_paid') && !fSet.has('china_tech_fabric')) openThreads.push('Шэньчжэнь оценил стандарт YKK');
+      if (stStory.factorySwitches >= 1) openThreads.push(`Смен цеха: ${stStory.factorySwitches}`);
+      if (stStory.logisticsSwitches >= 1) openThreads.push(`Смен доставки: ${stStory.logisticsSwitches}`);
+      cardsHtml += `
+        <div class="hub-card">
+          <div class="hub-meta"><span>Путь бренда</span><span>${dnaName}</span></div>
+          <div class="hub-title">${archetype}</div>
+          <div class="hub-desc">Формат: <strong>${fmtName}</strong> · Цех: <strong>${facName}</strong> · Доставка: <strong>${logName}</strong></div>
+          ${openThreads.length ? `<div class="hub-desc muted" style="font-size:11px;">${openThreads.join(' · ')}</div>` : ''}
+        </div>
+      `;
+      if (stStory.arcLog.length === 0) {
+        cardsHtml += `<div class="hub-card"><div class="hub-title">История пока пуста</div><div class="hub-desc">Запускайте дропы, выбирайте цех и доставку, отвечайте на события — здесь соберётся ваша история.</div></div>`;
+      } else {
+        cardsHtml += stStory.arcLog.slice(0, 12).map((b) => `
+          <div class="hub-card">
+            <div class="hub-meta"><span>${b.tag || b.domain}</span><span>День ${String(b.day).padStart(2, '0')}</span></div>
+            <div class="hub-title">${b.title}</div>
+            ${b.choice ? `<div class="hub-desc">→ ${b.choice}</div>` : ''}
+          </div>
+        `).join('');
       }
     }
 
@@ -2341,6 +2565,11 @@
           addNews('Реакция сцены', `После громкого отказа корпорациям .solutions принял сделку «${p.title}» — в чатах спорят о смене курса.`);
         }
         if (state.sys) state.sys.proposalsAccepted = (state.sys.proposalsAccepted || 0) + 1;
+        const stProp = ensureStory(state);
+        if (!stProp.proposals.accepted.includes(p.id)) stProp.proposals.accepted.push(p.id);
+        if (p.corpDeal) stProp.proposals.corpAccepted = (stProp.proposals.corpAccepted || 0) + 1;
+        if (p.artDeal) stProp.proposals.artAccepted = (stProp.proposals.artAccepted || 0) + 1;
+        recordArcBeat('proposals', p.title, p.cause || 'Предложение этапа', 'Принято', 'Сделка');
         state.proposals = state.proposals
           .filter((x) => x.id !== p.id)
           .map((x) => (p.group && x.group === p.group && !x.locked ? { ...x, locked: true, lockedBy: p.title } : x));
@@ -2358,6 +2587,9 @@
         if (state.gameOver) return;
         const pr = state.proposals.find((x) => x.id === b.dataset.propNo);
         if (!pr || pr.locked) return;
+        const stPropNo = ensureStory(state);
+        if (!stPropNo.proposals.declined.includes(pr.id)) stPropNo.proposals.declined.push(pr.id);
+        recordArcBeat('proposals', pr.title, pr.cause || 'Предложение этапа', 'Отклонено', 'Отказ');
         state.proposals = state.proposals.filter((x) => x.id !== pr.id);
         playSfx('reject');
         renderHUD();
@@ -2370,8 +2602,70 @@
     body.scrollTop = prevScrollTop;
   }
 
-  // Семантический дирижёр событий: кандидаты — разблокированные по состоянию,
-  // с кулдаунами; выбирается событие с наивысшим приоритетом.
+  // Семантический дирижёр событий: НОЛЬ рандома, НОЛЬ статического конвейера.
+  // Каждое допустимое событие оценивается по прямой причинности, актуальности
+  // состояния, соответствию ДНК бренда и ротации доменов.
+  function inferEventDomain(ev) {
+    if (ev.domain) return ev.domain;
+    const id = String(ev.id || '');
+    if (ev.repeatable && (ev.priority || 0) >= 88) return 'crisis';
+    if (/bank|garage|underground_clash|retail|forbes|proposal/.test(id)) return 'proposals';
+    if (/china|spb|factory|burnout|studio|atelier/.test(id)) return 'studio';
+    if (/queue|moped|cdek|somewhere|turbo/.test(id)) return 'delivery';
+    if (/cash|investor|budget|margin|wealth/.test(id)) return 'budget';
+    if (/press|zine|fashion_week/.test(id)) return 'media';
+    if (/manifesto|rebrand|dna/.test(id)) return 'strategy';
+    if (/leak|copycat|resell|drop|preorder|hunt|bomber|parka|knit|unsold|cult/.test(id)) return 'drops';
+    return 'community';
+  }
+
+  function resolveEventCause(ev, s = state) {
+    if (!ev) return '';
+    if (s && s._activeEventCause && s.activeEvent && s.activeEvent.id === ev.id) {
+      return String(s._activeEventCause);
+    }
+    let src = ev.cause;
+    if (!src && ev.id && DATA && Array.isArray(DATA.semanticEvents)) {
+      const liveDef = DATA.semanticEvents.find((e) => e.id === ev.id);
+      if (liveDef) src = liveDef.cause;
+    }
+    if (!src) return '';
+    try {
+      return typeof src === 'function' ? src(s) : String(src);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function scoreEvent(ev, s = state) {
+    const st = ensureStory(s);
+    const domain = inferEventDomain(ev);
+    let score = ev.priority || 50;
+
+    // 1. Кризисы всегда в приоритете, когда реально горит
+    if (ev.repeatable && (ev.priority || 0) >= 88) return score + 100;
+
+    // 2. Прямые причинно-следственные эхо решений/действий получают сильный вес
+    if (ev.causal) score += 9;
+
+    // 3. Соответствие текущему ДНК бренда (семантическая резонансность)
+    const dna = s.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+    if (domain === 'media' && dna.media >= 58) score += Math.round((dna.media - 50) * 0.25);
+    if (domain === 'studio' && dna.craft >= 58) score += Math.round((dna.craft - 50) * 0.22);
+    if (domain === 'delivery' && (s.deliveryQueue >= 20 || s.mopeds >= 3 || s.logisticsId === 'somewhere')) score += 6;
+    if (domain === 'budget' && (s.cash < 500000 || s.cash >= 2200000)) score += 6;
+    if (domain === 'drops' && s.dropsCount >= 1) score += 4;
+    if (domain === 'strategy' && (st.strategySwitches || 0) >= 1) score += 7;
+
+    // 4. Ротация доменов без рандома: не долбим одну и ту же тему два раза подряд
+    const recent = st.domainHistory || [];
+    if (st.lastDomain && st.lastDomain === domain) score -= 12;
+    else if (recent.slice(-2).includes(domain)) score -= 6;
+    else score += 3;
+
+    return score;
+  }
+
   function semanticGates() {
     const seen = new Set(state.seenEvents || []);
     const lastById = state.lastEventById || {};
@@ -2385,10 +2679,13 @@
       }
       let ok = true;
       try { ok = ev.condition(state); } catch (e) { ok = false; }
-      if (ok) candidates.push(ev);
+      if (ok) candidates.push({ ev, score: scoreEvent(ev, state) });
     }
-    candidates.sort((a, b) => (b.priority || 1) - (a.priority || 1));
-    return candidates;
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(a.ev.id).localeCompare(String(b.ev.id));
+    });
+    return candidates.map((c) => c.ev);
   }
 
   function finalizeGameOver({ catastrophic, won, deathCause }) {
@@ -2432,6 +2729,14 @@
 
     const dailyCost = calcDailyCost(state);
     state.cash -= dailyCost;
+
+    // Ежедневная семантическая телеметрия состояния (бюджет, доставка, витрина)
+    const stTick = ensureStory(state);
+    if (state.cash > (stTick.cashPeak ?? -Infinity)) stTick.cashPeak = state.cash;
+    if (state.cash < (stTick.cashMin ?? Infinity)) stTick.cashMin = state.cash;
+    if (state.cash < 500000) stTick.lowCashDays = (stTick.lowCashDays || 0) + 1;
+    stTick.logisticsDays[state.logisticsId] = (stTick.logisticsDays[state.logisticsId] || 0) + 1;
+    if (activeDrops().length >= 2) stTick.drops.doubleDropDays = (stTick.drops.doubleDropDays || 0) + 1;
 
     const dropsNow = activeDrops();
     const craftingBusy = !!(state.crafting && state.craftTarget);
@@ -2503,6 +2808,7 @@
         const soldOutHype = Math.max(CFG.economy.soldOutHypeBase, Math.min(10, Math.round(drop.total / CFG.economy.soldOutHypeDiv)));
         state.hype = clamp(state.hype + soldOutHype);
         state.dropsCompleted = (state.dropsCompleted || 0) + 1;
+        ensureStory(state).drops.soldOuts = (ensureStory(state).drops.soldOuts || 0) + 1;
         addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
         setBubble('Sold Out', `Полный солдаут ${drop.name}! Хайп вырос на +${soldOutHype}%.`, '', true);
         playSfx('soldOut');
@@ -2513,6 +2819,9 @@
         dropEndedThisTick = true;
       } else if (drop.daysActive >= CFG.limits.maxDropDays) {
         const unsold = drop.left;
+        const stUns = ensureStory(state);
+        stUns.drops.unsoldDrops = (stUns.drops.unsoldDrops || 0) + 1;
+        stUns.drops.unsoldUnits = (stUns.drops.unsoldUnits || 0) + unsold;
         addNews('Неликвид', `Дроп ${drop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
         setBubble('Неликвид', `Срок дропа ${drop.name} вышел. ${unsold} шт. остались нераспроданными.`, '', true);
         playSfx('fail');
@@ -2602,6 +2911,9 @@
       maybeProactiveRoast();
     }
 
+    // Непрерывная оценка семантических предложений (без календаря и этапов)
+    evaluateSemanticProposals();
+
     // Дирижёр событий: разблокированные по состоянию, приоритетные
     const canTriggerEvent = !dropEndedThisTick
       && !state.activeEvent
@@ -2690,7 +3002,7 @@
   }
 
   function deltaClassForText(text) {
-    const m = String(text).match(/([+\-−])\s?\d[\d\s\u00A0]*(?:[.,]\d+)?\s?(?:k ₽|M ₽|₽|%|шт\.?|дн\.?| дизайнер\w*| мопед\w*| курьер\w*)?/);
+    const m = String(text).match(/([+\-−])\s?\d[\d\s\u00A0]*(?:[.,]\d+)?\s?(?:k ₽|M ₽|₽|%|шт\.?|дней|дня|день|дн\.?|дизайнер[а-яёА-ЯЁ]*|мопед[а-яёА-ЯЁ]*|курьер[а-яёА-ЯЁ]*)?/);
     if (!m) return '';
     const after = String(text).slice(m.index + m[0].length, m.index + m[0].length + 60);
     return classForDelta(m[1], after, m[0].includes('₽'));
@@ -2720,11 +3032,27 @@
   // «+усталость» красным, «−усталость» зелёным; «+хайп» зелёным, «−хайп» красным.
   // Применять только к строкам без SVG-разметки.
   function colorizeDeltas(text) {
-    return String(text).replace(/([+\-−])\s?(\d[\d\s\u00A0]*(?:[.,]\d+)?)\s?(k ₽|M ₽|₽|%|шт\.?|дн\.?| дизайнер\w*| мопед\w*| курьер\w*)?/g, (m, sign, num, unit, offset, string) => {
-      const after = String(string).slice(offset + m.length, offset + m.length + 60);
-      const cls = classForDelta(sign, after, String(unit || '').includes('₽'));
-      return `<span class="${cls}">${sign}${num}${unit ? ' ' + unit : ''}</span>`;
-    });
+    // Разбиваем по HTML-тегам, чтобы не ломать разметку и не оборачивать <span> дважды.
+    const raw = String(text);
+    const re = /([+\-−])\s?(\d(?:[\d\s\u00A0]*\d)?(?:[.,]\d+)?)(\s*)(k ₽|M ₽|₽|%|шт\.?|дней|дня|день|дн\.?|дизайнер[а-яёА-ЯЁ]*|мопед[а-яёА-ЯЁ]*|курьер[а-яёА-ЯЁ]*)?/g;
+    let inFxSpan = 0;
+    return raw.split(/(<[^>]+>)/g).map((chunk) => {
+      if (chunk.startsWith('<')) {
+        if (/^<span\s+class="fx-(?:good|bad|branch)"/.test(chunk)) inFxSpan += 1;
+        else if (chunk === '</span>' && inFxSpan > 0) inFxSpan -= 1;
+        return chunk;
+      }
+      if (inFxSpan > 0) return chunk;
+      return chunk.replace(re, (m, sign, num, sp, unit, offset, str) => {
+        // Не подсвечивать диапазоны и дефисы внутри обычных слов/дат (например, "30-летний" или "2026-12")
+        const prev = offset > 0 ? str[offset - 1] : '';
+        if (prev && /[а-яёА-ЯЁa-zA-Z0-9]/.test(prev) && (sign === '-' || sign === '−')) return m;
+        const after = str.slice(offset + m.length, offset + m.length + 60);
+        const cls = classForDelta(sign, after, String(unit || '').includes('₽'));
+        const gap = unit ? (unit === '%' ? '' : (sp ? sp : ' ')) : '';
+        return `<span class="${cls}">${sign}${num}${unit ? gap + unit : ''}</span>`;
+      });
+    }).join('');
   }
 
   function triggerSemanticEvent(ev, isRestore = false) {
@@ -2732,21 +3060,29 @@
     setSpeed(0);
     const evTitle = formatEventText(ev.title);
     const evDesc = formatEventText(ev.desc);
+    const evCause = resolveEventCause(ev, state);
+    const evDomain = inferEventDomain(ev);
     if (!isRestore) {
       if (!ev.repeatable && !state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
       state.lastEventDay = state.day;
       if (!state.lastEventById) state.lastEventById = {};
       state.lastEventById[ev.id] = state.day;
+      const stEv = ensureStory(state);
+      stEv.lastDomain = evDomain;
+      stEv.domainHistory.push(evDomain);
+      if (stEv.domainHistory.length > 8) stEv.domainHistory.shift();
       state.activeEvent = ev;
-      addNews('СОБЫТИЕ', evTitle);
+      state._activeEventCause = evCause || '';
+      addNews('СОБЫТИЕ', evCause ? `${evTitle} (${evCause})` : evTitle);
       playSfx('event');
     }
+    const tagLabel = (evCause && evCause.length <= 34) ? `${ev.tag} · ${evCause}` : ev.tag;
     setBubble(
-      ev.tag,
+      tagLabel,
       `${evTitle}. ${evDesc}`,
       ev.choices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
-        const label = c.fxLabel || (c.fx ? fxLabel(c.fx, { setFlag: c.setFlag, clearFlag: c.clearFlag }) : '');
+        const label = c.fxLabel ? colorizeDeltas(c.fxLabel) : (c.fx ? fxLabel(c.fx, { setFlag: c.setFlag, clearFlag: c.clearFlag }) : '');
         return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}${label ? ` <span class="muted">(${label})</span>` : ''}</button>`;
       }).join(''),
       true
@@ -2787,6 +3123,8 @@
           addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
         }
         state.activeEvent = null;
+        state._activeEventCause = '';
+        recordArcBeat(evDomain, evTitle, evCause || ev.tag, ch.title, ev.tag);
         if (ch.endGame) {
           const lastStage = STAGES[STAGES.length - 1];
           const wonNow = state.won || (state.stageIdx >= STAGES.length - 1 && lastStage.goals.every((g) => g.check(state)));
@@ -3220,9 +3558,11 @@
     const dna = s.brand?.dna || {};
     const dnaVals = DATA.dnaAxes.map((k) => dna[k] || 50);
     const dnaSpread = Math.max(...dnaVals) - Math.min(...dnaVals);
+    const arcDepth = Math.min(18, ((s.story && Array.isArray(s.story.arcLog)) ? s.story.arcLog.length : 0) * 2);
     const narrativeScore = passportClamp(
       (G.narrativeBase ?? 34) +
-      ((s.flags || []).length * (G.narrativePerFlag ?? 7)) +
+      ((s.flags || []).length * (G.narrativePerFlag ?? 6)) +
+      arcDepth +
       (s.won ? (G.narrativeWonBonus ?? 18) : 0) +
       (dnaSpread * (G.narrativeDnaSpread ?? 0.35)) +
       (seasonDone && !s.won ? (G.narrativeSeasonBonus ?? 4) : 0)

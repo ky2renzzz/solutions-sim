@@ -4520,6 +4520,10 @@ body::after,
   color: var(--fx-bad) !important;
 }
 
+.mascot-arena .bubble-actions .btn-mini .muted .fx-branch {
+  color: var(--fx-branch) !important;
+}
+
 /* Bottom Footer: Status & Burnout Bar */
 .mascot-arena .char-status-bar {
   order: 3;
