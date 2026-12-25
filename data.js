@@ -2825,6 +2825,25 @@ window.SOLUTIONS_DATA = {
       },
       resolve: (s, dlg) => {
         const m = dlg.meter;
+        const tags = dlg.tags || [];
+        if (tags.includes('ultimatum') && (m.leverage >= 2 || s.cash >= 1600000 || s.hype >= 68)) {
+          return {
+            tone: 'good',
+            speech: 'Ладно, {nickname}, вижу — ты не блефуешь и реально можешь забрать заказы хоть завтра. || Мне невыгодно терять такого клиента: я сам снимаю чужую бронь и отдаю приоритет вам без лишних разговоров.',
+            summary: 'Сила сработала: жёсткий ультиматум заставил технолога уступить и дать приоритет.',
+            choices: [
+              {
+                label: 'Дожать приоритет в этом цеху и выбить строгий контроль',
+                fx: { quality: 10, loyalty: 4, dna: { craft: 7, underground: 4 } },
+                setFlag: 'factory_ally'
+              },
+              {
+                label: 'Всё равно показательно перевести отшив в «Цех СПб»',
+                fx: { cash: -45000, quality: 8, setFactoryId: 'spb_atelier', dna: { craft: 8 } }
+              }
+            ]
+          };
+        }
         if (m.trust >= 2 && s.cash >= 180000) {
           return {
             tone: 'good',
@@ -2991,6 +3010,43 @@ window.SOLUTIONS_DATA = {
             ]
           };
         }
+        if (tags.includes('confess_deal') && m.leverage >= 1) {
+          return {
+            tone: 'good',
+            speech: 'Ладно, понял — с тобой не поиграешь втёмную. || Влад принял твои жёсткие рамки: отдал контакты ботоводов и отступные вперед, лишь бы не попасть в чёрный список .solutions.',
+            summary: 'Жёсткий перехват: ваша позиция сработала, Влад сдал сетку ботов.',
+            choices: [
+              {
+                label: 'Забрать отступные и закрыть ему доступ к новым дропам',
+                fx: { cash: 95000, loyalty: 7, hype: 4, dna: { underground: 6 } },
+                setFlag: 'broker_informant'
+              },
+              {
+                label: 'Поставить анти-бот фильтры по его базе',
+                fx: { loyalty: 10, hype: 6, botShield: s.cash >= 110000 ? true : false, cash: s.cash >= 110000 ? -60000 : 0, dna: { underground: 8 } },
+                setFlag: 'broker_informant'
+              }
+            ]
+          };
+        }
+        if (m.tension >= 3 && (m.leverage >= 2 || s.botShield || s.loyalty >= 75)) {
+          return {
+            tone: 'good',
+            speech: 'Стой, остынь. Я не собираюсь воевать с брендом, у которого вся сцена за спиной. || Влад отступил и пообещал не трогать твои релизы на вторичке.',
+            summary: 'Давление сработало: байер отступил перед вашим авторитетом и защитой.',
+            choices: [
+              {
+                label: 'Закрепить запрет на перекуп и забрать его базу',
+                fx: { loyalty: 9, hype: 6, dna: { underground: 7 } },
+                setFlag: 'broker_informant'
+              },
+              {
+                label: 'Выставить его переписку как предупреждение другим перекупам',
+                fx: { hype: 10, loyalty: 5, dna: { media: 6, underground: 5 } }
+              }
+            ]
+          };
+        }
         if (tags.includes('confess_deal') && m.leverage < 1) {
           return {
             tone: 'bad',
@@ -3134,6 +3190,23 @@ window.SOLUTIONS_DATA = {
                 label: 'Поручить ей секретный печатный самиздат для покупателей',
                 fx: { cash: -35000, loyalty: 14, quality: 6, dna: { underground: 12 } },
                 setFlag: 'editor_ally'
+              }
+            ]
+          };
+        }
+        if (tags.includes('clash') && (s.hype >= 72 || s.loyalty >= 75)) {
+          return {
+            tone: 'good',
+            speech: 'Ну что ж, спорить с цифрами и твоей аудиторией бессмысленно — ты держишь сцену крепко. || Вместо разгрома Лера признала силу .solutions и выпустила острый, но уважительный разбор.',
+            summary: 'Отпор сработал: вы не прогнулись под прессом и перевернули повестку в свою пользу.',
+            choices: [
+              {
+                label: 'Закрепить победу открытым ответом в Telegram',
+                fx: { hype: 11, loyalty: 8, dna: { underground: 6, media: 6 } }
+              },
+              {
+                label: 'Оставить её с фактами и вернуться в цех',
+                fx: { quality: 5, loyalty: 7, dna: { craft: 6 } }
               }
             ]
           };
@@ -3285,6 +3358,23 @@ window.SOLUTIONS_DATA = {
             ]
           };
         }
+        if (tags.includes('fire') && (s.designers >= 2 || s.cash >= 1400000 || s.flags.includes('strict_nda'))) {
+          return {
+            tone: 'mixed',
+            speech: 'Хорошо, я сдаю рабочий диск. Спорить тут не о чем. || Жёсткое увольнение прошло без утечки лекал: вы сразу закрыли позицию новым человеком и навели дисциплину в студии.',
+            summary: 'Дисциплина сработала: вы уволили старшего дизайнера без слива черновиков и наняли замену.',
+            choices: [
+              {
+                label: 'Сразу взять замену в штат и пересобрать график',
+                fx: { cash: -85000, burnout: -6, quality: 5, addDesigners: 1, recordAction: 'hire', dna: { craft: 5 } }
+              },
+              {
+                label: 'Оставить темп на текущей команде и сэкономить бюджет',
+                fx: { burnout: 6, quality: 3, loyalty: 4, dna: { underground: 5 } }
+              }
+            ]
+          };
+        }
         if (tags.includes('fire') || m.trust <= -2) {
           return {
             tone: 'bad',
@@ -3428,6 +3518,23 @@ window.SOLUTIONS_DATA = {
                 label: 'Срочно выкупить бумагу через юристов и потерять деньги',
                 fx: { cash: -140000, loyalty: 4, burnout: 10 },
                 setFlag: 'shark_trap'
+              }
+            ]
+          };
+        }
+        if (tags.includes('bluff') && (m.leverage >= 2 || s.hype >= 70 || s.cash >= 1500000)) {
+          return {
+            tone: 'good',
+            speech: 'Ладно, вижу — с пустыми руками вы бы так уверенно не торговались. || Блеф сработал: Кирилл побоялся упустить горячий бренд и предложил чистые деньги без входа в долю.',
+            summary: 'Блеф сработал: инвестор поверил в ваши альтернативы и уступил условия.',
+            choices: [
+              {
+                label: 'Забрать 260k ₽ без передачи доли и пойти дальше',
+                fx: { cash: 260000, hype: 5, loyalty: 4, dna: { media: 6, underground: 4 } }
+              },
+              {
+                label: 'Отказаться в последний момент и поднять цену бренда в чатах',
+                fx: { hype: 12, loyalty: 8, dna: { underground: 8 } }
               }
             ]
           };
@@ -3592,6 +3699,23 @@ window.SOLUTIONS_DATA = {
                 label: 'Отблагодарить редкой вещью из архива и закрыть очередь',
                 fx: { clearQueue: 30, loyalty: 11, quality: 3, dna: { underground: 7 } },
                 setFlag: 'community_ambassador'
+              }
+            ]
+          };
+        }
+        if (tags.includes('dismiss') && s.loyalty >= 75 && s.deliveryQueue < 30) {
+          return {
+            tone: 'good',
+            speech: 'Ладно, по трекам реально всё чисто — зря я подняла шум раньше времени. || Твёрдая позиция сработала: вы показали факты без суеты, и чат сам успокоился.',
+            summary: 'Твёрдость сработала: факты погасили панику без лишних скидок и уступок.',
+            choices: [
+              {
+                label: 'Закрепить открытый трекинг заказов',
+                fx: { loyalty: 8, hype: 4, dna: { craft: 5, underground: 4 } }
+              },
+              {
+                label: 'Показать тизер следующего релиза, чтобы переключить внимание',
+                fx: { hype: 9, loyalty: 4, dna: { media: 5 } }
               }
             ]
           };
@@ -3856,6 +3980,25 @@ window.SOLUTIONS_DATA = {
               {
                 label: 'Потребовать от него публичных извинений в чатах',
                 fx: { hype: 9, loyalty: 11, dna: { underground: 8 } },
+                setFlag: 'rival_outplayed'
+              }
+            ]
+          };
+        }
+        if (tags.includes('threaten_leak') && m.leverage >= 1 && !tags.includes('share_cut')) {
+          return {
+            tone: 'good',
+            speech: 'Стоп, не выкладывай это в паблики... Я сверну партию до релиза. || Угроза сработала: Егор понял, что после такого слива с ним не будет работать ни один цех, и сам снял копию с запуска.',
+            summary: 'Угроза сработала: подражатель испугался разоблачения и отменил свой дроп.',
+            choices: [
+              {
+                label: 'Зафиксировать победу публичным постом об оригинале',
+                fx: { hype: 11, loyalty: 9, dna: { underground: 7, media: 5 } },
+                setFlag: 'rival_outplayed'
+              },
+              {
+                label: 'Забрать его готовые заготовки по себестоимости в перешив',
+                fx: { cash: -45000, quality: 7, hype: 6, dna: { craft: 7 } },
                 setFlag: 'rival_outplayed'
               }
             ]
