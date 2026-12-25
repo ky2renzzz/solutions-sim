@@ -70,6 +70,8 @@
       cashMin: startCash,
       lowCashDays: 0,
       overloadEvents: 0,
+      beatsSinceEvent: 0,
+      beatsSinceDialogue: 0,
       lastDomain: null,
       domainHistory: [],
       arcLog: []
@@ -93,6 +95,8 @@
     if (!Array.isArray(st.proposals.declined)) st.proposals.declined = [];
     if (!Array.isArray(st.domainHistory)) st.domainHistory = [];
     if (!Array.isArray(st.arcLog)) st.arcLog = [];
+    if (typeof st.beatsSinceEvent !== 'number') st.beatsSinceEvent = 0;
+    if (typeof st.beatsSinceDialogue !== 'number') st.beatsSinceDialogue = 0;
     if (typeof st.cashPeak !== 'number') st.cashPeak = s.cash || 0;
     if (typeof st.cashMin !== 'number') st.cashMin = s.cash || 0;
     return st;
@@ -111,8 +115,14 @@
     if (st.arcLog.length > 24) st.arcLog.length = 24;
   }
 
+  function addSemanticBeat(weight = 1) {
+    const st = ensureStory(state);
+    st.beatsSinceEvent = (st.beatsSinceEvent || 0) + weight;
+    st.beatsSinceDialogue = (st.beatsSinceDialogue || 0) + weight;
+  }
+
   // Непрерывный семантический движок предложений:
-  // НИКАКОГО календаря и НИКАКОЙ привязки к этапам.
+  // НИКАКОГО календаря и НИКАКОЙ привязки к этапам или дням.
   // Оффер приходит только тогда, когда бренд реально заслужил его своими действиями.
   function evaluateSemanticProposals() {
     if (state.gameOver) return;
@@ -121,9 +131,6 @@
     if (open.length >= MAX_OPEN) return;
 
     const st = ensureStory(state);
-    const lastAt = typeof st.lastProposalDay === 'number' ? st.lastProposalDay : -99;
-    // Пауза между непрошенными офферами, чтобы не спамить в один тик.
-    if (open.length > 0 && (state.day - lastAt) < 3) return;
 
     const pool = Array.isArray(DATA.proposalPool) ? DATA.proposalPool : [];
     const existingIds = new Set([
@@ -155,7 +162,6 @@
     delete best.condition;
     delete best.relevance;
     state.proposals.push(best);
-    st.lastProposalDay = state.day;
     state.hubDirty = true;
     addNews('Предложение', `Новое предложение: «${best.title}».`);
   }
@@ -209,6 +215,7 @@
       crafting: false,
       craftProgress: 0,
       craftTarget: null,
+      craftQueue: [],
       activeDrops: [],
       dropSeq: 0,
       botAttackTicks: 0,
@@ -232,6 +239,9 @@
       seenEvents: [],
       lastEventDay: 0,
       lastEventById: {},
+      seenDialogues: [],
+      lastDialogueDay: 0,
+      activeDialogue: null,
       lastMascotCraftDay: 0,
       unlockedProposalStages: [0],
       activeDrawer: null,
@@ -776,19 +786,30 @@
         delete parsed.activeDrop;
       }
       if (!Array.isArray(parsed.activeDrops)) parsed.activeDrops = [];
+      if (!Array.isArray(parsed.craftQueue)) parsed.craftQueue = [];
       if (!Array.isArray(parsed.unlockedProposalStages)) parsed.unlockedProposalStages = [0];
       if (!Array.isArray(parsed.seenEvents)) parsed.seenEvents = [];
       if (!Array.isArray(parsed.news)) parsed.news = [];
       if (!Array.isArray(parsed.proposals)) parsed.proposals = [];
-      const allStageProps = Object.values(DATA.stageProposals || {}).flat();
+      const allProps = [
+        ...Object.values(DATA.stageProposals || {}).flat(),
+        ...(Array.isArray(DATA.proposalPool) ? DATA.proposalPool : [])
+      ];
       parsed.proposals.forEach((p) => {
         if (p && typeof p === 'object') {
-          const def = allStageProps.find((x) => x.id === p.id);
-          if (def && def.blockedByB2b) p.blockedByB2b = true;
+          const def = allProps.find((x) => x.id === p.id);
+          if (def) {
+            if (def.blockedByB2b) p.blockedByB2b = true;
+            if (def.corpDeal) p.corpDeal = true;
+            if (def.artDeal) p.artDeal = true;
+          }
         }
       });
       if (typeof parsed.expiredProposals !== 'number') parsed.expiredProposals = 0;
       if (typeof parsed.lastEventById !== 'object' || parsed.lastEventById === null) parsed.lastEventById = {};
+      if (!Array.isArray(parsed.seenDialogues)) parsed.seenDialogues = [];
+      if (typeof parsed.lastDialogueDay !== 'number') parsed.lastDialogueDay = 0;
+      if (parsed.activeDialogue && typeof parsed.activeDialogue !== 'object') parsed.activeDialogue = null;
       if (typeof parsed.actionCooldowns !== 'object' || parsed.actionCooldowns === null) parsed.actionCooldowns = {};
       if (parsed.deathCause === 'deadline') parsed.deathCause = 'season_end';
       if (typeof parsed.seasonEnded !== 'boolean') parsed.seasonEnded = parsed.deathCause === 'season_end';
@@ -856,6 +877,108 @@
     if (f.includes('upcycle_line')) unlockAchievement('ach_upcycle_master');
     if (f.includes('china_tech_fabric')) unlockAchievement('ach_china_membrane');
     if (f.includes('courier_uniform')) unlockAchievement('ach_courier_crew');
+    if (f.includes('factory_ally') || f.includes('editor_ally') || f.includes('designer_loyal') || f.includes('community_ambassador') || f.includes('courier_alliance') || f.includes('broker_informant') || f.includes('rival_outplayed') || f.includes('shenzhen_direct') || f.includes('gallery_patron')) {
+      unlockAchievement('ach_dialogue_ally');
+    }
+    if (f.includes('factory_sabotage') || f.includes('leaked_chat') || f.includes('critical_article') || f.includes('patterns_stolen') || f.includes('shark_trap') || f.includes('metrics_leaked') || f.includes('community_boycott') || f.includes('courier_strike') || f.includes('trademark_dispute') || f.includes('customs_hold') || f.includes('gallery_snub')) {
+      unlockAchievement('ach_dialogue_scar');
+    }
+    if (f.includes('gallery_patron')) unlockAchievement('ach_gallery_patron');
+  }
+
+  function addBurnout(delta) {
+    if (!delta) return;
+    const diff = getDifficulty(state);
+    const mult = delta > 0 ? (diff.burnoutMult || 1) : 1;
+    state.burnout = clamp(state.burnout + Math.round(delta * mult));
+  }
+
+  function calcEffectiveQuality(s, factoryId) {
+    const fac = getFactoryById(factoryId || s.factoryId);
+    const flags = s.flags || [];
+    let q = clamp(s.quality + fac.qualityMod + (flags.includes('strict_nda') ? 3 : 0));
+    if (flags.includes('manifesto_tech')) q = clamp(q + 2);
+    if (flags.includes('atelier_signed')) q = clamp(q + 2);
+    if ((factoryId || s.factoryId) === 'china_oem' && flags.includes('china_burned')) q = clamp(q - 4);
+    return q;
+  }
+
+  function computeDropDraft(s, prod, fmt, fac, rawQty, rawPrice) {
+    const pr = CFG.pricing;
+    const logis = DATA.logisticsChannels.find((l) => l.id === s.logisticsId) || DATA.logisticsChannels[0];
+    const effQuality = calcEffectiveQuality(s, fac.id);
+    const qty = Math.max(20, Math.min(Math.round(rawQty), fac.maxBatch));
+    const price = Math.max(pr.min, Math.min(pr.max, Math.round(rawPrice)));
+    const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
+    const totalCost = unitCost * qty;
+    const launchFee = fmt.launchFee || 0;
+    const upfrontCost = Math.round(totalCost * fmt.upfrontMult) + launchFee;
+    const remainingUnitCost = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
+
+    const isHighPrice = price > prod.recPrice * (pr.highMult + getBrandStrategy(s).priceTolBonus);
+    const isDumping = price < prod.recPrice * pr.dumpingMult;
+    const isBelowCost = price <= unitCost + logis.costPerOrder;
+    const isArchiveLuxury = isHighPrice && qty <= pr.archiveMaxQty && effQuality >= pr.archiveMinQual && s.hype >= pr.archiveMinHype;
+    const cultRelief = (getBrandStrategy(s).cultLoyaltyRelief || 0) + (s.flags.includes('manifesto_cult') ? 5 : 0) + (s.flags.includes('press_shadow') ? 3 : 0);
+    const isCultException = isHighPrice && ((s.loyalty >= pr.cultMinLoyalty - cultRelief && s.hype >= pr.cultMinHype) || s.flags.includes('cult_phantom') || s.flags.includes('museum_collab'));
+    const isCultPrice = isArchiveLuxury || isCultException;
+    const isBadOverprice = isHighPrice && !isCultPrice;
+    const isRepeat = s.lastProdId === prod.id;
+    return { qty, price, effQuality, unitCost, totalCost, launchFee, upfrontCost, remainingUnitCost, isCultPrice, isBadOverprice, isDumping, isBelowCost, isRepeat };
+  }
+
+  function enqueueOrStartDrop(spec) {
+    if (!spec) return null;
+    if (!Array.isArray(state.craftQueue)) state.craftQueue = [];
+    const prodId = spec.prodId === 'current' ? (state.selectedProdId || DATA.products[0].id) : (spec.prodId || state.selectedProdId || DATA.products[0].id);
+    const prod = getProductById(prodId);
+    const fmtId = spec.formatId || 'instock';
+    const fmt = DATA.dropFormats.find((f) => f.id === fmtId) || DATA.dropFormats[0];
+    const fac = spec.factoryId ? getFactoryById(spec.factoryId) : getFactory();
+
+    let qty = Number(spec.qty) || 60;
+    if (spec.useUnsoldQty) {
+      const unsold = ensureStory(state).drops.unsoldUnits || 0;
+      qty = Math.max(25, Math.min(fac.maxBatch, Math.round(unsold || 40)));
+    }
+    const price = spec.price != null
+      ? Number(spec.price)
+      : Math.round((prod.recPrice * (spec.priceMult || 1)) / 1000) * 1000;
+
+    const d = computeDropDraft(state, prod, fmt, fac, qty, price);
+    const displayName = spec.name || prod.name;
+    const target = {
+      id: prod.id,
+      prodId: prod.id,
+      formatId: fmt.id,
+      name: displayName,
+      total: d.qty,
+      price: d.price,
+      recPrice: prod.recPrice,
+      remainingUnitCost: d.remainingUnitCost,
+      format: fmt,
+      factoryId: fac.id,
+      effQuality: d.effQuality,
+      isCultPrice: spec.forceCult ? true : d.isCultPrice,
+      isBadOverprice: spec.forceCult ? false : d.isBadOverprice,
+      isDumping: spec.allowAccessible ? false : d.isDumping,
+      isRepeat: spec.ignoreRepeat ? false : d.isRepeat,
+      isBelowCost: d.isBelowCost,
+      fromStory: true
+    };
+
+    if (!state.crafting && !state.craftTarget) {
+      state.crafting = true;
+      state.craftProgress = 0;
+      state.craftTarget = target;
+      addNews('Производство', `Запущен отшив из события: ${displayName} (${target.total} шт., ${fmt.name}, ${fac.name}).`);
+      playSfx('craftStart');
+    } else {
+      state.craftQueue.push(target);
+      addNews('Цех (очередь)', `«${displayName}» (${target.total} шт., ${fmt.name}) поставлен в очередь пошива (#${state.craftQueue.length}).`);
+    }
+    if (state.activeDrawer === 'drops') renderDrawer();
+    return target;
   }
 
   function getFactory() {
@@ -1147,9 +1270,9 @@
   }
 
   let bubbleHeightTimer = 0;
-  function setBubble(tag, text, actionsHtml = '', force = false) {
-    // Не перезаписывать активную кнопку бана ботов или сюжетного события без force
-    if (!force && (state.botAttackTicks > 0 || state.activeEvent)) return;
+  function setBubble(tag, text, actionsHtml = '', force = false, statusText = '') {
+    // Не перезаписывать активную кнопку бана ботов, сюжетного события или беседы без force
+    if (!force && (state.botAttackTicks > 0 || state.activeEvent || state.activeDialogue)) return;
     const bubble = $('#speech-bubble');
     const prevH = bubble ? bubble.getBoundingClientRect().height : 0;
     if (bubble) {
@@ -1162,6 +1285,8 @@
     }
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('speech');
     $('#bubble-tag').textContent = tag;
+    const statusEl = $('#bubble-status');
+    if (statusEl) statusEl.textContent = statusText || '';
     const bubbleTextEl = $('#bubble-text');
     if (bubbleTextEl) {
       bubbleTextEl.innerHTML = colorizeDeltas(String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
@@ -1235,6 +1360,7 @@
     if (drop.isRepeat) st.drops.repeats = (st.drops.repeats || 0) + 1;
     if (drop.total > (st.drops.maxQty || 0)) st.drops.maxQty = drop.total;
     if (drop.total < (st.drops.minQty || 9999)) st.drops.minQty = drop.total;
+    addSemanticBeat(2);
 
     const dropFac = getFactoryById(dropFactoryId);
     if (dropFactoryId === 'china_oem') {
@@ -1308,6 +1434,7 @@
   function banBots() {
     if (state.gameOver || state.botAttackTicks <= 0) return;
     state.botAttackTicks = 0;
+    state.botTargetId = null;
     if (state.sys) state.sys.botsBanned += 1;
     state.loyalty = clamp(state.loyalty + CFG.bots.banLoyalty);
     state.hype = clamp(state.hype + CFG.bots.banHype);
@@ -1351,7 +1478,7 @@
     if (actionId === 'hire') {
       state.cash -= act.cost;
       state.designers += 1;
-      state.burnout = clamp(state.burnout + act.burnout);
+      addBurnout(act.burnout);
       addNews('Студия', `Нанят новый дизайнер (в команде ${state.designers}).`);
       setBubble('Студия', `Взяли ещё одного дизайнера (${state.designers}). Лекала пойдут быстрее.`);
       spawnFX('+1 дизайнер', '', { soft: true });
@@ -1359,11 +1486,7 @@
     } else if (actionId === 'rest') {
       if (state.burnout < act.minBurnout) return false;
       state.cash -= act.cost;
-      state.burnout = clamp(state.burnout + act.burnout);
-      if (act.cooldownDays) {
-        if (!state.actionCooldowns) state.actionCooldowns = {};
-        state.actionCooldowns[actionId] = state.day + act.cooldownDays;
-      }
+      addBurnout(act.burnout);
       addNews('Студия', 'Дизайнеры перезагрузились. Усталость снижена.');
       setBubble('Студия', `Усталость упала до ${state.burnout}%. Готовы к новым дропам.`);
       spawnFX(`${act.burnout}% усталость`, '', { soft: true });
@@ -1378,7 +1501,7 @@
       const b2bPay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
       const b2bShort = fmtShort(b2bPay);
       state.cash += b2bPay;
-      state.burnout = clamp(state.burnout + act.burnout);
+      addBurnout(act.burnout);
       state.b2bCount += 1;
       state.b2bCooldownUntilDay = state.day + act.cooldownDays;
       if (state.b2bCount >= 2) {
@@ -1414,15 +1537,16 @@
       const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
       state.hype = clamp(state.hype + hypeFx);
       state.loyalty = clamp(state.loyalty + act.loyalty);
-      addNews('Telegram', 'Проведена уличная охота по координатам из канала.');
+      addNews('Telegram', `Проведена уличная охота по координатам из канала (+${hypeFx}% Хайп).`);
       setBubble('Telegram', 'Скинули координаты в канал. Живой ажиотаж!');
-      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
+      spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'shield') {
       if (state.botShield) return false;
       state.cash -= act.cost;
       state.botShield = true;
       state.botAttackTicks = 0;
+      state.botTargetId = null;
       state.loyalty = clamp(state.loyalty + act.loyalty);
       addNews('Защита', 'Установлена постоянная защита от ботов-реселлеров.');
       setBubble('Защита', 'Боты больше не смогут скупать наши дропы.');
@@ -1433,16 +1557,16 @@
       const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
       state.hype = clamp(state.hype + hypeFx);
       state.quality = clamp(state.quality + act.quality);
-      addNews('Коллаб', `Запущена арт-коллаборация (+${act.hype}% Хайп).`);
+      addNews('Коллаб', `Запущена арт-коллаборация (+${hypeFx}% Хайп).`);
       setBubble('Коллаб', 'Запустили совместный арт-проект. Охваты выросли!');
-      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
+      spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'teaser') {
       state.cash -= act.cost;
       const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
       state.hype = clamp(state.hype + hypeFx);
-      addNews('Медиа', 'Выпущен загадочный тизер в Telegram.');
-      spawnFX(`+${act.hype}% хайп`, '', { soft: true });
+      addNews('Медиа', `Выпущен загадочный тизер в Telegram (+${hypeFx}% Хайп).`);
+      spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'audit') {
       state.cash -= act.cost;
@@ -1457,6 +1581,7 @@
     }
     const stAct = ensureStory(state);
     stAct.actions[actionId] = (stAct.actions[actionId] || 0) + 1;
+    addSemanticBeat(1);
     if (state.activeDrawer) {
       setTimeout(() => showDrawerFeedback(`✓ ${act.label}`), 0);
     }
@@ -1618,9 +1743,10 @@
 
     const drops = activeDrops();
     const pd = primaryDrop();
+    const qLen = Array.isArray(state.craftQueue) ? state.craftQueue.length : 0;
     $('#sub-drops').textContent = drops.length
-      ? `В продаже: ${drops.map((d) => d.name).join(' + ')}`
-      : (state.crafting ? `Производство ${Math.round(state.craftProgress)}%` : `Дропов: ${state.dropsCount}`);
+      ? `В продаже: ${drops.map((d) => d.name).join(' + ')}${qLen ? ` · очередь ${qLen}` : ''}`
+      : (state.crafting ? `Производство ${Math.round(state.craftProgress)}%${qLen ? ` (+${qLen})` : ''}` : `Дропов: ${state.dropsCount}${qLen ? ` · очередь ${qLen}` : ''}`);
     $('#sub-team').textContent = `${fac.name} · Дизайнеры: ${state.designers}`;
     $('#sub-logistics').textContent = `${logis.name} · Очередь: ${state.deliveryQueue}`;
     $('#sub-community').textContent = `${getBrandStrategy(state).name} · ${state.loyalty}%`;
@@ -1762,8 +1888,14 @@
       const acts = CFG.actions;
       if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < acts.hire.cost;
       if ($('#d-audit')) {
-        const aCd = (state.actionCooldowns && state.actionCooldowns.audit) || 0;
-        $('#d-audit').disabled = state.gameOver || state.cash < acts.audit.cost || state.day < aCd;
+        const auditCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.audit) || 0) - state.day);
+        $('#d-audit').disabled = state.gameOver || state.cash < acts.audit.cost || auditCd > 0;
+        const auditLabel = $('#d-audit').querySelector('span:first-child');
+        if (auditLabel) {
+          auditLabel.innerHTML = auditCd > 0
+            ? `${acts.audit.label} (кулдаун ${auditCd} дн.)`
+            : `${acts.audit.label} (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)`;
+        }
       }
       if ($('#d-rest')) {
         const restCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.rest) || 0) - state.day);
@@ -1908,6 +2040,7 @@
       return;
     }
     state.activeDrawer = tab;
+    if (CFG.pacing?.pauseOnDrawer) pauseForUi('drawer');
     document.querySelectorAll('.menu-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.panel === tab);
     });
@@ -1940,6 +2073,7 @@
     const bd = $('#drawer-backdrop');
     if (bd) bd.classList.remove('visible');
     playSfx('drawerClose');
+    if (CFG.pacing?.pauseOnDrawer) resumeFromUi('drawer');
     evaluateOnboarding();
   }
 
@@ -1953,77 +2087,66 @@
       $('#drawer-title').textContent = 'Дропы и продукт';
       const prod = getProductById(state.selectedProdId);
       const draftQtyClamped = Math.min(state.draftQty, fac.maxBatch);
-      let effQuality = clamp(state.quality + fac.qualityMod + (state.flags.includes('strict_nda') ? 3 : 0));
-      if (state.flags.includes('manifesto_tech')) effQuality = clamp(effQuality + 2);
-      if (state.flags.includes('atelier_signed')) effQuality = clamp(effQuality + 2);
-      if (state.factoryId === 'china_oem' && state.flags.includes('china_burned')) effQuality = clamp(effQuality - 4);
+      const effQuality = calcEffectiveQuality(state, state.factoryId);
 
       const drops = activeDrops();
       const dropsFull = drops.length >= CFG.limits.maxActiveDrops;
+      const craftQ = Array.isArray(state.craftQueue) ? state.craftQueue : [];
 
       const calcDropMetrics = () => {
+        const d = computeDropDraft(state, prod, fmt, fac, state.draftQty, state.draftPrice);
+        const disabled = state.gameOver || state.crafting || dropsFull || state.cash < d.upfrontCost;
         const pr = CFG.pricing;
         const logis = getLogistics();
-        const qty = Math.min(state.draftQty, fac.maxBatch);
-        const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
-        const totalCost = unitCost * qty;
-        const launchFee = fmt.launchFee || 0;
-        const upfrontCost = Math.round(totalCost * fmt.upfrontMult) + launchFee;
-        const remainingUnitCost = fmt.upfrontMult < 1 ? Math.round(unitCost * (1 - fmt.upfrontMult)) : 0;
-
-        const isHighPrice = state.draftPrice > prod.recPrice * (pr.highMult + getBrandStrategy(state).priceTolBonus);
-        const isDumping = state.draftPrice < prod.recPrice * pr.dumpingMult;
-        const isBelowCost = state.draftPrice <= unitCost + logis.costPerOrder;
-        const isArchiveLuxury = isHighPrice && qty <= pr.archiveMaxQty && effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype;
-        const cultRelief = (getBrandStrategy(state).cultLoyaltyRelief || 0) + (state.flags.includes('manifesto_cult') ? 5 : 0) + (state.flags.includes('press_shadow') ? 3 : 0);
-        const isCultException = isHighPrice && ((state.loyalty >= pr.cultMinLoyalty - cultRelief && state.hype >= pr.cultMinHype) || state.flags.includes('cult_phantom') || state.flags.includes('museum_collab'));
-        const isCultPrice = isArchiveLuxury || isCultException;
-        const isBadOverprice = isHighPrice && !isCultPrice;
-        const isRepeat = state.lastProdId === prod.id;
-        const disabled = state.gameOver || state.crafting || dropsFull || state.cash < upfrontCost;
 
         const forecast = estimateDrop(state, {
           prodId: prod.id,
-          qty,
-          price: state.draftPrice,
+          qty: d.qty,
+          price: d.price,
           formatId: fmt.id,
-          effQuality,
-          isCultPrice,
-          isBadOverprice,
-          isDumping,
-          isRepeat
+          effQuality: d.effQuality,
+          isCultPrice: d.isCultPrice,
+          isBadOverprice: d.isBadOverprice,
+          isDumping: d.isDumping,
+          isRepeat: d.isRepeat
         });
 
         let statusNote = '';
-        if (isCultException && !isArchiveLuxury) {
+        if (d.isCultPrice && !(d.price > prod.recPrice * (pr.highMult + getBrandStrategy(state).priceTolBonus) && d.qty <= pr.archiveMaxQty && d.effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype)) {
           statusNote = `${uiIcon('star')}Исключение культа: лояльность и статус заставляют аудиторию скупать даже дорогой дроп.`;
-        } else if (isArchiveLuxury) {
+        } else if (d.isCultPrice) {
           statusNote = `${uiIcon('spark')}Архивный люкс: малый тираж, качество и хайп оправдывают высокую цену.`;
-        } else if (isBadOverprice) {
+        } else if (d.isBadOverprice) {
           statusNote = `${uiIcon('warn')}Риск оверпрайса: нужен тираж ≤${pr.archiveMaxQty} и качество ${pr.archiveMinQual}%+ (либо культовый статус ${pr.cultMinLoyalty}%+ комьюнити).`;
         }
-        if (isDumping) {
+        if (d.isDumping) {
           statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Демпинг цены: слишком дёшево для бренда (<span class="fx-bad">-4% Хайп</span> при запуске).`;
         }
-        if (isBelowCost) {
-          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Работа в минус: цена не покрывает себестоимость (${fmtMoney(unitCost)}) и доставку (${fmtMoney(logis.costPerOrder)}). При запуске <span class="fx-bad">-3% Комьюнити</span>.`;
+        if (d.isBelowCost) {
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Работа в минус: цена не покрывает себестоимость (${fmtMoney(d.unitCost)}) и доставку (${fmtMoney(logis.costPerOrder)}). При запуске <span class="fx-bad">-3% Комьюнити</span>.`;
         }
-        if (isRepeat) {
-          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Повтор силуэта подряд (-35% спроса).`;
+        if (d.isRepeat) {
+          const repPct = Math.round((1 - CFG.economy.repeatMult) * 100);
+          statusNote += (statusNote ? '<br>' : '') + `${uiIcon('warn')}Повтор силуэта подряд (-${repPct}% спроса).`;
         }
-        if (remainingUnitCost > 0) {
-          statusNote += (statusNote ? '<br>' : '') + `Предзаказ: с каждой продажи фабрике уйдёт ${fmtMoney(remainingUnitCost)}/шт. (70% себестоимости).`;
+        if (d.remainingUnitCost > 0) {
+          const remPct = Math.round((1 - fmt.upfrontMult) * 100);
+          statusNote += (statusNote ? '<br>' : '') + `Предзаказ: с каждой продажи фабрике уйдёт ${fmtMoney(d.remainingUnitCost)}/шт. (${remPct}% себестоимости).`;
         }
-        return { qty, unitCost, launchFee, upfrontCost, remainingUnitCost, isCultPrice, isBadOverprice, isDumping, isRepeat, disabled, statusNote, forecast };
+        return { qty: d.qty, unitCost: d.unitCost, launchFee: d.launchFee, upfrontCost: d.upfrontCost, remainingUnitCost: d.remainingUnitCost, isCultPrice: d.isCultPrice, isBadOverprice: d.isBadOverprice, isDumping: d.isDumping, isBelowCost: d.isBelowCost, isRepeat: d.isRepeat, disabled, statusNote, forecast };
       };
 
       const m = calcDropMetrics();
       const activeListHtml = drops.length
         ? `<div class="hub-card"><div class="hub-meta"><span>В продаже сейчас</span><span>${drops.length}/${CFG.limits.maxActiveDrops}</span></div>${drops.map((d) => `<div class="hub-desc"><strong>${d.name}</strong> — ${d.left}/${d.total} шт., ~${Math.max(1, Math.ceil(d.left / Math.max(1, computeDailyDemand(state, d).perDay)))} дн. до распродажи</div>`).join('')}</div>`
         : '';
+      const craftNowHtml = (state.crafting && state.craftTarget)
+        ? `<div class="hub-card"><div class="hub-meta"><span>В цеху сейчас</span><span>${Math.round(state.craftProgress)}%</span></div><div class="hub-desc"><strong>${state.craftTarget.name}</strong> — ${state.craftTarget.total} шт. (${state.craftTarget.format?.name || 'Instock'}) · ${getFactoryById(state.craftTarget.factoryId).name}</div>${craftQ.length ? `<div class="hub-desc muted" style="font-size:11px;">В очереди пошива: ${craftQ.map((q) => `${q.name} (${q.total} шт.)`).join(', ')}</div>` : ''}</div>`
+        : (craftQ.length ? `<div class="hub-card"><div class="hub-meta"><span>Очередь цеха</span><span>${craftQ.length}</span></div><div class="hub-desc">${craftQ.map((q) => `<strong>${q.name}</strong> (${q.total} шт., ${q.format?.name || 'Instock'})`).join(' · ')}</div></div>` : '');
 
       body.innerHTML = `
         ${activeListHtml}
+        ${craftNowHtml}
         <div class="hub-desc"><strong>${prod.name}</strong> — ${prod.note || ''}</div>
         <div class="pill-list">
           ${DATA.products.map((p) => `
@@ -2115,7 +2238,7 @@
         state.cash -= cur.upfrontCost;
         state.crafting = true;
         state.craftProgress = 0;
-        state.burnout = clamp(state.burnout + 7);
+        addBurnout(7);
 
         state.craftTarget = {
           id: prod.id,
@@ -2140,7 +2263,11 @@
         setBubble('Производство', `Дизайнеры сдали лекала. ${fac.name} начал отшив ${prod.name}.`);
         spawnFX(`-${fmtShort(cur.upfrontCost)}`);
         playSfx('craftStart');
-        if (state.speed === 0) setSpeed(1);
+        if (uiPauseReasons.size > 0) {
+          if (!uiPauseSavedSpeed) uiPauseSavedSpeed = 1;
+        } else if (state.speed === 0) {
+          setSpeed(1);
+        }
         renderHUD();
         renderDrawer();
         evaluateOnboarding();
@@ -2153,6 +2280,7 @@
       const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
       const b2bBlockedNow = b2bBlocked(state);
       const restCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.rest) || 0) - state.day);
+      const auditCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.audit) || 0) - state.day);
       const b2bPay = state.flags.includes('took_bank_b2b') ? acts.b2b.payBank : acts.b2b.payBase;
       const b2bShort = fmtShort(b2bPay);
       body.innerHTML = `
@@ -2171,12 +2299,12 @@
           <span>${restCd > 0 ? `${acts.rest.label} (кулдаун ${restCd} дн.)` : `${acts.rest.label} (<span class="fx-bad">${fmtShort(acts.rest.cost)}</span>)`}</span>
           <span class="muted">${acts.rest.desc}</span>
         </button>
-        <button id="d-audit" class="act-btn" ${state.gameOver || state.cash < acts.audit.cost ? 'disabled' : ''}>
-          <span>${acts.audit.label} (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)</span>
+        <button id="d-audit" class="act-btn" ${state.gameOver || state.cash < acts.audit.cost || auditCd > 0 ? 'disabled' : ''}>
+          <span>${auditCd > 0 ? `${acts.audit.label} (кулдаун ${auditCd} дн.)` : `${acts.audit.label} (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)`}</span>
           <span class="muted">${acts.audit.desc}</span>
         </button>
         <button id="d-b2b" class="act-btn" ${state.gameOver || state.crafting || cd > 0 || b2bBlockedNow ? 'disabled' : ''}>
-          <span>${b2bBlockedNow ? 'ihavefabrics: чёрный список' : cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : acts.b2b.label}</span>
+          <span>${b2bBlockedNow ? 'ihavefabrics: чёрный список' : cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : `${acts.b2b.label}${state.crafting ? ' · цех занят' : ''}`}</span>
           <span class="muted">${b2bBlockedNow ? acts.b2b.blockedNote : `+<span class="fx-good">${b2bShort}</span>, <span class="fx-bad">+${acts.b2b.burnout}% Усталость</span>, кулдаун ${acts.b2b.cooldownDays} дней`}</span>
         </button>
       `;
@@ -2189,6 +2317,7 @@
             const st = ensureStory(state);
             st.factorySwitches = (st.factorySwitches || 0) + 1;
             st.lastFactoryFrom = prevFac;
+            addSemanticBeat(1);
           }
           state.factoryId = b.dataset.fac;
           state.draftQty = Math.min(state.draftQty, getFactory().maxBatch);
@@ -2242,6 +2371,7 @@
             const st = ensureStory(state);
             st.logisticsSwitches = (st.logisticsSwitches || 0) + 1;
             st.lastLogisticsFrom = prevLog;
+            addSemanticBeat(1);
           }
           state.logisticsId = b.dataset.log;
           addNews('Логистика', `Канал доставки изменён на: ${getLogistics().name}.`);
@@ -2314,6 +2444,7 @@
           const stStrat = ensureStory(state);
           stStrat.strategySwitches = (stStrat.strategySwitches || 0) + 1;
           stStrat.lastStrategyFrom = prevStrat;
+          addSemanticBeat(2);
           state.loyalty = clamp(state.loyalty - sw.loyaltyHit);
           state.hype = clamp(state.hype - sw.hypeHit);
           const ns = getBrandStrategy(state);
@@ -2554,13 +2685,7 @@
           spawnFX('МАЛО БЮДЖЕТА');
           return;
         }
-        state.cash += p.cash || 0;
-        if (p.hype) state.hype = clamp(state.hype + p.hype);
-        if (p.loyalty) state.loyalty = clamp(state.loyalty + p.loyalty);
-        if (p.quality) state.quality = clamp(state.quality + p.quality);
-        if (p.burnout) state.burnout = clamp(state.burnout + p.burnout);
-        if (p.dna) shiftDNA(p.dna);
-        if (p.setFlag && !state.flags.includes(p.setFlag)) state.flags.push(p.setFlag);
+        applyStoryFx(p, p.setFlag, p.clearFlag);
         if (p.corpDeal && state.flags.includes('refused_bank')) {
           addNews('Реакция сцены', `После громкого отказа корпорациям .solutions принял сделку «${p.title}» — в чатах спорят о смене курса.`);
         }
@@ -2570,6 +2695,7 @@
         if (p.corpDeal) stProp.proposals.corpAccepted = (stProp.proposals.corpAccepted || 0) + 1;
         if (p.artDeal) stProp.proposals.artAccepted = (stProp.proposals.artAccepted || 0) + 1;
         recordArcBeat('proposals', p.title, p.cause || 'Предложение этапа', 'Принято', 'Сделка');
+        addSemanticBeat(2);
         state.proposals = state.proposals
           .filter((x) => x.id !== p.id)
           .map((x) => (p.group && x.group === p.group && !x.locked ? { ...x, locked: true, lockedBy: p.title } : x));
@@ -2590,6 +2716,7 @@
         const stPropNo = ensureStory(state);
         if (!stPropNo.proposals.declined.includes(pr.id)) stPropNo.proposals.declined.push(pr.id);
         recordArcBeat('proposals', pr.title, pr.cause || 'Предложение этапа', 'Отклонено', 'Отказ');
+        addSemanticBeat(1);
         state.proposals = state.proposals.filter((x) => x.id !== pr.id);
         playSfx('reject');
         renderHUD();
@@ -2742,15 +2869,27 @@
     const craftingBusy = !!(state.crafting && state.craftTarget);
     const dropsFull = dropsNow.length >= CFG.limits.maxActiveDrops;
 
+    const dropEndedThisTick = { value: false };
+    if (!craftingBusy && !state.craftTarget && Array.isArray(state.craftQueue) && state.craftQueue.length > 0 && !dropsFull) {
+      const nextTarget = state.craftQueue.shift();
+      state.crafting = true;
+      state.craftProgress = 0;
+      state.craftTarget = nextTarget;
+      addNews('Цех', `Из очереди взят в пошив: ${nextTarget.name} (${nextTarget.total} шт., ${nextTarget.format?.name || 'Instock'}).`);
+      playSfx('craftStart');
+    }
+
+    const craftingNow = !!(state.crafting && state.craftTarget);
+
     // Отдых: выгорание спадает только когда студия не шьёт и витрина не продаёт
-    if (!craftingBusy && dropsNow.length === 0 && state.day % 2 === 0) {
+    if (!craftingNow && dropsNow.length === 0 && state.day % 2 === 0) {
       state.burnout = clamp(state.burnout - 2);
     }
 
-    let dropEndedThisTick = false;
+    let dropEndedFlag = false;
 
     // Производство идёт параллельно с продажами, но только если есть место на витрине
-    if (craftingBusy) {
+    if (craftingNow) {
       const fac = getFactoryById(state.craftTarget.factoryId || state.factoryId);
       const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
       const cr = CFG.craft;
@@ -2768,7 +2907,17 @@
       }
     }
 
+    // Если цех освободился и очередь не пуста — запускаем следующий дроп на следующий же день
+    if (!state.crafting && !state.craftTarget && Array.isArray(state.craftQueue) && state.craftQueue.length > 0) {
+      const nextQueued = state.craftQueue.shift();
+      state.crafting = true;
+      state.craftProgress = 0;
+      state.craftTarget = nextQueued;
+      addNews('Цех', `Из очереди взят в пошив: ${nextQueued.name} (${nextQueued.total} шт., ${nextQueued.format?.name || 'Instock'}).`);
+    }
+
     // Продажи по каждому активному дропу (до 2 одновременно)
+    const botTargetDrop = (state.botTargetId && dropsNow.find((d) => d.uid === state.botTargetId)) || primaryDrop();
     for (const drop of dropsNow) {
       drop.daysActive += 1;
       const m = computeDailyDemand(state, drop);
@@ -2785,9 +2934,8 @@
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('sale');
       }
 
-      // Боты бьют по самому ликвидному живому дропу
-      const victim = primaryDrop();
-      if (state.botAttackTicks > 0 && drop === victim) {
+      // Боты бьют по зафиксированной цели (или самому ликвидному живому дропу)
+      if (state.botAttackTicks > 0 && drop === botTargetDrop) {
         state.botAttackTicks -= 1;
         if (state.botAttackTicks === 0) {
           const sniped = Math.min(drop.left, CFG.bots.snipeMax);
@@ -2797,6 +2945,7 @@
             state.deliveryQueue += sniped;
             state.dropsSold = (state.dropsSold || 0) + sniped;
           }
+          state.botTargetId = null;
           state.loyalty = clamp(state.loyalty + CFG.bots.loyaltyPenalty);
           state.hype = clamp(state.hype + CFG.bots.hypePenalty);
           addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
@@ -2809,6 +2958,7 @@
         state.hype = clamp(state.hype + soldOutHype);
         state.dropsCompleted = (state.dropsCompleted || 0) + 1;
         ensureStory(state).drops.soldOuts = (ensureStory(state).drops.soldOuts || 0) + 1;
+        addSemanticBeat(2);
         addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
         setBubble('Sold Out', `Полный солдаут ${drop.name}! Хайп вырос на +${soldOutHype}%.`, '', true);
         playSfx('soldOut');
@@ -2816,26 +2966,30 @@
           playArenaLottie('drop', 2800, 'drop');
         }
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('dropLaunch');
-        dropEndedThisTick = true;
+        dropEndedFlag = true;
       } else if (drop.daysActive >= CFG.limits.maxDropDays) {
         const unsold = drop.left;
         const stUns = ensureStory(state);
         stUns.drops.unsoldDrops = (stUns.drops.unsoldDrops || 0) + 1;
         stUns.drops.unsoldUnits = (stUns.drops.unsoldUnits || 0) + unsold;
+        addSemanticBeat(2);
         addNews('Неликвид', `Дроп ${drop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
         setBubble('Неликвид', `Срок дропа ${drop.name} вышел. ${unsold} шт. остались нераспроданными.`, '', true);
         playSfx('fail');
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('unsold');
-        dropEndedThisTick = true;
+        dropEndedFlag = true;
       }
     }
+    dropEndedThisTick.value = dropEndedFlag;
 
     // Чистим завершённые дропы; сбрасываем ботов только если не осталось их цели
-    if (dropEndedThisTick) {
-      const prevVictim = primaryDrop();
+    if (dropEndedThisTick.value) {
+      const prevVictimUid = state.botTargetId || (primaryDrop() && primaryDrop().uid);
       state.activeDrops = (state.activeDrops || []).filter((d) => d.left > 0 && d.daysActive < CFG.limits.maxDropDays);
-      if (!state.activeDrops.length || (prevVictim && (prevVictim.left <= 0 || prevVictim.daysActive >= CFG.limits.maxDropDays))) {
+      const stillAlive = state.activeDrops.some((d) => d.uid === prevVictimUid);
+      if (!state.activeDrops.length || !stillAlive) {
         state.botAttackTicks = 0;
+        state.botTargetId = null;
       }
       if (state.activeDrawer === 'drops') renderDrawer();
     }
@@ -2853,7 +3007,11 @@
       (state.day - (state.lastBotAttackDay || 0)) >= CFG.bots.cooldownDays
     ) {
       state.botAttackTicks = CFG.bots.attackTicks;
+      state.botTargetId = botVictim.uid;
       state.lastBotAttackDay = state.day;
+      if (CFG.pacing?.botAttackAutoSlow && state.speed > 1) {
+        setSpeed(1);
+      }
       playSfx('botAttack');
       if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('botAttack');
       addNews('Угроза', `Высокий хайп без защиты привлёк ботов-реселлеров — цель: ${botVictim.name}!`);
@@ -2914,15 +3072,35 @@
     // Непрерывная оценка семантических предложений (без календаря и этапов)
     evaluateSemanticProposals();
 
-    // Дирижёр событий: разблокированные по состоянию, приоритетные
-    const canTriggerEvent = !dropEndedThisTick
+    // Дирижёр событий и живых бесед: 100% семантически, без календарных таймеров.
+    // Повод возникает из реальных действий (beats), кризисов и эхо прошлых решений.
+    const stNow = ensureStory(state);
+    const canTriggerStory = !dropEndedThisTick.value
       && !state.activeEvent
-      && state.botAttackTicks === 0
-      && (state.day - (state.lastEventDay || 0)) >= 3;
+      && !state.activeDialogue
+      && state.botAttackTicks === 0;
 
-    if (canTriggerEvent) {
-      const ev = semanticGates()[0];
-      if (ev) triggerSemanticEvent(ev);
+    const urgentDialogue = state.quality < 66 || state.burnout >= 72 || state.cash < 380000 || state.deliveryQueue >= 40;
+    let triggeredDialogue = false;
+    if (canTriggerStory && (urgentDialogue || (stNow.beatsSinceDialogue || 0) >= 2)) {
+      const dlgDef = pickSemanticDialogue(state);
+      if (dlgDef) {
+        startDialogue(dlgDef, false);
+        triggeredDialogue = true;
+      }
+    }
+
+    if (canTriggerStory && !triggeredDialogue) {
+      const candidates = semanticGates();
+      const topEv = candidates[0];
+      if (topEv) {
+        const isUrgent = Boolean(topEv.repeatable && (topEv.priority || 0) >= 88);
+        const isCausalEcho = Boolean(topEv.causal && (stNow.beatsSinceEvent || 0) >= 1);
+        const isEarnedBeat = (stNow.beatsSinceEvent || 0) >= 2;
+        if (isUrgent || isCausalEcho || isEarnedBeat) {
+          triggerSemanticEvent(topEv);
+        }
+      }
     }
 
     const lastStage = STAGES[STAGES.length - 1];
@@ -2935,13 +3113,13 @@
     const seasonReached = state.day >= effectiveLimit;
     const catastrophic = state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || burnoutDead;
 
-    if (!catastrophic && !seasonReached && state.day === effectiveLimit - 3 && !state.deadlineWarned3d && !state.activeEvent) {
+    if (!catastrophic && !seasonReached && state.day === effectiveLimit - 3 && !state.deadlineWarned3d && !state.activeEvent && !state.activeDialogue) {
       state.deadlineWarned3d = true;
       setBubble('Финишная прямая', 'До конца сезона осталось 3 дня — успейте завершить активные дропы и цели этапа.', '', true);
     }
 
     if (catastrophic) {
-      if (!state.lastChanceUsed && !state.activeEvent) {
+      if (!state.lastChanceUsed && !state.activeEvent && !state.activeDialogue) {
         state.lastChanceUsed = true;
         const rescueId = state.cash < lim.bankruptCash
           ? 'ev_rescue_bankrupt'
@@ -2959,7 +3137,7 @@
         }
       }
       finalizeGameOver({ catastrophic: true, won });
-    } else if (seasonReached && !state.activeEvent) {
+    } else if (seasonReached && !state.activeEvent && !state.activeDialogue) {
       const finaleEv = DATA.semanticEvents.find((e) => e.id === 'ev_season_finale');
       if (finaleEv) {
         triggerSemanticEvent(finaleEv);
@@ -3023,8 +3201,15 @@
     if (fx.loyalty) push('лояльность', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Лояльность`);
     if (fx.burnout) push('усталость', fx.burnout, `${fx.burnout > 0 ? '+' : ''}${fx.burnout}% Усталость`);
     if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
-    if (fx.setFlag || opts.setFlag) parts.push('<span class="fx-branch">меняет сюжет</span>');
-    if (fx.clearFlag || opts.clearFlag) parts.push('<span class="fx-branch">возвращает свободу</span>');
+    if (fx.addDesigners) push('дизайнер', fx.addDesigners, `+${fx.addDesigners} дизайнер`);
+    if (fx.addMopeds) push('мопед', fx.addMopeds, `+${fx.addMopeds} мопед`);
+    if (fx.b2bDelta) parts.push(`<span class="fx-branch">B2B +${fx.b2bDelta}</span>`);
+    if (fx.spawnDrop) {
+      const sd = fx.spawnDrop;
+      const qtyTxt = sd.useUnsoldQty ? 'из остатков' : `${sd.qty || 60} шт.`;
+      parts.push(`<span class="fx-good">дроп в цех (${qtyTxt})</span>`);
+    }
+    if (fx.consumeUnsold) parts.push(`<span class="fx-good">склад очищен</span>`);
     return parts.join(' · ');
   }
 
@@ -3055,6 +3240,71 @@
     }).join('');
   }
 
+  function applyStoryFx(fx, setFlag = null, clearFlag = null) {
+    if (fx) {
+      if (fx.cash) state.cash += fx.cash;
+      if (fx.hype) state.hype = clamp(state.hype + fx.hype);
+      if (fx.quality) state.quality = clamp(state.quality + fx.quality);
+      if (fx.loyalty) state.loyalty = clamp(state.loyalty + fx.loyalty);
+      if (fx.burnout) addBurnout(fx.burnout);
+      if (fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - fx.clearQueue);
+      if (fx.addDesigners) {
+        state.designers = Math.max(1, state.designers + fx.addDesigners);
+        addNews('Студия', `Команда пополнена: теперь дизайнеров ${state.designers}.`);
+      }
+      if (fx.addMopeds) {
+        state.mopeds = Math.max(1, state.mopeds + fx.addMopeds);
+        addNews('Логистика', `Парк доставки пополнен: теперь мопедов ${state.mopeds}.`);
+      }
+      if (fx.b2bDelta) {
+        state.b2bCount = Math.max(0, (state.b2bCount || 0) + fx.b2bDelta);
+      }
+      if (fx.botShield && !state.botShield) {
+        state.botShield = true;
+        state.botAttackTicks = 0;
+        state.botTargetId = null;
+        addNews('Защита', 'Установлена защита от ботов-реселлеров.');
+      }
+      if (fx.overtimeDays) {
+        state.overtimeDays = (state.overtimeDays || 0) + fx.overtimeDays;
+        addNews('Овертайм', `Сезон продлён ещё на ${fx.overtimeDays} дн. на завершение дел.`);
+      }
+      if (fx.dna) shiftDNA(fx.dna);
+      if (fx.spawnDrop) {
+        enqueueOrStartDrop(fx.spawnDrop);
+      }
+      if (fx.consumeUnsold) {
+        const stU = ensureStory(state);
+        stU.drops.unsoldDrops = 0;
+        stU.drops.unsoldUnits = 0;
+        addNews('Склад', 'Непроданные остатки полностью разобраны и выведены со склада.');
+      }
+      if (fx.refreshCraftQuality && state.crafting && state.craftTarget) {
+        state.craftTarget.effQuality = calcEffectiveQuality(state, state.craftTarget.factoryId || state.factoryId);
+        addNews('Цех', `Качество текущей партии «${state.craftTarget.name}» обновлено до ${state.craftTarget.effQuality}%.`);
+      }
+    }
+    if (setFlag && !state.flags.includes(setFlag)) state.flags.push(setFlag);
+    if (clearFlag) {
+      state.flags = state.flags.filter((fl) => fl !== clearFlag);
+      if (clearFlag === 'invested') {
+        addNews('Свобода', 'Доля фонда выкуплена — бренд снова полностью независим и без дивидендной нагрузки.');
+      }
+    }
+    if (setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
+      const hadB2bProp = state.proposals.some((p) => p.blockedByB2b);
+      if (hadB2bProp) {
+        state.proposals = state.proposals.filter((p) => !p.blockedByB2b);
+        state.hubDirty = true;
+        addNews('ihavefabrics', 'После публичного отказа ihavefabrics отозвала коммерческое предложение.');
+      }
+    }
+    if (setFlag === 'china_burned' && state.factoryId === 'china_oem') {
+      state.factoryId = 'ru_outsource';
+      addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
+    }
+  }
+
   function triggerSemanticEvent(ev, isRestore = false) {
     state._prevSpeed = state.speed;
     setSpeed(0);
@@ -3068,6 +3318,7 @@
       if (!state.lastEventById) state.lastEventById = {};
       state.lastEventById[ev.id] = state.day;
       const stEv = ensureStory(state);
+      stEv.beatsSinceEvent = 0;
       stEv.lastDomain = evDomain;
       stEv.domainHistory.push(evDomain);
       if (stEv.domainHistory.length > 8) stEv.domainHistory.shift();
@@ -3076,9 +3327,8 @@
       addNews('СОБЫТИЕ', evCause ? `${evTitle} (${evCause})` : evTitle);
       playSfx('event');
     }
-    const tagLabel = (evCause && evCause.length <= 34) ? `${ev.tag} · ${evCause}` : ev.tag;
     setBubble(
-      tagLabel,
+      ev.tag,
       `${evTitle}. ${evDesc}`,
       ev.choices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
@@ -3092,36 +3342,7 @@
       b.addEventListener('click', () => {
         if (state.gameOver) return;
         const ch = ev.choices[Number(b.dataset.bev)];
-        if (ch.fx.cash) state.cash += ch.fx.cash;
-        if (ch.fx.hype) state.hype = clamp(state.hype + ch.fx.hype);
-        if (ch.fx.quality) state.quality = clamp(state.quality + ch.fx.quality);
-        if (ch.fx.loyalty) state.loyalty = clamp(state.loyalty + ch.fx.loyalty);
-        if (ch.fx.burnout) state.burnout = clamp(state.burnout + ch.fx.burnout);
-        if (ch.fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - ch.fx.clearQueue);
-        if (ch.fx.overtimeDays) {
-          state.overtimeDays = (state.overtimeDays || 0) + ch.fx.overtimeDays;
-          addNews('Овертайм', `Сезон продлён ещё на ${ch.fx.overtimeDays} дн. на завершение дел.`);
-        }
-        if (ch.fx.dna) shiftDNA(ch.fx.dna);
-        if (ch.setFlag && !state.flags.includes(ch.setFlag)) state.flags.push(ch.setFlag);
-        if (ch.clearFlag) {
-          state.flags = state.flags.filter((fl) => fl !== ch.clearFlag);
-          if (ch.clearFlag === 'invested') {
-            addNews('Свобода', 'Доля фонда выкуплена — бренд снова полностью независим и без дивидендной нагрузки.');
-          }
-        }
-        if (ch.setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
-          const hadB2bProp = state.proposals.some((p) => p.blockedByB2b);
-          if (hadB2bProp) {
-            state.proposals = state.proposals.filter((p) => !p.blockedByB2b);
-            state.hubDirty = true;
-            addNews('ihavefabrics', 'После публичного отказа ihavefabrics отозвала коммерческое предложение.');
-          }
-        }
-        if (ch.setFlag === 'china_burned' && state.factoryId === 'china_oem') {
-          state.factoryId = 'ru_outsource';
-          addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
-        }
+        applyStoryFx(ch.fx, ch.setFlag, ch.clearFlag);
         state.activeEvent = null;
         state._activeEventCause = '';
         recordArcBeat(evDomain, evTitle, evCause || ev.tag, ch.title, ev.tag);
@@ -3160,6 +3381,275 @@
         saveState();
       });
     });
+  }
+
+  // ── MULTI-TURN SEMANTIC DIALOGUE ENGINE ("БЕСЕДА") ─────────────────────
+  function splitSpeechTwoParts(raw) {
+    const text = formatEventText(raw || '').trim();
+    if (!text) return [''];
+    if (text.includes('||')) {
+      const chunks = text.split('||').map((x) => x.trim()).filter(Boolean);
+      if (chunks.length >= 2) return [chunks[0], chunks.slice(1).join(' ')];
+      return chunks;
+    }
+    if (text.length <= 135) return [text];
+    const sentences = text.match(/[^.!?…]+[.!?…]+(?:\s|$)/g);
+    if (!sentences || sentences.length < 2) return [text];
+    const mid = text.length / 2;
+    let bestIdx = 1;
+    let bestDiff = Infinity;
+    let acc = 0;
+    for (let i = 0; i < sentences.length - 1; i++) {
+      acc += sentences[i].length;
+      const diff = Math.abs(acc - mid);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestIdx = i + 1;
+      }
+    }
+    const p1 = sentences.slice(0, bestIdx).join('').trim();
+    const p2 = sentences.slice(bestIdx).join('').trim();
+    return p1 && p2 ? [p1, p2] : [text];
+  }
+
+  function pickSemanticDialogue(s = state) {
+    const pool = Array.isArray(DATA.dialogues) ? DATA.dialogues : [];
+    const seen = new Set(s.seenDialogues || []);
+    const candidates = [];
+    for (const d of pool) {
+      if (seen.has(d.id)) continue;
+      let ok = false;
+      try { ok = Boolean(d.condition(s)); } catch (_) { ok = false; }
+      if (!ok) continue;
+      let score = d.priority || 60;
+      if (typeof d.relevance === 'function') {
+        try { score = d.relevance(s); } catch (_) {}
+      } else {
+        if (d.id === 'dlg_factory_boss' && s.quality < 66) score += 12;
+        if (d.id === 'dlg_lead_designer' && s.burnout >= 70) score += 12;
+        if (d.id === 'dlg_community_voice' && (s.deliveryQueue >= 40 || s.loyalty < 55)) score += 12;
+        if (d.id === 'dlg_angel_shark' && s.cash < 380000) score += 12;
+        if (d.id === 'dlg_courier_captain' && s.deliveryQueue >= 45) score += 10;
+        if (d.id === 'dlg_reseller_broker' && s.cash < 450000) score += 10;
+        if (d.id === 'dlg_zine_editor' && (s.flags.includes('took_bank_b2b') || s.flags.includes('refused_bank'))) score += 8;
+      }
+      candidates.push({ d, score });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(a.d.id).localeCompare(String(b.d.id));
+    });
+    return candidates[0].d;
+  }
+
+  function closeDialogueModal() {
+    const modal = $('#dialogue-modal');
+    if (modal) hideModalSmooth(modal);
+  }
+
+  function startDialogue(dlgDef, isRestore = false) {
+    if (!dlgDef) return;
+    if (!isRestore) {
+      state._prevSpeed = state.speed || 1;
+      if (!Array.isArray(state.seenDialogues)) state.seenDialogues = [];
+      if (!state.seenDialogues.includes(dlgDef.id)) state.seenDialogues.push(dlgDef.id);
+      state.lastDialogueDay = state.day;
+      ensureStory(state).beatsSinceDialogue = 0;
+      const initMeter = typeof dlgDef.initMeter === 'function' ? dlgDef.initMeter(state) : { trust: 0, tension: 0, leverage: 0, greed: 0 };
+      const causeText = typeof dlgDef.cause === 'function' ? dlgDef.cause(state) : (dlgDef.cause || '');
+      state.activeDialogue = {
+        id: dlgDef.id,
+        phase: 'invite',
+        nodeId: 'start',
+        partIdx: 0,
+        cause: causeText,
+        meter: { ...initMeter },
+        tags: [],
+        history: [],
+        resolved: null
+      };
+      addNews('ВСТРЕЧА', `${dlgDef.npc} зовёт на беседу (${dlgDef.location}).`);
+      playSfx('event');
+    }
+    setSpeed(0);
+    renderDialogueInBubble();
+    saveState();
+  }
+
+  function renderDialogueInBubble() {
+    const dlg = state.activeDialogue;
+    if (!dlg) return;
+    const def = (DATA.dialogues || []).find((x) => x.id === dlg.id);
+    if (!def) {
+      state.activeDialogue = null;
+      setSpeed(state._prevSpeed || 1);
+      return;
+    }
+
+    closeDialogueModal();
+    const nick = state.profile?.nickname || 'Вы';
+
+    if (dlg.phase === 'invite') {
+      const refFx = def.refuse?.fx ? fxLabel(def.refuse.fx) : '';
+      const actionsHtml = `
+        <button type="button" class="btn-mini" id="dlg-accept-btn">Прийти на беседу <span class="muted">(время на паузе)</span></button>
+        <button type="button" class="btn-mini" id="dlg-refuse-btn">Отказаться от встречи${refFx ? ` <span class="muted">(${refFx})</span>` : ''}</button>
+      `;
+      setBubble(
+        def.npc,
+        formatEventText(def.inviteText),
+        actionsHtml,
+        true,
+        'Встреча'
+      );
+
+      const accBtn = $('#dlg-accept-btn');
+      if (accBtn) accBtn.addEventListener('click', () => {
+        playSfx('action');
+        dlg.phase = 'turn';
+        dlg.nodeId = 'start';
+        dlg.partIdx = 0;
+        renderDialogueInBubble();
+        saveState();
+      });
+
+      const refBtn = $('#dlg-refuse-btn');
+      if (refBtn) refBtn.addEventListener('click', () => {
+        const ref = def.refuse || {};
+        applyStoryFx(ref.fx, ref.setFlag, ref.clearFlag);
+        const sum = ref.summary || `Вы отказались от беседы с ${def.npc}.`;
+        addNews('ВСТРЕЧА', sum);
+        recordArcBeat('dialogue', `Встреча с ${def.npc}`, dlg.cause || def.role, 'Отказано во встрече', 'Беседа');
+        state.activeDialogue = null;
+        setBubble(def.npc, sum, '', true);
+        playSfx('reject');
+        setSpeed(state._prevSpeed || 1);
+        renderHUD();
+        syncDrawerInPlace();
+        saveState();
+      });
+      return;
+    }
+
+    if (dlg.phase === 'turn') {
+      const node = def.turns && def.turns[dlg.nodeId];
+      if (!node) {
+        dlg.phase = 'resolve';
+        dlg.partIdx = 0;
+        dlg.resolved = def.resolve(state, dlg);
+        renderDialogueInBubble();
+        saveState();
+        return;
+      }
+      const rawText = typeof node.npcText === 'function' ? node.npcText(state, dlg) : node.npcText;
+      const parts = splitSpeechTwoParts(rawText);
+      const curPartIdx = Math.min(dlg.partIdx || 0, parts.length - 1);
+      const turnNum = Math.min(2, Math.floor((dlg.history || []).length / 2) + 1);
+      const statusTxt = parts.length > 1 ? `Реплика ${turnNum}/2 · ${curPartIdx + 1}/2` : `Реплика ${turnNum}/2`;
+
+      if (parts.length > 1 && curPartIdx === 0) {
+        setBubble(
+          def.npc,
+          parts[0],
+          `<button type="button" class="btn-mini" id="dlg-next-part">Читать дальше →</button>`,
+          true,
+          statusTxt
+        );
+        const nextBtn = $('#dlg-next-part');
+        if (nextBtn) nextBtn.addEventListener('click', () => {
+          playSfx('action');
+          dlg.partIdx = 1;
+          renderDialogueInBubble();
+          saveState();
+        });
+        return;
+      }
+
+      const actionsHtml = node.choices.map((c, idx) =>
+        `<button type="button" class="btn-mini" data-dlg-opt="${idx}">${c.label}</button>`
+      ).join('');
+      setBubble(def.npc, parts[curPartIdx], actionsHtml, true, statusTxt);
+
+      $('#bubble-actions').querySelectorAll('[data-dlg-opt]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playSfx('action');
+          const ch = node.choices[Number(btn.dataset.dlgOpt)];
+          dlg.history.push({ who: 'npc', text: parts.join(' ') });
+          dlg.history.push({ who: 'me', text: ch.label });
+          if (ch.delta) {
+            Object.entries(ch.delta).forEach(([k, v]) => {
+              dlg.meter[k] = (dlg.meter[k] || 0) + v;
+            });
+          }
+          if (ch.tag) dlg.tags.push(ch.tag);
+
+          if (ch.next === '__resolve__' || !def.turns[ch.next]) {
+            dlg.phase = 'resolve';
+            dlg.partIdx = 0;
+            dlg.resolved = def.resolve(state, dlg);
+          } else {
+            dlg.nodeId = ch.next;
+            dlg.partIdx = 0;
+          }
+          renderDialogueInBubble();
+          saveState();
+        });
+      });
+      return;
+    }
+
+    if (dlg.phase === 'resolve') {
+      const res = dlg.resolved || def.resolve(state, dlg);
+      dlg.resolved = res;
+      const parts = splitSpeechTwoParts(res.speech || '');
+      const curPartIdx = Math.min(dlg.partIdx || 0, parts.length - 1);
+      const statusTxt = parts.length > 1 ? `Итог · ${curPartIdx + 1}/2` : 'Итог';
+
+      if (parts.length > 1 && curPartIdx === 0) {
+        setBubble(
+          def.npc,
+          parts[0],
+          `<button type="button" class="btn-mini" id="dlg-next-part">Читать развязку →</button>`,
+          true,
+          statusTxt
+        );
+        const nextBtn = $('#dlg-next-part');
+        if (nextBtn) nextBtn.addEventListener('click', () => {
+          playSfx('action');
+          dlg.partIdx = 1;
+          renderDialogueInBubble();
+          saveState();
+        });
+        return;
+      }
+
+      const fullEndText = res.summary ? `${parts[curPartIdx]} — ${res.summary}` : parts[curPartIdx];
+      const actionsHtml = (res.choices || []).map((c, idx) => {
+        const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
+        const lbl = c.fx ? fxLabel(c.fx) : '';
+        return `<button type="button" class="btn-mini" data-dlg-fin="${idx}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.label}${lbl ? ` <span class="muted">(${lbl})</span>` : ''}</button>`;
+      }).join('');
+
+      setBubble(def.npc, fullEndText, actionsHtml, true, statusTxt);
+
+      $('#bubble-actions').querySelectorAll('[data-dlg-fin]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fin = res.choices[Number(btn.dataset.dlgFin)];
+          applyStoryFx(fin.fx, fin.setFlag, fin.clearFlag);
+          const logText = `${res.summary} Выбор: ${fin.label}`;
+          addNews('ИТОГ БЕСЕДЫ', `${def.npc}: ${logText}`);
+          recordArcBeat('dialogue', `${def.npc}: ${res.summary}`, dlg.cause || def.role, fin.label, 'Беседа');
+          state.activeDialogue = null;
+          setBubble(def.npc, `${res.summary} (${nick}: «${fin.label}»)`, '', true);
+          playSfx(res.tone === 'bad' ? 'fail' : 'action');
+          setSpeed(state._prevSpeed || 1);
+          renderHUD();
+          syncDrawerInPlace();
+          saveState();
+        });
+      });
+    }
   }
 
   const MASCOT_TAP_PHRASES = [
@@ -3361,20 +3851,45 @@
     if (e.key === 'Escape') closeDrawer();
   });
 
+  const uiPauseReasons = new Set();
+  let uiPauseSavedSpeed = 0;
+
+  function pauseForUi(reason) {
+    if (!reason) return;
+    if (uiPauseReasons.size === 0 && state.speed > 0 && !state.gameOver && !state.activeEvent && !state.activeDialogue) {
+      uiPauseSavedSpeed = state.speed;
+      setSpeed(0);
+    }
+    uiPauseReasons.add(reason);
+  }
+
+  function resumeFromUi(reason) {
+    if (!reason) return;
+    uiPauseReasons.delete(reason);
+    if (uiPauseReasons.size === 0 && uiPauseSavedSpeed > 0) {
+      const restore = uiPauseSavedSpeed;
+      uiPauseSavedSpeed = 0;
+      if (!state.gameOver && !state.activeEvent && !state.activeDialogue && state.speed === 0) {
+        setSpeed(restore);
+      }
+    }
+  }
+
   function setSpeed(s) {
-    if (s > 0 && (state.gameOver || state.activeEvent)) {
-      if (state.activeEvent) spawnFX('СНАЧАЛА ВЫБОР');
+    if (s > 0 && (state.gameOver || state.activeEvent || state.activeDialogue)) {
+      if (state.activeEvent || state.activeDialogue) spawnFX('СНАЧАЛА ВЫБОР');
       s = 0;
     }
     state.speed = s;
     [0, 1, 2].forEach((n) => $(`#spd-${n}`).classList.toggle('active', n === s));
     if (timer) clearInterval(timer);
-    if (s > 0) timer = setInterval(tick, s === 2 ? 1150 : 2200);
+    const tickMap = CFG.pacing?.tickMs || { 1: 3800, 2: 1850 };
+    if (s > 0) timer = setInterval(tick, tickMap[s] || 3800);
   }
 
-  $('#spd-0').addEventListener('click', () => { playSfx('speed', { speed: 0 }); setSpeed(0); });
-  $('#spd-1').addEventListener('click', () => { playSfx('speed', { speed: 1 }); setSpeed(1); });
-  $('#spd-2').addEventListener('click', () => { playSfx('speed', { speed: 2 }); setSpeed(2); evaluateOnboarding(); });
+  $('#spd-0').addEventListener('click', () => { uiPauseSavedSpeed = 0; playSfx('speed', { speed: 0 }); setSpeed(0); });
+  $('#spd-1').addEventListener('click', () => { uiPauseSavedSpeed = 0; playSfx('speed', { speed: 1 }); setSpeed(1); });
+  $('#spd-2').addEventListener('click', () => { uiPauseSavedSpeed = 0; playSfx('speed', { speed: 2 }); setSpeed(2); evaluateOnboarding(); });
 
   const soundBtn = $('#btn-sound');
   const audioPopover = $('#audio-popover');
@@ -4884,6 +5399,7 @@
       state = createInitialState(profile);
       saveState();
       $('#setup-modal').classList.add('hidden');
+      closeDialogueModal();
       switchDockTab('game');
       closeDrawer();
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -4924,6 +5440,14 @@
     setBubble(seasonEnd ? 'Сезон закрыт' : 'Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
     const goBtn = $('#bubble-gameover-pp');
     if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
+  } else if (state.activeDialogue) {
+    const liveDlg = (DATA.dialogues || []).find((d) => d.id === state.activeDialogue.id);
+    if (liveDlg) {
+      startDialogue(liveDlg, true);
+    } else {
+      state.activeDialogue = null;
+      setSpeed(state.speed || 1);
+    }
   } else if (state.activeEvent) {
     // Восстановить живой объект события по id — JSON не сохраняет функции
     const liveEv = DATA.semanticEvents.find((e) => e.id === state.activeEvent.id);
@@ -5261,6 +5785,7 @@
         if (nextTab === 'game') {
           playSfx('drawerClose');
           hideModalSmooth(windows[prevTab]);
+          if (CFG.pacing?.pauseOnTab) resumeFromUi('tab');
           const stage = $('.main-stage');
           if (stage) {
             stage.classList.remove('is-tab-return');
@@ -5278,6 +5803,7 @@
       }
 
       if (nextTab !== 'game' && windows[nextTab]) {
+        if (CFG.pacing?.pauseOnTab) pauseForUi('tab');
         if (dockLottieAnims[nextTab] && isMobilePerf) {
           dockLottieAnims[nextTab].goToAndPlay(0, true);
         }
@@ -5370,7 +5896,7 @@
         simPausedForBg = false;
         const setupOpen = $('#setup-modal') && !$('#setup-modal').classList.contains('hidden');
         const askOpen = $('#ob-ask-modal') && !$('#ob-ask-modal').classList.contains('hidden');
-        if (!setupOpen && !askOpen && !tourActive && !state.gameOver && !state.activeEvent && state.speed > 0) {
+        if (!setupOpen && !askOpen && !tourActive && !state.gameOver && !state.activeEvent && !state.activeDialogue && state.speed > 0) {
           setSpeed(state.speed);
         }
       }
@@ -5453,7 +5979,7 @@
         if (setupModal && !setupModal.classList.contains('hidden')) {
           if (state.profile && state.profile.started) {
             setupModal.classList.add('hidden');
-            if (!state.gameOver && !state.activeEvent) setSpeed(state.speed || 1);
+            if (!state.gameOver && !state.activeEvent && !state.activeDialogue) setSpeed(state.speed || 1);
             return;
           }
           if (typeof appPlugin.minimizeApp === 'function') {
