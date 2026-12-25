@@ -726,6 +726,93 @@ window.SOLUTIONS_DATA = {
       title: 'Дизайн-бюро под брендом .solutions',
       desc: 'Крупный квартальный контракт, но усталость и критика вырастут.',
       cash: 480000, loyalty: -12, burnout: 14, dna: { media: 10, underground: -14 }
+    },
+    {
+      id: 'pp_switch_spb_atelier', artDeal: true,
+      condition: (s) => s.factoryId !== 'spb_atelier' && (s.quality >= 72 || __dna(s, 'craft') >= 54 || s.dropsCount >= 2),
+      relevance: (s) => 60 + (__dna(s, 'craft') - 50) * 0.8 + (s.quality < 74 ? 10 : 0),
+      cause: (s) => `Текущий цех (${s.factoryId}) уступает по контролю`,
+      title: 'Перевести пошив в Цех СПб',
+      desc: 'Питерское ателье готово взять ваши лекала: выше качество вещей и быстрый контроль малых серий.',
+      cash: -45000, quality: 6, dna: { craft: 8 }, setFactoryId: 'spb_atelier'
+    },
+    {
+      id: 'pp_switch_china_oem', corpDeal: true,
+      condition: (s) => s.factoryId !== 'china_oem' && !__hasFlag(s, 'china_burned') && (s.dropsCount >= 1 || s.cash < 900000),
+      relevance: (s) => 56 + (s.cash < 750000 ? 16 : 0),
+      cause: 'Поиск более дешёвой себестоимости',
+      title: 'Перенести пошив на фабрику Китай OEM',
+      desc: 'Снизит себестоимость тиража (-28%) и вернёт оборотку, но потребует внимания к фурнитуре.',
+      cash: 75000, quality: -3, dna: { media: 4, craft: -3 }, setFactoryId: 'china_oem'
+    },
+    {
+      id: 'pp_hire_designer_now', artDeal: true,
+      condition: (s) => s.dropsCount >= 1 && s.designers < 3 && (s.burnout >= 35 || s.crafting),
+      relevance: (s) => 64 + Math.max(0, s.burnout - 35) * 0.6,
+      cause: (s) => `В студии ${s.designers} дизайнер(а), усталость ${s.burnout}%`,
+      title: 'Взять в студию ещё одного дизайнера',
+      desc: 'Ускорит разработку лекал и сразу снимет часть нагрузки с команды.',
+      cash: () => -__solutionsCfg().actions.hire.cost,
+      burnout: () => __solutionsCfg().actions.hire.burnout,
+      addDesigners: 1, recordAction: 'hire', dna: { craft: 4 }
+    },
+    {
+      id: 'pp_factory_audit_now', artDeal: true,
+      condition: (s) => s.dropsCount >= 1 && s.quality < 80,
+      relevance: (s) => 66 + (80 - s.quality) * 1.1,
+      cause: (s) => `Качество просело до ${s.quality}%`,
+      title: 'Провести срочный аудит фабрики',
+      desc: 'Технолог проверит строчки, фурнитуру и обновит качество текущей партии в цеху.',
+      cash: () => -__solutionsCfg().actions.audit.cost,
+      quality: () => __solutionsCfg().actions.audit.quality,
+      refreshCraftQuality: true, recordAction: 'audit', dna: { craft: 6 }
+    },
+    {
+      id: 'pp_switch_cdek_now',
+      condition: (s) => s.logisticsId !== 'cdek' && (s.deliveryQueue >= 20 || (s.dropsSold || 0) >= 80),
+      relevance: (s) => 63 + Math.min(25, s.deliveryQueue * 0.5),
+      cause: (s) => `В очереди доставки ${s.deliveryQueue} посылок`,
+      title: 'Переключить доставку на ПВЗ / СДЭК',
+      desc: 'Высокая пропускная способность разгрузит очередь без найма новых курьеров.',
+      cash: -25000, clearQueue: 20, setLogisticsId: 'cdek'
+    },
+    {
+      id: 'pp_switch_somewhere_now', artDeal: true,
+      condition: (s) => s.logisticsId !== 'somewhere' && (__dna(s, 'underground') >= 54 || s.loyalty >= 68),
+      relevance: (s) => 58 + (__dna(s, 'underground') - 50) * 0.8,
+      cause: 'Высокая лояльность ядра аудитории',
+      title: 'Открыть самовывоз на точке .somewhere',
+      desc: 'Живая выдача посылок у точки: дешевле доставка и больше уличного хайпа.',
+      cash: -30000, hype: 6, loyalty: 4, dna: { underground: 6 }, setLogisticsId: 'somewhere'
+    },
+    {
+      id: 'pp_bot_shield_now',
+      condition: (s) => !s.botShield && s.hype >= 60,
+      relevance: (s) => 68 + (s.hype - 60) * 0.8,
+      cause: (s) => `Высокий хайп (${s.hype}%) привлекает ботов`,
+      title: 'Подключить анти-бот щит на сайт',
+      desc: 'Навсегда защитит дропы от скриптов-перекупщиков и укрепит доверие комьюнити.',
+      cash: () => -__solutionsCfg().actions.shield.cost,
+      loyalty: () => __solutionsCfg().actions.shield.loyalty,
+      botShield: true, recordAction: 'shield'
+    },
+    {
+      id: 'pp_strategy_pivot_craft', artDeal: true,
+      condition: (s) => s.brand?.strategyId !== 'archive_luxury' && __dna(s, 'craft') >= 62 && s.dropsCount >= 2,
+      relevance: (s) => 60 + (__dna(s, 'craft') - 60) * 1.1,
+      cause: (s) => `ДНК «Крафт и люкс» вырос до ${__dna(s, 'craft')}%`,
+      title: 'Перестроить курс на «Архивный люкс»',
+      desc: 'Официально закрепить высокий чек и статус ремесленного ателье без штрафа за резкий ребрендинг.',
+      cash: -60000, quality: 4, setStrategyId: 'archive_luxury', dna: { craft: 5 }
+    },
+    {
+      id: 'pp_strategy_pivot_media', corpDeal: true,
+      condition: (s) => s.brand?.strategyId !== 'mass_streetwear' && __dna(s, 'media') >= 62 && s.dropsCount >= 2,
+      relevance: (s) => 60 + (__dna(s, 'media') - 60) * 1.1,
+      cause: (s) => `ДНК «Медиа-шум» вырос до ${__dna(s, 'media')}%`,
+      title: 'Перестроить курс на «Массовый стритвир»',
+      desc: 'Открыть +18% спроса под охваты и тиражи без лишней потери лояльности.',
+      cash: -60000, hype: 5, setStrategyId: 'mass_streetwear', dna: { media: 5 }
     }
   ],
 
@@ -1858,6 +1945,102 @@ window.SOLUTIONS_DATA = {
       ]
     },
     {
+      id: 'ev_studio_reorg',
+      domain: 'studio',
+      cause: (s) => `Усталость ${s.burnout}%, дизайнеров: ${s.designers}`,
+      priority: 62,
+      causal: true,
+      condition: (s) => s.dropsCount >= 1 && (s.burnout >= 50 || (s.designers === 1 && s.crafting)),
+      tag: 'Студия',
+      title: 'Команда просит усилить студию или сбавить темп',
+      desc: 'Можно прямо сейчас взять ещё одного дизайнера, отправить студию в отпуск или перенести отшив на более быстрый цех.',
+      choices: [
+        {
+          title: 'Нанять ещё одного дизайнера в студию',
+          fx: { cash: -__solutionsCfg().actions.hire.cost, burnout: __solutionsCfg().actions.hire.burnout, addDesigners: 1, recordAction: 'hire', dna: { craft: 4 } }
+        },
+        {
+          title: 'Устроить отпуск для дизайнеров прямо сейчас',
+          fx: { cash: -__solutionsCfg().actions.rest.cost, burnout: __solutionsCfg().actions.rest.burnout, recordAction: 'rest', loyalty: 3 }
+        },
+        {
+          title: 'Переключить цех на «Цех СПб» (быстрее и качественнее)',
+          fx: { cash: -45000, quality: 5, setFactoryId: 'spb_atelier', dna: { craft: 6 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_quality_crossroads',
+      domain: 'studio',
+      cause: (s) => `Качество бренда ${s.quality}%`,
+      priority: 64,
+      causal: true,
+      condition: (s) => s.dropsCount >= 1 && s.quality < 76 && s.factoryId !== 'spb_atelier',
+      tag: 'Качество и цех',
+      title: 'Пошив буксует: пора проверить фабрику или сменить подрядчика',
+      desc: 'Лекала и фурнитура требуют вмешательства. Можно провести аудит на месте или сразу уйти в «Цех СПб».',
+      choices: [
+        {
+          title: 'Провести срочный аудит текущей фабрики',
+          fx: { cash: -__solutionsCfg().actions.audit.cost, quality: __solutionsCfg().actions.audit.quality, refreshCraftQuality: true, recordAction: 'audit', dna: { craft: 6 } }
+        },
+        {
+          title: 'Сменить фабрику на «Цех СПб» прямо сейчас',
+          fx: { cash: -65000, quality: 8, setFactoryId: 'spb_atelier', refreshCraftQuality: true, dna: { craft: 8 } }
+        }
+      ]
+    },
+    {
+      id: 'ev_logistics_switch_offer',
+      domain: 'delivery',
+      cause: (s) => `Очередь доставки выросла до ${s.deliveryQueue} шт.`,
+      priority: 63,
+      causal: true,
+      condition: (s) => s.deliveryQueue >= 28 && s.logisticsId !== 'cdek',
+      tag: 'Логистика',
+      title: 'Курьеры не успевают за заказами — пора перестроить доставку',
+      desc: 'Посылки копятся на складе. Можно переключить канал на СДЭК, докупить мопед или запустить экспресс-разгрузку.',
+      choices: [
+        {
+          title: 'Переключить канал доставки на «ПВЗ / СДЭК»',
+          fx: { cash: -25000, clearQueue: 22, setLogisticsId: 'cdek' }
+        },
+        {
+          title: 'Добавить ещё один мопед на линию',
+          fx: { cash: -__solutionsCfg().actions.moped.cost, hype: __solutionsCfg().actions.moped.hype, addMopeds: 1, recordAction: 'moped', clearQueue: 15 }
+        },
+        {
+          title: 'Запустить экспресс-разгрузку очереди',
+          fx: { cash: -__solutionsCfg().actions.turbo.cost, clearQueue: __solutionsCfg().actions.turbo.clearQty, loyalty: __solutionsCfg().actions.turbo.loyalty, recordAction: 'turbo' }
+        }
+      ]
+    },
+    {
+      id: 'ev_strategy_dna_shift',
+      domain: 'strategy',
+      cause: 'ДНК бренда перерос стартовый курс',
+      priority: 60,
+      causal: true,
+      condition: (s) => s.dropsCount >= 2 && s.brand?.strategyId === 'underground_cult' && (__dna(s, 'media') >= 60 || __dna(s, 'craft') >= 62),
+      tag: 'Курс бренда',
+      title: 'Характер .solutions изменился — пора пересмотреть стратегию',
+      desc: 'Ваши последние дропы и решения тянут бренд в новую сторону. Можно переключить стратегию прямо сейчас или укрепить старую.',
+      choices: [
+        {
+          title: 'Перестроить курс на «Архивный люкс»',
+          fx: { cash: -60000, quality: 5, setStrategyId: 'archive_luxury', dna: { craft: 6 } }
+        },
+        {
+          title: 'Переключить курс на «Диджитал-авангард»',
+          fx: { cash: -60000, hype: 6, setStrategyId: 'digital_avantgarde', dna: { avantgarde: 6 } }
+        },
+        {
+          title: 'Остаться в «Андеграунд-культе» и укрепить ядро',
+          fx: { loyalty: 6, dna: { underground: 6 } }
+        }
+      ]
+    },
+    {
       id: 'ev_audit_transparency',
       domain: 'studio',
       cause: (s) => `Проведено ${__act(s, 'audit')} аудита фабрики`,
@@ -2669,7 +2852,7 @@ window.SOLUTIONS_DATA = {
             choices: [
               {
                 label: 'Экстренно перебить партию и сменить цех',
-                fx: { cash: -130000, quality: -5, loyalty: 3, dna: { craft: 4 } },
+                fx: { cash: -130000, quality: -5, loyalty: 3, setFactoryId: s.factoryId === 'spb_atelier' ? 'ru_outsource' : 'spb_atelier', dna: { craft: 4 } },
                 setFlag: 'factory_sabotage'
               },
               {
@@ -3110,7 +3293,7 @@ window.SOLUTIONS_DATA = {
             choices: [
               {
                 label: 'Нанять нового человека и переделать лекала с нуля',
-                fx: { cash: -110000, burnout: 14, quality: -6 },
+                fx: { cash: -110000, burnout: 14, quality: -6, addDesigners: 1, recordAction: 'hire' },
                 setFlag: 'patterns_stolen'
               },
               {
@@ -3537,7 +3720,7 @@ window.SOLUTIONS_DATA = {
               },
               {
                 label: 'Перекинуть всё на СДЭК и разругаться со сменой',
-                fx: { cash: -70000, loyalty: -11, hype: -5 },
+                fx: { cash: -70000, loyalty: -11, hype: -5, setLogisticsId: 'cdek' },
                 setFlag: 'courier_strike'
               }
             ]
@@ -3551,7 +3734,7 @@ window.SOLUTIONS_DATA = {
             choices: [
               {
                 label: 'Выдать ребятам премии и фирменные патчи',
-                fx: { cash: -45000, clearQueue: 35, loyalty: 9, hype: 7, dna: { underground: 7, media: 4 } },
+                fx: { cash: -45000, clearQueue: 35, loyalty: 9, hype: 7, addMopeds: 1, dna: { underground: 7, media: 4 } },
                 setFlag: 'courier_alliance'
               },
               {
@@ -3843,7 +4026,7 @@ window.SOLUTIONS_DATA = {
               },
               {
                 label: 'Бросить груз на границе и срочно шить замену дома',
-                fx: { cash: -85000, quality: -8, loyalty: -9, hype: -4 },
+                fx: { cash: -85000, quality: -8, loyalty: -9, hype: -4, setFactoryId: 'ru_outsource' },
                 setFlag: 'customs_hold'
               }
             ]

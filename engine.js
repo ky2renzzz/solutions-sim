@@ -158,6 +158,9 @@
       return String(a.id).localeCompare(String(b.id));
     });
     const best = { ...eligible[0] };
+    for (const k of ['cash', 'hype', 'quality', 'loyalty', 'burnout', 'clearQueue']) {
+      if (typeof best[k] === 'function') best[k] = best[k](state);
+    }
     delete best._rel;
     delete best.condition;
     delete best.relevance;
@@ -3203,6 +3206,19 @@
     if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
     if (fx.addDesigners) push('дизайнер', fx.addDesigners, `+${fx.addDesigners} дизайнер`);
     if (fx.addMopeds) push('мопед', fx.addMopeds, `+${fx.addMopeds} мопед`);
+    if (fx.botShield) parts.push(`<span class="fx-good">анти-бот щит</span>`);
+    if (fx.setFactoryId) {
+      const fObj = getFactoryById(fx.setFactoryId);
+      if (fObj) parts.push(`<span class="fx-branch">цех → ${fObj.name}</span>`);
+    }
+    if (fx.setLogisticsId) {
+      const lObj = DATA.logisticsChannels.find((l) => l.id === fx.setLogisticsId);
+      if (lObj) parts.push(`<span class="fx-branch">доставка → ${lObj.name}</span>`);
+    }
+    if (fx.setStrategyId) {
+      const sObj = DATA.brandStrategies.find((b) => b.id === fx.setStrategyId);
+      if (sObj) parts.push(`<span class="fx-branch">курс → ${sObj.name}</span>`);
+    }
     if (fx.b2bDelta) parts.push(`<span class="fx-branch">B2B +${fx.b2bDelta}</span>`);
     if (fx.spawnDrop) {
       const sd = fx.spawnDrop;
@@ -3264,6 +3280,50 @@
         state.botAttackTicks = 0;
         state.botTargetId = null;
         addNews('Защита', 'Установлена защита от ботов-реселлеров.');
+      }
+      if (fx.setFactoryId) {
+        const facObj = DATA.factories.find((f) => f.id === fx.setFactoryId);
+        if (facObj && state.factoryId !== facObj.id) {
+          const stF = ensureStory(state);
+          stF.factorySwitches = (stF.factorySwitches || 0) + 1;
+          stF.lastFactoryFrom = state.factoryId;
+          state.factoryId = facObj.id;
+          state.draftQty = Math.min(state.draftQty, facObj.maxBatch);
+          addNews('Цех', `Подрядчик переключён на «${facObj.name}».`);
+        }
+      }
+      if (fx.setLogisticsId) {
+        const logObj = DATA.logisticsChannels.find((l) => l.id === fx.setLogisticsId);
+        if (logObj && state.logisticsId !== logObj.id) {
+          const stL = ensureStory(state);
+          stL.logisticsSwitches = (stL.logisticsSwitches || 0) + 1;
+          stL.lastLogisticsFrom = state.logisticsId;
+          state.logisticsId = logObj.id;
+          addNews('Логистика', `Канал доставки переключён на «${logObj.name}».`);
+        }
+      }
+      if (fx.setStrategyId) {
+        const stratObj = DATA.brandStrategies.find((b) => b.id === fx.setStrategyId);
+        if (stratObj) {
+          if (!state.brand) state.brand = { strategyId: CFG.initial.brandStrategyId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
+          if (state.brand.strategyId !== stratObj.id) {
+            const stS = ensureStory(state);
+            stS.strategySwitches = (stS.strategySwitches || 0) + 1;
+            stS.lastStrategyFrom = state.brand.strategyId;
+            state.brand.strategyId = stratObj.id;
+            addNews('Бренд', `Позиционирование переключено на «${stratObj.name}».`);
+          }
+        }
+      }
+      if (fx.recordAction && CFG.actions[fx.recordAction]) {
+        const actId = fx.recordAction;
+        const stA = ensureStory(state);
+        stA.actions[actId] = (stA.actions[actId] || 0) + 1;
+        const cdDays = CFG.actions[actId].cooldownDays;
+        if (cdDays) {
+          if (!state.actionCooldowns) state.actionCooldowns = {};
+          state.actionCooldowns[actId] = Math.max(state.actionCooldowns[actId] || 0, state.day + cdDays);
+        }
       }
       if (fx.overtimeDays) {
         state.overtimeDays = (state.overtimeDays || 0) + fx.overtimeDays;
