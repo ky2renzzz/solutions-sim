@@ -3256,7 +3256,8 @@
     }).join('');
   }
 
-  function applyStoryFx(fx, setFlag = null, clearFlag = null) {
+  function applyStoryFx(rawFx, setFlag = null, clearFlag = null) {
+    const fx = typeof rawFx === 'function' ? rawFx(state) : rawFx;
     if (fx) {
       if (fx.cash) state.cash += fx.cash;
       if (fx.hype) state.hype = clamp(state.hype + fx.hype);
@@ -3372,6 +3373,10 @@
     const evDesc = formatEventText(ev.desc);
     const evCause = resolveEventCause(ev, state);
     const evDomain = inferEventDomain(ev);
+    const resolvedChoices = (ev.choices || []).map((c) => ({
+      ...c,
+      fx: typeof c.fx === 'function' ? c.fx(state) : c.fx
+    }));
     if (!isRestore) {
       if (!ev.repeatable && !state.seenEvents.includes(ev.id)) state.seenEvents.push(ev.id);
       state.lastEventDay = state.day;
@@ -3382,7 +3387,7 @@
       stEv.lastDomain = evDomain;
       stEv.domainHistory.push(evDomain);
       if (stEv.domainHistory.length > 8) stEv.domainHistory.shift();
-      state.activeEvent = ev;
+      state.activeEvent = { ...ev, choices: resolvedChoices };
       state._activeEventCause = evCause || '';
       addNews('СОБЫТИЕ', evCause ? `${evTitle} (${evCause})` : evTitle);
       playSfx('event');
@@ -3390,7 +3395,7 @@
     setBubble(
       ev.tag,
       `${evTitle}. ${evDesc}`,
-      ev.choices.map((c, i) => {
+      resolvedChoices.map((c, i) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
         const label = c.fxLabel ? colorizeDeltas(c.fxLabel) : (c.fx ? fxLabel(c.fx, { setFlag: c.setFlag, clearFlag: c.clearFlag }) : '');
         return `<button class="btn-mini" data-bev="${i}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.title}${label ? ` <span class="muted">(${label})</span>` : ''}</button>`;
@@ -3401,7 +3406,7 @@
     $('#bubble-actions').querySelectorAll('[data-bev]').forEach((b) => {
       b.addEventListener('click', () => {
         if (state.gameOver) return;
-        const ch = ev.choices[Number(b.dataset.bev)];
+        const ch = resolvedChoices[Number(b.dataset.bev)];
         applyStoryFx(ch.fx, ch.setFlag, ch.clearFlag);
         state.activeEvent = null;
         state._activeEventCause = '';

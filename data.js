@@ -1957,11 +1957,11 @@ window.SOLUTIONS_DATA = {
       choices: [
         {
           title: 'Нанять ещё одного дизайнера в студию',
-          fx: { cash: -__solutionsCfg().actions.hire.cost, burnout: __solutionsCfg().actions.hire.burnout, addDesigners: 1, recordAction: 'hire', dna: { craft: 4 } }
+          fx: () => ({ cash: -__solutionsCfg().actions.hire.cost, burnout: __solutionsCfg().actions.hire.burnout, addDesigners: 1, recordAction: 'hire', dna: { craft: 4 } })
         },
         {
           title: 'Устроить отпуск для дизайнеров прямо сейчас',
-          fx: { cash: -__solutionsCfg().actions.rest.cost, burnout: __solutionsCfg().actions.rest.burnout, recordAction: 'rest', loyalty: 3 }
+          fx: () => ({ cash: -__solutionsCfg().actions.rest.cost, burnout: __solutionsCfg().actions.rest.burnout, recordAction: 'rest', loyalty: 3 })
         },
         {
           title: 'Переключить цех на «Цех СПб» (быстрее и качественнее)',
@@ -1982,7 +1982,7 @@ window.SOLUTIONS_DATA = {
       choices: [
         {
           title: 'Провести срочный аудит текущей фабрики',
-          fx: { cash: -__solutionsCfg().actions.audit.cost, quality: __solutionsCfg().actions.audit.quality, refreshCraftQuality: true, recordAction: 'audit', dna: { craft: 6 } }
+          fx: () => ({ cash: -__solutionsCfg().actions.audit.cost, quality: __solutionsCfg().actions.audit.quality, refreshCraftQuality: true, recordAction: 'audit', dna: { craft: 6 } })
         },
         {
           title: 'Сменить фабрику на «Цех СПб» прямо сейчас',
@@ -2007,11 +2007,11 @@ window.SOLUTIONS_DATA = {
         },
         {
           title: 'Добавить ещё один мопед на линию',
-          fx: { cash: -__solutionsCfg().actions.moped.cost, hype: __solutionsCfg().actions.moped.hype, addMopeds: 1, recordAction: 'moped', clearQueue: 15 }
+          fx: () => ({ cash: -__solutionsCfg().actions.moped.cost, hype: __solutionsCfg().actions.moped.hype, addMopeds: 1, recordAction: 'moped', clearQueue: 15 })
         },
         {
           title: 'Запустить экспресс-разгрузку очереди',
-          fx: { cash: -__solutionsCfg().actions.turbo.cost, clearQueue: __solutionsCfg().actions.turbo.clearQty, loyalty: __solutionsCfg().actions.turbo.loyalty, recordAction: 'turbo' }
+          fx: () => ({ cash: -__solutionsCfg().actions.turbo.cost, clearQueue: __solutionsCfg().actions.turbo.clearQty, loyalty: __solutionsCfg().actions.turbo.loyalty, recordAction: 'turbo' })
         }
       ]
     },
