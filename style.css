@@ -4434,6 +4434,29 @@ body::after,
   color: var(--foreground);
 }
 
+.mascot-arena .bubble-outcome {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--secondary) 70%, transparent);
+  border-left: 2px solid var(--border);
+  font-size: 11.2px;
+  line-height: 1.35;
+  color: var(--muted-foreground);
+}
+
+.mascot-arena .bubble-outcome.tone-good {
+  border-left-color: #22c55e;
+}
+
+.mascot-arena .bubble-outcome.tone-bad {
+  border-left-color: #ef4444;
+}
+
+.mascot-arena .bubble-outcome.hidden {
+  display: none;
+}
+
 /* Smooth expand & collapse animation between no-choices and choices states */
 .mascot-arena .bubble-actions {
   display: flex !important;

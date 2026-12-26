@@ -8,6 +8,7 @@
   const STORAGE_KEY = 'solutions_sim_v4';
   const PROFILE_KEY = 'solutions_founder_profile_v1';
   const ONBOARD_KEY = 'solutions_sim_onboard_v1';
+  const STORY_MEMORY_KEY = 'solutions_story_memory_v1';
   const $ = (s) => document.querySelector(s);
   const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
   const playSfx = (name, opts) => {
@@ -72,9 +73,18 @@
       overloadEvents: 0,
       beatsSinceEvent: 0,
       beatsSinceDialogue: 0,
+      totalSemanticBeats: 0,
+      lastDialogueBeat: 0,
+      lastEventBeat: 0,
+      lastDialogueByIdBeat: {},
+      pendingThreads: [],
+      resolvedThreads: [],
       lastDomain: null,
       domainHistory: [],
-      arcLog: []
+      arcLog: [],
+      recentDialogueChars: [],
+      lastDialogueById: {},
+      characterRipples: []
     };
   }
 
@@ -95,11 +105,737 @@
     if (!Array.isArray(st.proposals.declined)) st.proposals.declined = [];
     if (!Array.isArray(st.domainHistory)) st.domainHistory = [];
     if (!Array.isArray(st.arcLog)) st.arcLog = [];
+    if (!Array.isArray(st.recentDialogueChars)) st.recentDialogueChars = [];
+    if (!st.lastDialogueById || typeof st.lastDialogueById !== 'object') st.lastDialogueById = {};
+    if (!st.lastDialogueByIdBeat || typeof st.lastDialogueByIdBeat !== 'object') st.lastDialogueByIdBeat = {};
+    if (!Array.isArray(st.pendingThreads)) st.pendingThreads = [];
+    if (!Array.isArray(st.resolvedThreads)) st.resolvedThreads = [];
+    if (!Array.isArray(st.characterRipples)) st.characterRipples = [];
     if (typeof st.beatsSinceEvent !== 'number') st.beatsSinceEvent = 0;
     if (typeof st.beatsSinceDialogue !== 'number') st.beatsSinceDialogue = 0;
+    if (typeof st.totalSemanticBeats !== 'number') st.totalSemanticBeats = 0;
+    if (typeof st.lastDialogueBeat !== 'number') st.lastDialogueBeat = 0;
+    if (typeof st.lastEventBeat !== 'number') st.lastEventBeat = 0;
     if (typeof st.cashPeak !== 'number') st.cashPeak = s.cash || 0;
     if (typeof st.cashMin !== 'number') st.cashMin = s.cash || 0;
     return st;
+  }
+
+  // Долгосрочная семантическая память между прохождениями (0% рандома, 0% хардкода).
+  // Хранит только историю показанных сцен, персонажей, событий, тем и предложений.
+  let _storyMemoryCache = null;
+  function loadStoryMemory() {
+    if (_storyMemoryCache) return _storyMemoryCache;
+    const empty = { runIndex: 1, dialogues: {}, chars: {}, events: {}, proposals: {}, domains: {} };
+    try {
+      const raw = localStorage.getItem(STORY_MEMORY_KEY);
+      if (!raw) { _storyMemoryCache = empty; return _storyMemoryCache; }
+      const p = JSON.parse(raw);
+      _storyMemoryCache = {
+        runIndex: typeof p.runIndex === 'number' && p.runIndex >= 1 ? p.runIndex : 1,
+        dialogues: p.dialogues && typeof p.dialogues === 'object' ? p.dialogues : {},
+        chars: p.chars && typeof p.chars === 'object' ? p.chars : {},
+        events: p.events && typeof p.events === 'object' ? p.events : {},
+        proposals: p.proposals && typeof p.proposals === 'object' ? p.proposals : {},
+        domains: p.domains && typeof p.domains === 'object' ? p.domains : {}
+      };
+    } catch (_) {
+      _storyMemoryCache = empty;
+    }
+    return _storyMemoryCache;
+  }
+
+  function saveStoryMemory() {
+    try {
+      localStorage.setItem(STORY_MEMORY_KEY, JSON.stringify(loadStoryMemory()));
+    } catch (_) {}
+  }
+
+  function bumpStoryMemoryEntry(bucket, key) {
+    if (!key) return;
+    const mem = loadStoryMemory();
+    if (!mem[bucket]) mem[bucket] = {};
+    const cur = mem[bucket][key] || { count: 0, lastRun: 0 };
+    mem[bucket][key] = { count: cur.count + 1, lastRun: mem.runIndex };
+    saveStoryMemory();
+  }
+
+  function advanceStoryRunIndex() {
+    const mem = loadStoryMemory();
+    mem.runIndex = (mem.runIndex || 0) + 1;
+    saveStoryMemory();
+  }
+
+  // Семантическая новизна: возвращает поправку к весу кандидата.
+  // Ничего не блокирует навсегда: сцены из прошлого забега мягко уступают свежим релевантным веткам.
+  function semanticNoveltyDelta(bucket, key, freshBonus = 10, lastRunPenalty = 16) {
+    const mem = loadStoryMemory();
+    const rec = (mem[bucket] && mem[bucket][key]) || null;
+    if (!rec || !rec.count) return freshBonus;
+    const runsAgo = Math.max(0, (mem.runIndex || 1) - (rec.lastRun || 0));
+    const recencyPen = runsAgo === 0 ? lastRunPenalty : runsAgo === 1 ? Math.round(lastRunPenalty * 0.72) : runsAgo === 2 ? Math.round(lastRunPenalty * 0.38) : 0;
+    const freqPen = Math.min(12, Math.max(0, rec.count - 1) * 3);
+    return -(recencyPen + freqPen);
+  }
+
+  function semanticLastRun(bucket, key) {
+    const mem = loadStoryMemory();
+    const rec = (mem[bucket] && mem[bucket][key]) || null;
+    return rec ? (rec.lastRun || 0) : 0;
+  }
+
+  function semanticSeenCount(bucket, key) {
+    const mem = loadStoryMemory();
+    const rec = (mem[bucket] && mem[bucket][key]) || null;
+    return rec ? (rec.count || 0) : 0;
+  }
+
+  // Семантический профиль персонажей: какие оси ДНК и сигналы состояния естественно притягивают каждого героя.
+  const CHAR_SEMANTIC_AFFINITY = {
+    factory_boss:    { axes: { craft: 1.0, underground: 0.3 }, signal: (s) => (s.quality < 72 ? 12 : 0) + ((__st(s).factorySwitches || 0) >= 1 ? 6 : 0) + (s.factoryId === 'ru_outsource' || s.factoryId === 'spb_atelier' ? 4 : 0) },
+    reseller_broker: { axes: { media: 0.7, underground: 0.5 }, signal: (s) => (s.hype >= 58 ? 8 : 0) + (s.cash < 620000 ? 8 : 0) + ((__drops(s).unsoldDrops || 0) >= 1 ? 7 : 0) },
+    zine_editor:     { axes: { media: 1.0, underground: 0.6 }, signal: (s) => (s.hype >= 50 ? 6 : 0) + ((s.flags || []).includes('took_bank_b2b') || (s.flags || []).includes('refused_bank') ? 9 : 0) },
+    lead_designer:   { axes: { craft: 0.8, avantgarde: 0.6 },  signal: (s) => (s.burnout >= 50 ? 12 : 0) + (s.designers >= 2 ? 7 : 0) },
+    angel_shark:     { axes: { media: 0.8 },                   signal: (s) => (s.cash < 460000 ? 12 : s.cash >= 1800000 ? 9 : 0) + ((s.flags || []).includes('invested') ? 6 : 0) },
+    community_voice: { axes: { underground: 1.0 },             signal: (s) => (s.loyalty < 64 ? 10 : 0) + (s.deliveryQueue >= 22 ? 8 : 0) + (__fmt(s, 'preorder') >= 1 ? 5 : 0) },
+    courier_captain: { axes: { underground: 0.6, craft: 0.3 }, signal: (s) => (s.deliveryQueue >= 22 ? 11 : 0) + (s.mopeds >= 2 ? 7 : 0) },
+    copycat_rival:   { axes: { avantgarde: 0.7, media: 0.6 },  signal: (s) => (s.hype >= 56 ? 8 : 0) + ((s.flags || []).includes('patterns_stolen') || (s.flags || []).includes('leaked_chat') ? 12 : 0) },
+    shenzhen_agent:  { axes: { avantgarde: 0.6, craft: 0.5 },  signal: (s) => (s.factoryId === 'china_oem' ? 14 : 0) + (__fac(s, 'china_oem') >= 1 ? 8 : 0) + ((s.flags || []).includes('china_ykk_paid') || (s.flags || []).includes('china_cheap_zip') ? 8 : 0) },
+    gallery_curator: { axes: { avantgarde: 1.0, craft: 0.7 },  signal: (s) => (s.quality >= 75 ? 9 : 0) + ((__drops(s).cultPrices || 0) >= 1 ? 9 : 0) + ((s.flags || []).includes('museum_collab') || (s.flags || []).includes('atelier_signed') ? 8 : 0) }
+  };
+
+  function calcCharSemanticResonance(charId, s = state) {
+    const prof = CHAR_SEMANTIC_AFFINITY[charId];
+    if (!prof) return 0;
+    const dna = (s && s.brand && s.brand.dna) || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+    let dnaScore = 0;
+    for (const [axis, w] of Object.entries(prof.axes || {})) {
+      dnaScore += ((dna[axis] || 50) - 50) * 0.32 * w;
+    }
+    let sigScore = 0;
+    try { sigScore = prof.signal ? prof.signal(s) : 0; } catch (_) {}
+    return Math.round(dnaScore + sigScore);
+  }
+
+  function createEmptyCharacters() {
+    const out = {};
+    const defs = (DATA && DATA.characters) || {};
+    Object.keys(defs).forEach((id) => {
+      out[id] = {
+        met: false,
+        trust: 0,
+        respect: 0,
+        leverage: 0,
+        friction: 0,
+        tension: 0,
+        arc: 0,
+        revealStage: 0,
+        severed: false,
+        betrayed: false,
+        exposed: false,
+        promisesKept: 0,
+        promisesBroken: 0,
+        moneyPaid: 0,
+        moneyDenied: 0,
+        lastDay: 0,
+        lastInteractionBeat: 0,
+        talkedCount: 0,
+        refusedCount: 0,
+        lastOutcome: null,
+        lastSummary: '',
+        revealed: [],
+        memory: []
+      };
+    });
+    return out;
+  }
+
+  function getCharacterIdFromDlg(dlgDef) {
+    if (!dlgDef) return null;
+    if (dlgDef.charId && DATA.characters && DATA.characters[dlgDef.charId]) return dlgDef.charId;
+    const raw = String(dlgDef.id || '').replace(/^dlg_/, '').replace(/_act[23]$/, '').replace(/_echo$/, '');
+    if (DATA.characters && DATA.characters[raw]) return raw;
+    return null;
+  }
+
+  // Живая сеть связей: решения с одним человеком откликаются в отношении других персонажей
+  const CHARACTER_RIPPLE_MAP = {
+    factory_boss: {
+      good: [{ id: 'lead_designer', dTrust: 1, dTension: 0, note: 'оценил уважение к цеху' }],
+      bad: [
+        { id: 'lead_designer', dTrust: -1, dTension: 1, note: 'напрягся из-за ссоры с Buzzer' },
+        { id: 'shenzhen_agent', dTrust: 1, dTension: 0, note: 'ждёт, что ты уйдёшь на южный канал' }
+      ]
+    },
+    reseller_broker: {
+      good: [{ id: 'community_voice', dTrust: -1, dTension: 1, note: 'косо смотрит на твои сделки с Slackjaw' }],
+      bad: [
+        { id: 'community_voice', dTrust: 1, dTension: -1, note: 'увидел, что ты не прогнулся под Slackjaw' },
+        { id: 'courier_captain', dTrust: 1, dTension: 0, note: 'уважает жёсткий отпор перекупам' }
+      ]
+    },
+    zine_editor: {
+      good: [{ id: 'gallery_curator', dTrust: 1, dTension: -1, note: 'заметила честную прессу о бренде' }],
+      bad: [{ id: 'copycat_rival', dTrust: 0, dTension: 1, note: 'потирает руки после жёсткой колонки' }]
+    },
+    lead_designer: {
+      good: [{ id: 'factory_boss', dTrust: 1, dTension: 0, note: 'рад, что студия бережёт конструкторов' }],
+      bad: [{ id: 'community_voice', dTrust: -1, dTension: 1, note: 'в чате поползли слухи о выгорании команды' }]
+    },
+    angel_shark: {
+      good: [
+        { id: 'zine_editor', dTrust: -1, dTension: 1, note: 'подозревает продажу контроля фонду' },
+        { id: 'community_voice', dTrust: -1, dTension: 1, note: 'фанаты боятся корпоративного разворота' }
+      ],
+      bad: [{ id: 'zine_editor', dTrust: 1, dTension: 0, note: 'уважает отказ от кабальных денег' }]
+    },
+    community_voice: {
+      good: [{ id: 'courier_captain', dTrust: 1, dTension: 0, note: 'слышит тёплый отклик от покупателей' }],
+      bad: [{ id: 'zine_editor', dTrust: -1, dTension: 1, note: 'фиксирует охлаждение фанатского ядра' }]
+    },
+    courier_captain: {
+      good: [{ id: 'community_voice', dTrust: 1, dTension: -1, note: 'люди хвалят ночную доставку' }],
+      bad: [{ id: 'community_voice', dTrust: -1, dTension: 1, note: 'в чате жалуются на сорванную линию' }]
+    },
+    copycat_rival: {
+      good: [{ id: 'lead_designer', dTrust: 1, dTension: -1, note: 'спокойнее, когда конфликт за крой закрыт' }],
+      bad: [{ id: 'zine_editor', dTrust: 0, dTension: 1, note: 'следит за войной за товарный знак' }]
+    },
+    shenzhen_agent: {
+      good: [{ id: 'factory_boss', dTrust: -1, dTension: 1, note: 'видит, что ты всё глубже уходишь в Китай' }],
+      bad: [{ id: 'factory_boss', dTrust: 1, dTension: 0, note: 'рад возвращению фокуса на свой цех' }]
+    },
+    gallery_curator: {
+      good: [
+        { id: 'zine_editor', dTrust: 1, dTension: -1, note: 'готова писать про культурный выход' },
+        { id: 'copycat_rival', dTrust: -1, dTension: 1, note: 'злится, что его не пускают в этот круг' }
+      ],
+      bad: [{ id: 'community_voice', dTrust: 1, dTension: 0, note: 'двор рад, что бренд не пошёл в позу' }]
+    }
+  };
+
+  function applyCharacterRipples(sourceCharId, tone, sourceName = '') {
+    const table = CHARACTER_RIPPLE_MAP[sourceCharId];
+    if (!table) return;
+    const list = table[tone === 'good' ? 'good' : tone === 'bad' ? 'bad' : ''] || [];
+    if (!list.length) return;
+    const chars = ensureCharacters(state);
+    const st = ensureStory(state);
+    const cDefs = DATA.characters || {};
+    for (const r of list) {
+      const target = chars[r.id];
+      const tDef = cDefs[r.id];
+      if (!target || !tDef || !target.met) continue;
+      target.trust = Math.max(-10, Math.min(10, target.trust + (r.dTrust || 0)));
+      target.respect = Math.max(-10, Math.min(10, (target.respect || 0) + (r.dRespect || 0)));
+      target.friction = Math.max(0, Math.min(10, (target.friction || 0) + (r.dTension || 0)));
+      target.tension = Math.max(0, Math.min(10, (target.tension || 0) + (r.dTension || 0)));
+      if (r.dLeverage) target.leverage = Math.max(0, Math.min(10, (target.leverage || 0) + r.dLeverage));
+      const line = `${r.note}`;
+      target.memory.unshift(line);
+      if (target.memory.length > 6) target.memory.length = 6;
+      st.characterRipples.unshift({
+        day: state.day,
+        from: sourceName || (cDefs[sourceCharId]?.name || sourceCharId),
+        to: tDef.name,
+        dTrust: r.dTrust || 0,
+        note: r.note
+      });
+      if (st.characterRipples.length > 16) st.characterRipples.length = 16;
+    }
+  }
+
+  function ensureCharacters(s = state) {
+    if (!s) return createEmptyCharacters();
+    if (!s.characters || typeof s.characters !== 'object') {
+      s.characters = createEmptyCharacters();
+    }
+    const defs = (DATA && DATA.characters) || {};
+    Object.keys(defs).forEach((id) => {
+      if (!s.characters[id] || typeof s.characters[id] !== 'object') {
+        s.characters[id] = {
+          met: false, trust: 0, respect: 0, leverage: 0, friction: 0, tension: 0, arc: 0,
+          revealStage: 0, severed: false, betrayed: false, exposed: false,
+          promisesKept: 0, promisesBroken: 0, moneyPaid: 0, moneyDenied: 0,
+          lastDay: 0, lastInteractionBeat: 0, lastOutcome: null, lastSummary: '',
+          revealed: [], memory: []
+        };
+      }
+      const c = s.characters[id];
+      if (!Array.isArray(c.revealed)) c.revealed = [];
+      if (!Array.isArray(c.memory)) c.memory = [];
+      if (typeof c.trust !== 'number') c.trust = 0;
+      if (typeof c.tension !== 'number') c.tension = 0;
+      if (typeof c.respect !== 'number') c.respect = Math.round(c.trust * 0.7);
+      if (typeof c.friction !== 'number') c.friction = Math.max(0, Math.min(10, c.tension));
+      if (typeof c.leverage !== 'number') c.leverage = 0;
+      if (typeof c.arc !== 'number') c.arc = 0;
+      if (typeof c.revealStage !== 'number') c.revealStage = c.revealed.length;
+      if (typeof c.severed !== 'boolean') c.severed = c.trust <= -5;
+      if (typeof c.betrayed !== 'boolean') c.betrayed = false;
+      if (typeof c.exposed !== 'boolean') c.exposed = false;
+      if (typeof c.promisesKept !== 'number') c.promisesKept = 0;
+      if (typeof c.promisesBroken !== 'number') c.promisesBroken = 0;
+      if (typeof c.moneyPaid !== 'number') c.moneyPaid = 0;
+      if (typeof c.moneyDenied !== 'number') c.moneyDenied = 0;
+      if (typeof c.lastDay !== 'number') c.lastDay = 0;
+      if (typeof c.lastInteractionBeat !== 'number') c.lastInteractionBeat = 0;
+      if (typeof c.talkedCount !== 'number') c.talkedCount = c.met ? Math.max(1, c.arc || 1) : 0;
+      if (typeof c.refusedCount !== 'number') c.refusedCount = 0;
+      if (typeof c.lastSummary !== 'string') c.lastSummary = '';
+    });
+    // Миграция старых сейвов: восстановить встречи только по реально завершённым беседам или явным флагам
+    const seen = new Set(s.seenDialogues || []);
+    const flags = new Set(s.flags || []);
+    Object.entries(defs).forEach(([id, def]) => {
+      const c = s.characters[id];
+      const hasFlag = (def.flags?.ally && flags.has(def.flags.ally)) || (def.flags?.rival && flags.has(def.flags.rival));
+      if (!c.met && (seen.has(`dlg_${id}`) || hasFlag)) {
+        c.met = true;
+        c.talkedCount = Math.max(c.talkedCount || 0, 1);
+        if (c.arc < 1) c.arc = 1;
+        if (def.flags?.ally && flags.has(def.flags.ally) && c.trust === 0) { c.trust = 3; c.respect = Math.max(c.respect, 2); }
+        if (def.flags?.rival && flags.has(def.flags.rival) && c.trust === 0) { c.trust = -3; c.friction = Math.max(c.friction, 4); }
+        if (def.secrets?.base && !c.revealed.includes(def.secrets.base)) c.revealed.push(def.secrets.base);
+      }
+    });
+    return s.characters;
+  }
+
+  function computeCharacterStance(charId, c, s = state) {
+    if (!c || !c.met) return { id: 'unknown', label: 'Незнакомы', visibleLabel: 'Незнакомы', hint: '', cls: '' };
+    const cDef = (DATA && DATA.characters && charId && DATA.characters[charId]) || {};
+    const nature = cDef.nature || 'craft_partner';
+    const trust = c.trust || 0;
+    const respect = typeof c.respect === 'number' ? c.respect : Math.round(trust * 0.7);
+    const leverage = c.leverage || 0;
+    const friction = typeof c.friction === 'number' ? c.friction : (c.tension || 0);
+    const broken = c.promisesBroken || 0;
+    const kept = c.promisesKept || 0;
+    const cashLow = Boolean(s && (s.cash || 0) < 600000);
+    const qualityLow = Boolean(s && (s.quality || 0) < 70);
+    const canExploit = nature === 'predator' || nature === 'opportunist' || nature === 'broker_pragmatic';
+    const canMentor = nature === 'mentor_loyal' || nature === 'idealist' || nature === 'patron_gatekeeper';
+    const isTraitorRisk = c.betrayed || (
+      (nature === 'opportunist' || nature === 'predator' || nature === 'rival_mirror' || nature === 'broker_pragmatic') &&
+      friction >= 5 && (leverage >= 3 || broken >= 1 || cashLow)
+    ) || (nature === 'craft_partner' && friction >= 6 && trust <= -2);
+
+    if (c.severed || (trust <= -5 && friction >= 4)) {
+      return { id: 'severed', label: 'Разрыв', visibleLabel: 'Разрыв', cls: 'fx-bad' };
+    }
+    if (isTraitorRisk && (c.betrayed || trust <= -2)) {
+      return {
+        id: 'traitor',
+        label: 'Предатель',
+        visibleLabel: c.exposed || c.betrayed ? 'Предатель' : 'Ведёт двойную игру',
+        cls: 'fx-bad'
+      };
+    }
+    if (canExploit && leverage >= 3 && (trust < 3 || cashLow || (c.moneyPaid || 0) > (c.moneyDenied || 0) + 1)) {
+      return {
+        id: 'using_you',
+        label: 'Использует тебя',
+        visibleLabel: c.exposed || (c.revealed || []).length >= 2 ? 'Использует тебя' : 'Улыбается с расчётом',
+        cls: 'fx-bad'
+      };
+    }
+    if (trust >= 5 && respect >= 3 && friction <= 3) {
+      return { id: 'friend', label: 'Свой человек', visibleLabel: 'Свой человек', cls: 'fx-good' };
+    }
+    if (canMentor && respect >= 2 && trust >= 2 && friction <= 4 && !qualityLow) {
+      return { id: 'mentor', label: 'Наставник', visibleLabel: 'Наставник', cls: 'fx-good' };
+    }
+    if (respect >= 2 && trust <= 0 && (nature === 'rival_mirror' || friction >= 3)) {
+      return { id: 'rival', label: 'Соперник', visibleLabel: 'Соперник', cls: '' };
+    }
+    if (trust >= 2 && respect >= 1 && friction <= 4) {
+      return { id: 'ally', label: 'Союзник', visibleLabel: 'Союзник', cls: 'fx-good' };
+    }
+    if (friction >= 4 || broken > kept || trust <= -2) {
+      return { id: 'wary', label: 'Настороже', visibleLabel: 'Настороже', cls: 'fx-bad' };
+    }
+    if (respect >= 1 && Math.abs(trust) <= 1) {
+      return { id: 'partner', label: 'Рабочий расчёт', visibleLabel: 'Рабочий расчёт', cls: '' };
+    }
+    return { id: 'wary', label: 'Присматривается', visibleLabel: 'Присматривается', cls: '' };
+  }
+
+  function getCharacterBond(c, charId = null) {
+    return computeCharacterStance(charId, c, state);
+  }
+
+  function revealNextCharacterLayer(c, cDef, preferredText = null, forceEvenSevered = false) {
+    if (!c || !cDef) return null;
+    if (c.severed && !forceEvenSevered) return null;
+    if (!Array.isArray(c.revealed)) c.revealed = [];
+    if (preferredText && !c.revealed.includes(preferredText)) {
+      c.revealed.push(preferredText);
+      c.revealStage = Math.max(c.revealStage || 0, c.revealed.length);
+      return preferredText;
+    }
+    const secrets = cDef.secrets || {};
+    const ordered = [];
+    if (secrets.base) ordered.push(secrets.base);
+    if (c.trust >= 1 && secrets.good) ordered.push(secrets.good);
+    else if ((c.trust <= -1 || c.tension >= 4 || c.lastOutcome === 'bad' || c.lastOutcome === 'refused') && secrets.bad) ordered.push(secrets.bad);
+    if ((c.arc >= 2 || c.promisesKept >= 1 || Math.abs(c.trust) >= 3) && secrets.deep) ordered.push(secrets.deep);
+    if (c.arc >= 3 && c.trust >= 2 && secrets.finale) ordered.push(secrets.finale);
+
+    for (const line of ordered) {
+      if (!c.revealed.includes(line)) {
+        c.revealed.push(line);
+        c.revealStage = Math.max(c.revealStage || 0, c.revealed.length);
+        return line;
+      }
+    }
+    return null;
+  }
+
+  function captureThreadSnapshot(s = state) {
+    return {
+      dropsCount: s.dropsCount || 0,
+      quality: s.quality || 0,
+      cash: s.cash || 0,
+      hype: s.hype || 0,
+      loyalty: s.loyalty || 0,
+      burnout: s.burnout || 0,
+      designers: s.designers || 1,
+      mopeds: s.mopeds || 1,
+      deliveryQueue: s.deliveryQueue || 0,
+      factoryId: s.factoryId || 'ru_outsource',
+      logisticsId: s.logisticsId || 'moped',
+      factorySwitches: (__st(s).factorySwitches || 0),
+      logisticsSwitches: (__st(s).logisticsSwitches || 0),
+      audits: __act(s, 'audit'),
+      marketing: __act(s, 'marketing'),
+      rests: __act(s, 'rest')
+    };
+  }
+
+  function enqueueStoryThread(payload, fallbackCharId = null) {
+    if (!payload || !payload.id) return false;
+    const st = ensureStory(state);
+    const exists = st.pendingThreads.some((t) => t.id === payload.id)
+      || st.resolvedThreads.some((t) => t.id === payload.id);
+    if (exists) return false;
+    const thr = {
+      id: payload.id,
+      charId: payload.charId || fallbackCharId || null,
+      title: payload.title || 'Незакрытый разговор',
+      kind: payload.kind || 'promise',
+      summary: payload.summary || '',
+      resolverId: payload.resolverId || null,
+      minBeatsAfter: typeof payload.minBeatsAfter === 'number' ? payload.minBeatsAfter : 3,
+      createdBeat: st.totalSemanticBeats || 0,
+      createdDay: state.day,
+      snap: captureThreadSnapshot(state),
+      meta: payload.meta ? { ...payload.meta } : {}
+    };
+    st.pendingThreads.push(thr);
+    if (thr.charId) {
+      const c = ensureCharacters(state)[thr.charId];
+      if (c) {
+        c.memory.unshift(`В процессе: ${thr.title}`);
+        if (c.memory.length > 6) c.memory.length = 6;
+      }
+    }
+    return true;
+  }
+
+  function evaluateStoryThreads() {
+    if (state.gameOver) return false;
+    const st = ensureStory(state);
+    if (!st.pendingThreads.length) return false;
+    const resolvers = (DATA && DATA.threadResolvers) || {};
+    const chars = ensureCharacters(state);
+    const cDefs = (DATA && DATA.characters) || {};
+
+    let triggeredAny = false;
+    const keep = [];
+
+    for (const thr of st.pendingThreads) {
+      const beatsElapsed = (st.totalSemanticBeats || 0) - (thr.createdBeat || 0);
+      const resDef = thr.resolverId ? resolvers[thr.resolverId] : null;
+      if (!resDef) {
+        continue;
+      }
+      let ready = false;
+      try {
+        ready = beatsElapsed >= (thr.minBeatsAfter || 2) && Boolean(resDef.ready(state, thr, chars));
+      } catch (_) {
+        ready = false;
+      }
+      if (!ready || triggeredAny) {
+        keep.push(thr);
+        continue;
+      }
+
+      // Развязка отложенной нити!
+      let out = null;
+      try {
+        out = resDef.resolve(state, thr, chars);
+      } catch (_) {
+        out = null;
+      }
+      if (!out) {
+        keep.push(thr);
+        continue;
+      }
+
+      triggeredAny = true;
+      st.resolvedThreads.unshift({
+        id: thr.id,
+        charId: thr.charId,
+        title: thr.title,
+        day: state.day,
+        beat: st.totalSemanticBeats || 0,
+        tone: out.tone || 'mixed',
+        summary: out.summary || thr.title
+      });
+      if (st.resolvedThreads.length > 24) st.resolvedThreads.length = 24;
+
+      applyStoryFx(out.fx, out.setFlag, out.clearFlag);
+
+      if (thr.charId && chars[thr.charId]) {
+        const c = chars[thr.charId];
+        const cDef = cDefs[thr.charId] || {};
+        c.met = true;
+        c.lastDay = state.day;
+        c.lastInteractionBeat = st.totalSemanticBeats || 0;
+        const dt = out.trustDelta || 0;
+        const dn = out.tensionDelta || 0;
+        const dr = typeof out.respectDelta === 'number' ? out.respectDelta : (dt > 0 ? 1 : dt < 0 ? -1 : 0);
+        const dl = out.leverageDelta || 0;
+        const df = typeof out.frictionDelta === 'number' ? out.frictionDelta : dn;
+        c.trust = Math.max(-10, Math.min(10, c.trust + dt));
+        c.respect = Math.max(-10, Math.min(10, (c.respect || 0) + dr));
+        c.leverage = Math.max(0, Math.min(10, (c.leverage || 0) + dl));
+        c.friction = Math.max(0, Math.min(10, (c.friction || 0) + df));
+        c.tension = Math.max(0, Math.min(10, c.tension + dn));
+        if (out.betrayed) c.betrayed = true;
+        if (out.exposed) c.exposed = true;
+        if (out.promiseResult === 'kept') c.promisesKept = (c.promisesKept || 0) + 1;
+        if (out.promiseResult === 'broken') c.promisesBroken = (c.promisesBroken || 0) + 1;
+        if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) c.severed = true;
+        else if (c.severed && c.trust >= -1) c.severed = false;
+        c.lastOutcome = out.tone || 'mixed';
+        c.lastSummary = out.summary || thr.title;
+        c.memory.unshift(out.summary || thr.title);
+        if (c.memory.length > 6) c.memory.length = 6;
+        revealNextCharacterLayer(c, cDef, out.reveal || null, Boolean(out.revealEvenSevered));
+        if (out.tone === 'good' || out.tone === 'bad') {
+          applyCharacterRipples(thr.charId, out.tone, cDef.name || thr.charId);
+        }
+      }
+
+      if (out.followUpThread) {
+        enqueueStoryThread(out.followUpThread, thr.charId);
+      }
+
+      const whoName = (thr.charId && cDefs[thr.charId]?.name) || 'Контакт';
+      const newsText = out.summary ? `${whoName}: ${out.summary}` : `${whoName}: закрыт вопрос «${thr.title}».`;
+      addNews(out.newsTag || 'ОТКЛИК', newsText);
+      recordArcBeat('thread', `${whoName} · ${thr.title}`, thr.summary || 'Отложенная договорённость', out.summary || 'Развязка', 'Отклик');
+
+      if (!state.activeEvent && !state.activeDialogue && state.botAttackTicks === 0) {
+        const bubbleText = out.speech || out.summary || newsText;
+        setBubble(whoName, bubbleText, '', true, 'Отклик');
+        playSfx(out.tone === 'bad' ? 'fail' : 'event');
+      }
+      addSemanticBeat(1);
+    }
+
+    st.pendingThreads = keep;
+    if (triggeredAny) {
+      renderHUD();
+      syncDrawerInPlace();
+      saveState();
+    }
+    return triggeredAny;
+  }
+
+  function applyDialogueOutcomeToCharacter(def, dlg, res, fin, refused = false) {
+    const charId = getCharacterIdFromDlg(def);
+    if (!charId) return;
+    const chars = ensureCharacters(state);
+    const st = ensureStory(state);
+    const c = chars[charId];
+    const cDef = (DATA.characters || {})[charId] || {};
+    c.lastDay = state.day;
+    c.lastInteractionBeat = st.totalSemanticBeats || 0;
+    const actNum = def.act || 1;
+    if (refused) {
+      c.refusedCount = (c.refusedCount || 0) + 1;
+      const refTrust = (def.refuse && typeof def.refuse.trustDelta === 'number') ? def.refuse.trustDelta : -1;
+      const refTension = (def.refuse && typeof def.refuse.tensionDelta === 'number') ? def.refuse.tensionDelta : 1;
+      c.trust = Math.max(-10, Math.min(10, c.trust + refTrust));
+      c.respect = Math.max(-10, Math.min(10, (c.respect || 0) - 1));
+      c.friction = Math.max(0, Math.min(10, (c.friction || 0) + Math.max(1, refTension)));
+      c.tension = Math.max(0, Math.min(10, c.tension + refTension));
+      c.lastOutcome = 'refused';
+      c.lastSummary = (c.talkedCount || 0) === 0 ? 'Ты отложил первую встречу' : 'Ты отложил разговор';
+      c.memory.unshift(c.lastSummary);
+    } else {
+      c.met = true;
+      c.talkedCount = (c.talkedCount || 0) + 1;
+      if (actNum > c.arc) c.arc = actNum;
+      const m = (dlg && dlg.meter) || {};
+      const tone = (res && res.tone) || 'mixed';
+      const d1 = (res && res.char1Delta) || null;
+      const dTrust = d1 && typeof d1.trust === 'number'
+        ? d1.trust
+        : (typeof res?.trustDelta === 'number')
+        ? res.trustDelta
+        : tone === 'good' ? Math.max(1, Math.min(2, m.trust || 1))
+        : tone === 'bad' ? Math.min(-1, Math.max(-3, m.trust || -1))
+        : (m.trust >= 2 ? 1 : m.trust <= -2 ? -1 : 0);
+      const dRespect = d1 && typeof d1.respect === 'number'
+        ? d1.respect
+        : (typeof res?.respectDelta === 'number')
+        ? res.respectDelta
+        : (tone === 'good' ? 1 : tone === 'bad' ? -1 : (m.leverage >= 2 ? 1 : 0));
+      const dLeverage = d1 && typeof d1.leverage === 'number'
+        ? d1.leverage
+        : (typeof res?.leverageDelta === 'number')
+        ? res.leverageDelta
+        : (m.leverage > 0 ? 1 : 0);
+      const dTension = d1 && typeof d1.tension === 'number'
+        ? d1.tension
+        : (typeof res?.tensionDelta === 'number')
+        ? res.tensionDelta
+        : tone === 'bad' ? 2 : tone === 'good' ? -1 : (m.tension >= 2 ? 1 : 0);
+      const dFriction = d1 && typeof d1.friction === 'number'
+        ? d1.friction
+        : (typeof res?.frictionDelta === 'number') ? res.frictionDelta : dTension;
+
+      c.trust = Math.max(-10, Math.min(10, c.trust + dTrust));
+      c.respect = Math.max(-10, Math.min(10, (c.respect || 0) + dRespect));
+      c.leverage = Math.max(0, Math.min(10, (c.leverage || 0) + dLeverage));
+      c.friction = Math.max(0, Math.min(10, (c.friction || 0) + dFriction));
+      c.tension = Math.max(0, Math.min(10, c.tension + dTension));
+      if (fin && fin.fx && fin.fx.cash < 0) c.moneyPaid = (c.moneyPaid || 0) + 1;
+      if (res && res.moneyDenied) c.moneyDenied = (c.moneyDenied || 0) + 1;
+      if (res && res.betrayed) c.betrayed = true;
+      if (res && res.exposed) c.exposed = true;
+      c.lastOutcome = tone;
+      const note = (res && res.char1Note) || (fin && fin.label ? fin.label : (res && res.summary ? res.summary : 'разговор'));
+      c.lastSummary = (res && res.summary) || note;
+      c.memory.unshift(note);
+    }
+    if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) c.severed = true;
+    else if (c.severed && c.trust >= -1) c.severed = false;
+    if (c.memory.length > 6) c.memory.length = 6;
+
+    // Постепенное раскрытие: максимум 1 новый слой за разговор (и только если связь не оборвана)
+    if (!refused && !def.deferReveal) {
+      revealNextCharacterLayer(c, cDef, def.revealText || null, false);
+    } else if (refused && c.revealStage === 0) {
+      revealNextCharacterLayer(c, cDef, null, true);
+    }
+
+    // Если это сцена-перекрёсток с участием второго персонажа — обновляем и его (только если беседа состоялась)
+    if (!refused && def.charId2 && chars[def.charId2]) {
+      const c2 = chars[def.charId2];
+      const c2Def = (DATA.characters || {})[def.charId2] || {};
+      c2.met = true;
+      c2.talkedCount = (c2.talkedCount || 0) + 1;
+      c2.lastDay = state.day;
+      c2.lastInteractionBeat = st.totalSemanticBeats || 0;
+      const d2 = (res && res.char2Delta) || (refused ? { trust: -1, respect: -1, tension: 1, friction: 1 } : (res && res.tone === 'good' ? { trust: 1, respect: 0, tension: 0 } : res && res.tone === 'bad' ? { trust: -1, respect: 0, tension: 2, friction: 2 } : { trust: 0, tension: 0 }));
+      c2.trust = Math.max(-10, Math.min(10, c2.trust + (d2.trust || 0)));
+      c2.respect = Math.max(-10, Math.min(10, (c2.respect || 0) + (d2.respect || 0)));
+      c2.leverage = Math.max(0, Math.min(10, (c2.leverage || 0) + (d2.leverage || 0)));
+      c2.friction = Math.max(0, Math.min(10, (c2.friction || 0) + (typeof d2.friction === 'number' ? d2.friction : (d2.tension || 0))));
+      c2.tension = Math.max(0, Math.min(10, c2.tension + (d2.tension || 0)));
+      if (d2.betrayed) c2.betrayed = true;
+      if (d2.exposed) c2.exposed = true;
+      if (c2.trust <= -5 || (c2.friction >= 8 && c2.trust <= -2)) c2.severed = true;
+      else if (c2.severed && c2.trust >= -1) c2.severed = false;
+      const note2 = (res && res.char2Note) || (fin && fin.label ? `перекрёсток: ${fin.label}` : 'перекрёсток');
+      c2.lastSummary = note2;
+      c2.memory.unshift(note2);
+      if (c2.memory.length > 6) c2.memory.length = 6;
+      if (!refused) revealNextCharacterLayer(c2, c2Def, null, false);
+    }
+
+    // Социальный отклик: о твоих выборах узнают и другие персонажи (только если это не тихий сговор)
+    if (!(res && res.quiet)) {
+      const rippleTone = refused ? 'bad' : ((res && res.tone) || 'mixed');
+      applyCharacterRipples(charId, rippleTone, cDef.name || def.npc);
+    }
+  }
+
+  function getActiveDecisionModifiers(s = state) {
+    const f = new Set(s.flags || []);
+    const out = [];
+    if (f.has('factory_ally')) out.push({ label: 'Союз с Buzzer', fx: '+3% качество · −4% расходы · дешевле аудит', tone: 'good' });
+    if (f.has('factory_sabotage')) out.push({ label: 'Подстава цеха', fx: '−4% качество', tone: 'bad' });
+    if (f.has('buzzer_legacy')) out.push({ label: 'Рулон Buzzer', fx: '+3% качество на всех партиях', tone: 'good' });
+    if (f.has('buzzer_split')) out.push({ label: 'Разрыв с Buzzer', fx: '−3% качество (Аутсорс)', tone: 'bad' });
+    if (f.has('broker_informant')) out.push({ label: 'Наводка Slackjaw', fx: 'слабее атаки ботов · реже набеги', tone: 'good' });
+    if (f.has('leaked_chat')) out.push({ label: 'Слитая переписка', fx: '−6% спрос · чаще набеги ботов', tone: 'bad' });
+    if (f.has('slackjaw_truce')) out.push({ label: 'Перемирие со вторичкой', fx: '+4% спрос · +лояльность', tone: 'good' });
+    if (f.has('slackjaw_enemy')) out.push({ label: 'Война с ресейлом', fx: 'боты атакуют чаще', tone: 'bad' });
+    if (f.has('editor_ally')) out.push({ label: 'Колонки Billie', fx: '+8% спрос', tone: 'good' });
+    if (f.has('billie_manifesto')) out.push({ label: 'Большой очерк Billie', fx: '+6% спрос · дороже культ', tone: 'good' });
+    if (f.has('critical_article')) out.push({ label: 'Разгромная колонка', fx: '−7% спрос', tone: 'bad' });
+    if (f.has('designer_loyal')) out.push({ label: 'Верность Piero', fx: '+2% качество · −15% выгорание · −3% расходы', tone: 'good' });
+    if (f.has('patterns_stolen')) out.push({ label: 'Уведённые лекала', fx: '−3% качество · +12% выгорание', tone: 'bad' });
+    if (f.has('piero_partner')) out.push({ label: 'Piero — соавтор', fx: '+3% качество · +4% спрос', tone: 'good' });
+    if (f.has('piero_burnout_scar')) out.push({ label: 'Шрам выгорания', fx: '+15% выгорание команды', tone: 'bad' });
+    if (f.has('shark_trap')) out.push({ label: 'Кабальная оговорка Pendleton', fx: '+12% дневные расходы', tone: 'bad' });
+    if (f.has('metrics_leaked')) out.push({ label: 'Утечка цифр', fx: '−18% оплата B2B-заказов', tone: 'bad' });
+    if (f.has('community_ambassador')) out.push({ label: 'Голос двора (Samuel)', fx: '+9% спрос', tone: 'good' });
+    if (f.has('samuel_council')) out.push({ label: 'Совет двора', fx: '+5% спрос · тише хейт', tone: 'good' });
+    if (f.has('community_boycott')) out.push({ label: 'Тихий бойкот чата', fx: '−10% спрос', tone: 'bad' });
+    if (f.has('courier_alliance')) out.push({ label: 'Братство мопедов', fx: '+25% доставка · −5% расходы', tone: 'good' });
+    if (f.has('daud_fleet')) out.push({ label: 'Линия Daud', fx: '+15% доставка', tone: 'good' });
+    if (f.has('courier_strike')) out.push({ label: 'Забастовка курьеров', fx: '−25% доставка', tone: 'bad' });
+    if (f.has('rival_outplayed')) out.push({ label: 'Сорванный клон', fx: '+5% спрос', tone: 'good' });
+    if (f.has('trademark_dispute')) out.push({ label: 'Спор за знак', fx: '−6% спрос', tone: 'bad' });
+    if (f.has('shenzhen_direct')) out.push({ label: 'Прямой канал Sokolov', fx: '+3% качество в Китае', tone: 'good' });
+    if (f.has('sokolov_corridor')) out.push({ label: 'Коридор Sokolov', fx: '+15% доставка в Китае', tone: 'good' });
+    if (f.has('customs_hold')) out.push({ label: 'Таможенный стоп', fx: '−15% доставка и −2% кач. в Китае', tone: 'bad' });
+    if (f.has('gallery_patron')) out.push({ label: 'Покровительство Delilah', fx: '+7% спрос · +2% качество', tone: 'good' });
+    if (f.has('delilah_archive')) out.push({ label: 'Вещь в архиве Delilah', fx: '+5% спрос · культ-эффект', tone: 'good' });
+    if (f.has('gallery_snub')) out.push({ label: 'Отказ галереи', fx: '−5% спрос', tone: 'bad' });
+    if (f.has('esports_wave')) out.push({ label: 'Киберспорт-волна', fx: '+6% спрос', tone: 'good' });
+    if (f.has('preorder_diary')) out.push({ label: 'Дневник пошива', fx: '+8% спрос на предзаказе', tone: 'good' });
+    if (f.has('signature_uniform')) out.push({ label: 'Фирменный силуэт', fx: '+5% спрос', tone: 'good' });
+    if (f.has('tech_speaker')) out.push({ label: 'Спикер тех-прессы', fx: '+5% спрос', tone: 'good' });
+    if (f.has('upcycle_line')) out.push({ label: 'Апсайкл-капсула', fx: '+4% спрос', tone: 'good' });
+    if (f.has('havelock_reconciled')) out.push({ label: 'Мир с Havelock', fx: '+3% качество · спор закрыт', tone: 'good' });
+    if (f.has('pendleton_neutralized')) out.push({ label: 'Pendleton закрыт', fx: '−3% дневные расходы', tone: 'good' });
+    if (f.has('sample_archive_sold')) out.push({ label: 'Распроданный архив', fx: '+4% спрос на культ', tone: 'good' });
+    // Последствия финалов арок (Акт 3) и перекрёстков
+    if (f.has('buzzer_master_line')) out.push({ label: 'Авторская линия Buzzer', fx: '+5% качество · −3% расходы', tone: 'good' });
+    if (f.has('buzzer_blacklisted')) out.push({ label: 'Чёрный список цехов', fx: '−5% качество в РФ', tone: 'bad' });
+    if (f.has('slackjaw_insider')) out.push({ label: 'Инсайдер вторички', fx: '+5% спрос · тише боты', tone: 'good' });
+    if (f.has('slackjaw_syndicate')) out.push({ label: 'Синдикат против нас', fx: 'чаще и злее боты', tone: 'bad' });
+    if (f.has('billie_book_chapter')) out.push({ label: 'Глава книги Billie', fx: '+10% спрос · статус сцены', tone: 'good' });
+    if (f.has('billie_expose')) out.push({ label: 'Расследование Billie', fx: '−9% спрос', tone: 'bad' });
+    if (f.has('piero_colead')) out.push({ label: 'Piero — совладелец идеи', fx: '+4% качество · −18% выгорание', tone: 'good' });
+    if (f.has('piero_departed')) out.push({ label: 'Уход Piero', fx: '−4% качество · +18% выгорание', tone: 'bad' });
+    if (f.has('pendleton_partner')) out.push({ label: 'Инвест-плечо Pendleton', fx: '+8% спрос · +7% расходы', tone: 'good' });
+    if (f.has('pendleton_burned')) out.push({ label: 'Холодная война с фондом', fx: '+6% расходы · −10% B2B', tone: 'bad' });
+    if (f.has('samuel_zine_press')) out.push({ label: 'Фанатский зин Samuel', fx: '+10% спрос · тёплый чат', tone: 'good' });
+    if (f.has('samuel_schism')) out.push({ label: 'Раскол фан-базы', fx: '−9% спрос', tone: 'bad' });
+    if (f.has('daud_night_guild')) out.push({ label: 'Ночная гильдия Daud', fx: '+25% доставка · −4% расходы', tone: 'good' });
+    if (f.has('daud_exodus')) out.push({ label: 'Уход курьеров', fx: '−20% доставка', tone: 'bad' });
+    if (f.has('havelock_merged')) out.push({ label: 'Альянс с Havelock', fx: '+6% спрос · +3% качество', tone: 'good' });
+    if (f.has('havelock_court_war')) out.push({ label: 'Судебная война с Havelock', fx: '−7% спрос · +5% расходы', tone: 'bad' });
+    if (f.has('sokolov_co_brand')) out.push({ label: 'Капсула с Sokolov', fx: '+5% качество в Китае · +6% спрос', tone: 'good' });
+    if (f.has('sokolov_embargo')) out.push({ label: 'Эмбарго южного канала', fx: '−20% доставка в Китае', tone: 'bad' });
+    if (f.has('delilah_biennale')) out.push({ label: 'Биеннале Delilah', fx: '+9% спрос · +4% качество', tone: 'good' });
+    if (f.has('delilah_exile')) out.push({ label: 'Изгнание из арт-круга', fx: '−6% спрос', tone: 'bad' });
+    if (f.has('cross_supply_ru')) out.push({ label: 'Ставка на свой цех', fx: '+4% качество в РФ', tone: 'good' });
+    if (f.has('cross_supply_cn')) out.push({ label: 'Ставка на Шэньчжэнь', fx: '+20% доставка в Китае', tone: 'good' });
+    if (f.has('cross_press_shield')) out.push({ label: 'Щит независимой прессы', fx: '+7% спрос · −2% расходы', tone: 'good' });
+    if (f.has('cross_capital_pact')) out.push({ label: 'Пакт с капиталом', fx: '+5% спрос · +5% расходы', tone: 'good' });
+    if (f.has('cross_street_union')) out.push({ label: 'Уличный союз', fx: '+8% спрос · +12% доставка', tone: 'good' });
+    if (f.has('cross_salon_myth')) out.push({ label: 'Миф ночного салона', fx: '+9% спрос на культ', tone: 'good' });
+    return out;
   }
 
   function recordArcBeat(domain, title, cause, choice, tag = '') {
@@ -119,6 +855,7 @@
     const st = ensureStory(state);
     st.beatsSinceEvent = (st.beatsSinceEvent || 0) + weight;
     st.beatsSinceDialogue = (st.beatsSinceDialogue || 0) + weight;
+    st.totalSemanticBeats = (st.totalSemanticBeats || 0) + weight;
   }
 
   // Непрерывный семантический движок предложений:
@@ -154,8 +891,13 @@
     if (!eligible.length) return;
 
     eligible.sort((a, b) => {
-      if (b._rel !== a._rel) return b._rel - a._rel;
-      return String(a.id).localeCompare(String(b.id));
+      const sa = a._rel + semanticNoveltyDelta('proposals', a.id, 8, 12);
+      const sb = b._rel + semanticNoveltyDelta('proposals', b.id, 8, 12);
+      if (sb !== sa) return sb - sa;
+      const lrA = semanticLastRun('proposals', a.id);
+      const lrB = semanticLastRun('proposals', b.id);
+      if (lrA !== lrB) return lrA - lrB;
+      return semanticSeenCount('proposals', a.id) - semanticSeenCount('proposals', b.id);
     });
     const best = { ...eligible[0] };
     for (const k of ['cash', 'hype', 'quality', 'loyalty', 'burnout', 'clearQueue']) {
@@ -164,6 +906,7 @@
     delete best._rel;
     delete best.condition;
     delete best.relevance;
+    bumpStoryMemoryEntry('proposals', best.id);
     state.proposals.push(best);
     state.hubDirty = true;
     addNews('Предложение', `Новое предложение: «${best.title}».`);
@@ -245,6 +988,7 @@
       seenDialogues: [],
       lastDialogueDay: 0,
       activeDialogue: null,
+      characters: createEmptyCharacters(),
       lastMascotCraftDay: 0,
       unlockedProposalStages: [0],
       activeDrawer: null,
@@ -279,17 +1023,192 @@
     });
   }
 
+  // Динамический семантический слой последствий:
+  // без рандома и статичных таблиц — реальные живые отношения, выполненные/сорванные обещания,
+  // рычаги и трение непрерывно влияют на экономику, качество, спрос, доставку, выгорание и ботов.
+  function computeLiveWorldEffects(s = state) {
+    const out = {
+      qualityMod: 0,
+      demandMult: 1,
+      dailyCostMult: 1,
+      logisticsMult: 1,
+      burnoutMult: 1,
+      botCdMod: 0,
+      parts: []
+    };
+    if (!s || !s.characters) return out;
+    const chars = s.characters;
+    const num = (v) => (typeof v === 'number' && !Number.isNaN(v) ? v : 0);
+    const bondScore = (c) => {
+      if (!c || (c.talkedCount || 0) < 1) return 0;
+      const t = num(c.trust);
+      const r = typeof c.respect === 'number' ? c.respect : Math.round(t * 0.7);
+      const f = typeof c.friction === 'number' ? c.friction : num(c.tension);
+      const p = (c.promisesKept || 0) - (c.promisesBroken || 0);
+      return Math.max(-10, Math.min(10, t * 0.55 + r * 0.35 - f * 0.3 + p * 0.8 - (c.betrayed ? 3 : 0)));
+    };
+    const clampVal = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+
+    // Buzzer: качество и переделки в цехах РФ
+    const buz = chars.factory_boss;
+    if (buz && (buz.talkedCount || 0) >= 1) {
+      const b = bondScore(buz);
+      const inRf = s.factoryId === 'ru_outsource' || s.factoryId === 'spb_atelier';
+      if (inRf) {
+        out.qualityMod += clampVal(Math.round(b * 0.6), -5, 5);
+        out.dailyCostMult *= clampVal(1 - b * 0.008, 0.94, 1.07);
+      } else if (b > 2) {
+        // Если ты бросил свой цех на юг при сильном союзе — потеря качества на стороне
+        out.qualityMod -= 1;
+      }
+    }
+
+    // Piero: качество кроя и скорость выгорания студии
+    const pie = chars.lead_designer;
+    if (pie && (pie.talkedCount || 0) >= 1) {
+      const b = bondScore(pie);
+      out.qualityMod += clampVal(Math.round(b * 0.4), -4, 4);
+      const fatigueAmp = (s.burnout || 0) >= 60 ? 1.25 : 1;
+      out.burnoutMult *= clampVal(1 - (b * 0.025 * fatigueAmp), 0.78, 1.25);
+    }
+
+    // Sokolov: качество фурнитуры и пропускная способность в Китае
+    const sok = chars.shenzhen_agent;
+    if (sok && (sok.talkedCount || 0) >= 1 && s.factoryId === 'china_oem') {
+      const b = bondScore(sok);
+      const lev = num(sok.leverage);
+      // Если у неё много рычагов и низкое доверие — подмешивает фурнитуру и тянет сроки
+      const skimPenalty = (lev >= 2 && num(sok.trust) <= 0) ? Math.min(4, lev) : 0;
+      out.qualityMod += clampVal(Math.round(b * 0.5) - skimPenalty, -5, 5);
+      out.logisticsMult *= clampVal(1 + b * 0.022, 0.80, 1.20);
+    }
+
+    // Daud: пропускная способность доставки и операционный стресс
+    const dau = chars.courier_captain;
+    if (dau && (dau.talkedCount || 0) >= 1) {
+      const b = bondScore(dau);
+      if (s.logisticsId === 'moped') {
+        out.logisticsMult *= clampVal(1 + b * 0.03, 0.78, 1.25);
+      } else if (b <= -2) {
+        out.logisticsMult *= 0.94;
+      }
+      if ((s.deliveryQueue || 0) >= 18) {
+        out.burnoutMult *= clampVal(1 - b * 0.015, 0.88, 1.12);
+      }
+    }
+
+    // Pendleton: давление на постоянные расходы, когда кэш тонкий или он держит рычаги
+    const pen = chars.angel_shark;
+    if (pen && (pen.talkedCount || 0) >= 1) {
+      const lev = num(pen.leverage);
+      const f = typeof pen.friction === 'number' ? pen.friction : num(pen.tension);
+      const cashTight = (s.cash || 0) < 700000 ? 1.5 : 1;
+      if (lev >= 2 || pen.betrayed) {
+        out.dailyCostMult *= clampVal(1 + (lev * 0.012 + (pen.betrayed ? 0.04 : 0)) * cashTight, 1.0, 1.14);
+      } else if (num(pen.respect) >= 3 && f <= 2) {
+        out.dailyCostMult *= 0.97;
+      }
+    }
+
+    // Billie: влияние прессы на живой спрос
+    const bil = chars.zine_editor;
+    if (bil && (bil.talkedCount || 0) >= 1) {
+      const b = bondScore(bil);
+      const dm = clampVal(1 + b * 0.012, 0.89, 1.11);
+      out.demandMult *= dm;
+      if (Math.abs(dm - 1) >= 0.03) out.parts.push(dm > 1 ? 'репутация в медиа' : 'критика в медиа');
+    }
+
+    // Samuel: сила фанатского ядра
+    const sam = chars.community_voice;
+    if (sam && (sam.talkedCount || 0) >= 1) {
+      const b = bondScore(sam);
+      const dm = clampVal(1 + b * 0.013, 0.88, 1.12);
+      out.demandMult *= dm;
+      if (Math.abs(dm - 1) >= 0.03) out.parts.push(dm > 1 ? 'поддержка чата' : 'охлаждение чата');
+    }
+
+    // Havelock: давление копий или сила союза
+    const hav = chars.copycat_rival;
+    if (hav && (hav.talkedCount || 0) >= 1) {
+      const b = bondScore(hav);
+      if (hav.betrayed || b <= -3) {
+        out.demandMult *= 0.94;
+        out.parts.push('давление клона');
+      } else if (b >= 3) {
+        out.demandMult *= 1.05;
+        out.parts.push('чистый рынок');
+      }
+    }
+
+    // Delilah: влияние на культурный спрос и качество
+    const del = chars.gallery_curator;
+    if (del && (del.talkedCount || 0) >= 1) {
+      const b = bondScore(del);
+      if (b >= 2) {
+        out.demandMult *= clampVal(1 + b * 0.009, 1, 1.08);
+        out.qualityMod += 1;
+      } else if (b <= -3) {
+        out.demandMult *= 0.95;
+      }
+    }
+
+    // Slackjaw: частота атак ботов и чистота вторички
+    const sla = chars.reseller_broker;
+    if (sla && (sla.talkedCount || 0) >= 1) {
+      const b = bondScore(sla);
+      out.botCdMod += clampVal(Math.round(b * 0.7), -4, 5);
+      if (sla.betrayed || (num(sla.leverage) >= 3 && num(sla.trust) < 0)) {
+        out.demandMult *= 0.96;
+        out.parts.push('слив на вторичке');
+      }
+    }
+
+    out.dailyCostMult = clampVal(out.dailyCostMult, 0.85, 1.28);
+    out.logisticsMult = clampVal(out.logisticsMult, 0.70, 1.35);
+    out.burnoutMult = clampVal(out.burnoutMult, 0.72, 1.35);
+    out.demandMult = clampVal(out.demandMult, 0.78, 1.28);
+    return out;
+  }
+
   function calcDailyCost(s = state) {
     const diff = getDifficulty(s);
     const dc = CFG.dailyCost;
+    const flags = s.flags || [];
     let raw = dc.base + s.designers * dc.perDesigner + s.mopeds * dc.perMoped;
-    if (s.flags && s.flags.includes('invested')) raw *= dc.investorMult;
+    if (flags.includes('invested')) raw *= dc.investorMult;
+    if (flags.includes('shark_trap')) raw *= 1.12;
+    if (flags.includes('courier_alliance')) raw *= 0.95;
+    if (flags.includes('factory_ally')) raw *= 0.96;
+    if (flags.includes('designer_loyal')) raw *= 0.97;
+    if (flags.includes('pendleton_neutralized')) raw *= 0.97;
+    if (flags.includes('buzzer_master_line')) raw *= 0.97;
+    if (flags.includes('daud_night_guild')) raw *= 0.96;
+    if (flags.includes('cross_press_shield')) raw *= 0.98;
+    if (flags.includes('pendleton_partner')) raw *= 1.07;
+    if (flags.includes('pendleton_burned')) raw *= 1.06;
+    if (flags.includes('havelock_court_war')) raw *= 1.05;
+    if (flags.includes('cross_capital_pact')) raw *= 1.05;
+    raw *= computeLiveWorldEffects(s).dailyCostMult;
     return Math.round(raw * diff.dailyCostMult);
   }
 
   function getLogisticsCapacity(s = state) {
     const logis = DATA.logisticsChannels.find((l) => l.id === s.logisticsId) || DATA.logisticsChannels[0];
-    return logis.baseCap + s.mopeds * logis.perMoped;
+    const flags = s.flags || [];
+    let cap = logis.baseCap + s.mopeds * logis.perMoped;
+    if (flags.includes('courier_alliance')) cap *= 1.25;
+    if (flags.includes('daud_fleet')) cap *= 1.15;
+    if (flags.includes('daud_night_guild')) cap *= 1.25;
+    if (flags.includes('cross_street_union')) cap *= 1.12;
+    if (flags.includes('courier_strike')) cap *= 0.75;
+    if (flags.includes('daud_exodus')) cap *= 0.80;
+    if (s.factoryId === 'china_oem' && flags.includes('customs_hold')) cap *= 0.85;
+    if (s.factoryId === 'china_oem' && flags.includes('sokolov_corridor')) cap *= 1.15;
+    if (s.factoryId === 'china_oem' && flags.includes('cross_supply_cn')) cap *= 1.20;
+    if (s.factoryId === 'china_oem' && flags.includes('sokolov_embargo')) cap *= 0.80;
+    cap *= computeLiveWorldEffects(s).logisticsMult;
+    return Math.max(4, Math.round(cap));
   }
 
   function saveProfile(profile) {
@@ -818,6 +1737,7 @@
       if (typeof parsed.seasonEnded !== 'boolean') parsed.seasonEnded = parsed.deathCause === 'season_end';
       if (parsed.deathCause === 'season_end') parsed.seasonEnded = true;
       ensureStory(parsed);
+      ensureCharacters(parsed);
       return parsed;
     } catch (_) {
       return null;
@@ -892,17 +1812,45 @@
   function addBurnout(delta) {
     if (!delta) return;
     const diff = getDifficulty(state);
-    const mult = delta > 0 ? (diff.burnoutMult || 1) : 1;
+    const flags = state.flags || [];
+    let mult = delta > 0 ? (diff.burnoutMult || 1) : 1;
+    if (delta > 0 && flags.includes('designer_loyal')) mult *= 0.85;
+    if (delta > 0 && flags.includes('patterns_stolen')) mult *= 1.12;
+    if (delta > 0 && flags.includes('piero_colead')) mult *= 0.82;
+    if (delta > 0 && flags.includes('piero_burnout_scar')) mult *= 1.15;
+    if (delta > 0 && flags.includes('piero_departed')) mult *= 1.18;
+    if (delta > 0) mult *= computeLiveWorldEffects(state).burnoutMult;
     state.burnout = clamp(state.burnout + Math.round(delta * mult));
   }
 
   function calcEffectiveQuality(s, factoryId) {
-    const fac = getFactoryById(factoryId || s.factoryId);
+    const facId = factoryId || s.factoryId;
+    const fac = getFactoryById(facId);
     const flags = s.flags || [];
     let q = clamp(s.quality + fac.qualityMod + (flags.includes('strict_nda') ? 3 : 0));
     if (flags.includes('manifesto_tech')) q = clamp(q + 2);
     if (flags.includes('atelier_signed')) q = clamp(q + 2);
-    if ((factoryId || s.factoryId) === 'china_oem' && flags.includes('china_burned')) q = clamp(q - 4);
+    if (flags.includes('factory_ally')) q = clamp(q + 3);
+    if (flags.includes('buzzer_legacy')) q = clamp(q + 3);
+    if (flags.includes('buzzer_master_line')) q = clamp(q + 5);
+    if (flags.includes('factory_sabotage')) q = clamp(q - 4);
+    if (flags.includes('buzzer_split') && facId === 'ru_outsource') q = clamp(q - 3);
+    if (flags.includes('buzzer_blacklisted') && (facId === 'ru_outsource' || facId === 'spb_atelier')) q = clamp(q - 5);
+    if (flags.includes('cross_supply_ru') && (facId === 'ru_outsource' || facId === 'spb_atelier')) q = clamp(q + 4);
+    if (flags.includes('designer_loyal')) q = clamp(q + 2);
+    if (flags.includes('patterns_stolen')) q = clamp(q - 3);
+    if (flags.includes('piero_partner')) q = clamp(q + 3);
+    if (flags.includes('piero_colead')) q = clamp(q + 4);
+    if (flags.includes('piero_departed')) q = clamp(q - 4);
+    if (flags.includes('havelock_reconciled')) q = clamp(q + 3);
+    if (flags.includes('havelock_merged')) q = clamp(q + 3);
+    if (flags.includes('gallery_patron')) q = clamp(q + 2);
+    if (flags.includes('delilah_biennale')) q = clamp(q + 4);
+    if (facId === 'china_oem' && flags.includes('china_burned')) q = clamp(q - 4);
+    if (facId === 'china_oem' && flags.includes('shenzhen_direct')) q = clamp(q + 3);
+    if (facId === 'china_oem' && flags.includes('sokolov_co_brand')) q = clamp(q + 5);
+    if (facId === 'china_oem' && flags.includes('customs_hold')) q = clamp(q - 2);
+    q = clamp(q + computeLiveWorldEffects(s).qualityMod);
     return q;
   }
 
@@ -1067,6 +2015,46 @@
     if (s.flags.includes('retail_sellout')) { branchMult *= 1.12; branchParts.push('сеть MATCHBOX'); }
     if (s.flags.includes('manifesto_kept')) { branchMult *= 1.07; branchParts.push('верность коду'); }
     if (s.flags.includes('invested_buyout')) { branchMult *= 1.08; branchParts.push('суверенитет'); }
+    if (s.flags.includes('editor_ally')) { branchMult *= 1.08; branchParts.push('редакция Billie'); }
+    if (s.flags.includes('billie_manifesto')) { branchMult *= 1.06; branchParts.push('очерк Billie'); }
+    if (s.flags.includes('critical_article')) { branchMult *= 0.93; branchParts.push('критика медиа'); }
+    if (s.flags.includes('community_ambassador')) { branchMult *= 1.09; branchParts.push('голос двора'); }
+    if (s.flags.includes('samuel_council')) { branchMult *= 1.05; branchParts.push('совет двора'); }
+    if (s.flags.includes('community_boycott')) { branchMult *= 0.90; branchParts.push('бойкот чата'); }
+    if (s.flags.includes('gallery_patron')) { branchMult *= drop.isCultPrice ? 1.12 : 1.07; branchParts.push('галерея Delilah'); }
+    if (s.flags.includes('delilah_archive')) { branchMult *= 1.05; branchParts.push('архив Delilah'); }
+    if (s.flags.includes('gallery_snub')) { branchMult *= 0.95; branchParts.push('отказ галереи'); }
+    if (s.flags.includes('rival_outplayed')) { branchMult *= 1.05; branchParts.push('чистый силуэт'); }
+    if (s.flags.includes('trademark_dispute')) { branchMult *= 0.94; branchParts.push('спор за знак'); }
+    if (s.flags.includes('slackjaw_truce')) { branchMult *= 1.04; branchParts.push('перемирие ресейла'); }
+    if (s.flags.includes('leaked_chat')) { branchMult *= 0.94; branchParts.push('слив переписки'); }
+    if (s.flags.includes('piero_partner')) { branchMult *= 1.04; branchParts.push('соавторство Piero'); }
+    if (s.flags.includes('esports_wave')) { branchMult *= 1.06; branchParts.push('киберспорт'); }
+    if (s.flags.includes('preorder_diary') && drop.formatId === 'preorder') { branchMult *= 1.08; branchParts.push('дневник пошива'); }
+    if (s.flags.includes('signature_uniform')) { branchMult *= 1.05; branchParts.push('фирменный силуэт'); }
+    if (s.flags.includes('tech_speaker')) { branchMult *= 1.05; branchParts.push('тех-пресса'); }
+    if (s.flags.includes('upcycle_line')) { branchMult *= 1.04; branchParts.push('апсайкл'); }
+    if (s.flags.includes('sample_archive_sold') && drop.isCultPrice) { branchMult *= 1.04; branchParts.push('архивный статус'); }
+    if (s.flags.includes('slackjaw_insider')) { branchMult *= 1.05; branchParts.push('инсайд вторички'); }
+    if (s.flags.includes('billie_book_chapter')) { branchMult *= 1.10; branchParts.push('книга Billie'); }
+    if (s.flags.includes('billie_expose')) { branchMult *= 0.91; branchParts.push('расследование Billie'); }
+    if (s.flags.includes('pendleton_partner')) { branchMult *= 1.08; branchParts.push('плечо фонда'); }
+    if (s.flags.includes('samuel_zine_press')) { branchMult *= 1.10; branchParts.push('зин Samuel'); }
+    if (s.flags.includes('samuel_schism')) { branchMult *= 0.91; branchParts.push('раскол фан-базы'); }
+    if (s.flags.includes('havelock_merged')) { branchMult *= 1.06; branchParts.push('альянс с Havelock'); }
+    if (s.flags.includes('havelock_court_war')) { branchMult *= 0.93; branchParts.push('суд с Havelock'); }
+    if (s.flags.includes('sokolov_co_brand')) { branchMult *= 1.06; branchParts.push('капсула Sokolov'); }
+    if (s.flags.includes('delilah_biennale')) { branchMult *= 1.09; branchParts.push('биеннале Delilah'); }
+    if (s.flags.includes('delilah_exile')) { branchMult *= 0.94; branchParts.push('отказ арт-круга'); }
+    if (s.flags.includes('cross_press_shield')) { branchMult *= 1.07; branchParts.push('щит прессы'); }
+    if (s.flags.includes('cross_capital_pact')) { branchMult *= 1.05; branchParts.push('пакт с капиталом'); }
+    if (s.flags.includes('cross_street_union')) { branchMult *= 1.08; branchParts.push('уличный союз'); }
+    if (s.flags.includes('cross_salon_myth') && drop.isCultPrice) { branchMult *= 1.09; branchParts.push('миф салона'); }
+    const liveFx = computeLiveWorldEffects(s);
+    if (Math.abs(liveFx.demandMult - 1) > 0.005) {
+      branchMult *= liveFx.demandMult;
+      liveFx.parts.forEach((p) => branchParts.push(p));
+    }
     if (branchParts.length) factors.push({ label: branchParts.join(', '), tag: 'ветки', mult: branchMult });
     const strat = getBrandStrategy(s);
     if (Math.abs(strat.demandMult - 1) > 0.01) {
@@ -1273,7 +2261,7 @@
   }
 
   let bubbleHeightTimer = 0;
-  function setBubble(tag, text, actionsHtml = '', force = false, statusText = '') {
+  function setBubble(tag, text, actionsHtml = '', force = false, statusText = '', opts = null) {
     // Не перезаписывать активную кнопку бана ботов, сюжетного события или беседы без force
     if (!force && (state.botAttackTicks > 0 || state.activeEvent || state.activeDialogue)) return;
     const bubble = $('#speech-bubble');
@@ -1287,12 +2275,27 @@
       bubble.classList.add('bubble-pop');
     }
     if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('speech');
-    $('#bubble-tag').textContent = tag;
+    const tagEl = $('#bubble-tag');
+    if (tagEl) {
+      tagEl.textContent = tag;
+      tagEl.classList.remove('speaker-accent');
+      tagEl.style.removeProperty('--speaker-accent');
+    }
     const statusEl = $('#bubble-status');
     if (statusEl) statusEl.textContent = statusText || '';
     const bubbleTextEl = $('#bubble-text');
     if (bubbleTextEl) {
       bubbleTextEl.innerHTML = colorizeDeltas(String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+    }
+    const outEl = $('#bubble-outcome');
+    if (outEl) {
+      if (opts && opts.outcomeText) {
+        outEl.innerHTML = colorizeDeltas(String(opts.outcomeText).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'));
+        outEl.className = `bubble-outcome${opts.outcomeTone === 'good' ? ' tone-good' : opts.outcomeTone === 'bad' ? ' tone-bad' : ''}`;
+      } else {
+        outEl.innerHTML = '';
+        outEl.className = 'bubble-outcome hidden';
+      }
     }
     const actEl = $('#bubble-actions');
     if (actionsHtml) {
@@ -1420,7 +2423,9 @@
       if (axisFx.hype) state.hype = clamp(state.hype + axisFx.hype);
       if (axisFx.loyalty) state.loyalty = clamp(state.loyalty + axisFx.loyalty);
       if (axisFx.quality) state.quality = clamp(state.quality + axisFx.quality);
-      addNews('Характер вещи', `${drop.name} (${prod.name}) зашла своей аудитории: ${topAxis === 'underground' ? '+лояльность' : topAxis === 'craft' ? '+качество' : '+хайп'}.`);
+      const bonusLabel = topAxis === 'underground' ? '+лояльность' : topAxis === 'craft' ? '+качество' : topAxis === 'media' ? '+хайп и лояльность' : '+хайп';
+      const titleLabel = drop.name === prod.name ? drop.name : `${drop.name} (${prod.name})`;
+      addNews('Характер вещи', `${titleLabel} зашла своей аудитории: ${bonusLabel}.`);
     }
     spawnFX('DROP LIVE!');
     if (drop.isBadOverprice) {
@@ -1439,9 +2444,10 @@
     state.botAttackTicks = 0;
     state.botTargetId = null;
     if (state.sys) state.sys.botsBanned += 1;
-    state.loyalty = clamp(state.loyalty + CFG.bots.banLoyalty);
+    const brokerBonus = (state.flags || []).includes('broker_informant') ? 2 : 0;
+    state.loyalty = clamp(state.loyalty + CFG.bots.banLoyalty + brokerBonus);
     state.hype = clamp(state.hype + CFG.bots.banHype);
-    addNews('Защита', 'Боты-реселлеры заблокированы вручную.');
+    addNews('Защита', brokerBonus ? 'Боты заблокированы по наводке Slackjaw (+доп. доверие сцены).' : 'Боты-реселлеры заблокированы вручную.');
     setBubble('Защита', 'Боты заблокированы, заказы достались живым людям.', '', true);
     spawnFX('Бот забанен');
     playSfx('banBots');
@@ -1501,7 +2507,8 @@
         addNews('ihavefabrics', act.blockedNote + '.');
         return false;
       }
-      const b2bPay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
+      const b2bBasePay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
+      const b2bPay = state.flags.includes('metrics_leaked') ? Math.round(b2bBasePay * 0.82) : b2bBasePay;
       const b2bShort = fmtShort(b2bPay);
       state.cash += b2bPay;
       addBurnout(act.burnout);
@@ -1572,10 +2579,13 @@
       spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'audit') {
-      state.cash -= act.cost;
-      state.quality = clamp(state.quality + act.quality);
-      addNews('Цех', 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
-      spawnFX(`+${act.quality}% качество`, '', { soft: true });
+      const hasFactoryAlly = state.flags.includes('factory_ally');
+      const refund = hasFactoryAlly ? Math.round(act.cost * 0.35) : 0;
+      state.cash -= (act.cost - refund);
+      const qGain = act.quality + (hasFactoryAlly ? 2 : 0);
+      state.quality = clamp(state.quality + qGain);
+      addNews('Цех', hasFactoryAlly ? `Buzzer провёл проверку по-свойски (+${qGain}% качество, экономия ${fmtShort(refund)}).` : 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
+      spawnFX(`+${qGain}% качество`, '', { soft: true });
       playSfx('action');
     }
     if (act.cooldownDays) {
@@ -2607,6 +3617,14 @@
       if (fSet.has('china_ykk_paid') && !fSet.has('china_tech_fabric')) openThreads.push('Шэньчжэнь оценил стандарт YKK');
       if (stStory.factorySwitches >= 1) openThreads.push(`Смен цеха: ${stStory.factorySwitches}`);
       if (stStory.logisticsSwitches >= 1) openThreads.push(`Смен доставки: ${stStory.logisticsSwitches}`);
+      const activeMods = getActiveDecisionModifiers(state);
+      const charsState = ensureCharacters(state);
+      const charDefs = (DATA && DATA.characters) || {};
+      const metChars = Object.entries(charDefs)
+        .map(([id, def]) => ({ id, def, st: charsState[id] }))
+        .filter((x) => x.st && x.st.met)
+        .sort((a, b) => (b.st.lastDay || 0) - (a.st.lastDay || 0));
+
       cardsHtml += `
         <div class="hub-card">
           <div class="hub-meta"><span>Путь бренда</span><span>${dnaName}</span></div>
@@ -2615,6 +3633,61 @@
           ${openThreads.length ? `<div class="hub-desc muted" style="font-size:11px;">${openThreads.join(' · ')}</div>` : ''}
         </div>
       `;
+      if (activeMods.length > 0) {
+        cardsHtml += `
+          <div class="hub-card">
+            <div class="hub-meta"><span>Влияние решений</span><span>${activeMods.length}</span></div>
+            <div class="hub-title">Активные последствия</div>
+            ${activeMods.map((m) => `<div class="hub-desc" style="font-size:12px;">• <strong>${m.label}:</strong> <span class="${m.tone === 'good' ? 'fx-good' : 'fx-bad'}">${m.fx}</span></div>`).join('')}
+          </div>
+        `;
+      }
+      if (Array.isArray(stStory.pendingThreads) && stStory.pendingThreads.length > 0) {
+        const cDefsThr = (DATA && DATA.characters) || {};
+        cardsHtml += `
+          <div class="hub-card">
+            <div class="hub-meta"><span>Подвешенные нити</span><span>${stStory.pendingThreads.length}</span></div>
+            <div class="hub-title">Незакрытые договорённости</div>
+            ${stStory.pendingThreads.slice(0, 6).map((t) => {
+              const who = (t.charId && cDefsThr[t.charId]?.name) || 'Контакт';
+              return `<div class="hub-desc" style="font-size:12px;">• <strong>${who}:</strong> ${t.title}${t.summary ? `<div class="muted" style="font-size:11px;">${t.summary}</div>` : ''}</div>`;
+            }).join('')}
+          </div>
+        `;
+      }
+      if (metChars.length > 0) {
+        cardsHtml += metChars.map(({ id, def, st }) => {
+          const bond = getCharacterBond(st, id);
+          const trustSign = st.trust > 0 ? `+${st.trust}` : `${st.trust}`;
+          const respectSign = (st.respect || 0) > 0 ? `+${st.respect || 0}` : `${st.respect || 0}`;
+          const lastNote = st.lastSummary || (st.memory && st.memory[0]) || '';
+          const revealedHtml = (st.revealed || []).slice(-2).map((r) => `<div class="hub-desc muted" style="font-size:11px;font-style:italic;">«${r}»</div>`).join('');
+          const promiseMeta = ((st.promisesKept || 0) + (st.promisesBroken || 0)) > 0
+            ? ` · Слово: ${st.promisesKept || 0}/${(st.promisesKept || 0) + (st.promisesBroken || 0)}`
+            : '';
+          const roleLine = def.shortRole || def.role;
+          return `
+            <div class="hub-card">
+              <div class="hub-meta"><span>${roleLine}${promiseMeta}</span><span class="${bond.cls}">${bond.visibleLabel}</span></div>
+              <div class="hub-title">${def.name}</div>
+              <div class="hub-desc muted" style="font-size:10.5px;">Доверие ${trustSign} · Уважение ${respectSign} · Рычаги ${st.leverage || 0} · Трение ${st.friction || 0}</div>
+              ${lastNote ? `<div class="hub-desc" style="font-size:11.5px;">${lastNote}</div>` : ''}
+              ${revealedHtml}
+            </div>
+          `;
+        }).join('');
+      } else {
+        cardsHtml += `<div class="hub-card"><div class="hub-title">Люди .solutions</div><div class="hub-desc">Персонажи появятся здесь после первых встреч и разговоров. Их доверие и память реально влияют на игру.</div></div>`;
+      }
+      if (Array.isArray(stStory.characterRipples) && stStory.characterRipples.length > 0) {
+        cardsHtml += `
+          <div class="hub-card">
+            <div class="hub-meta"><span>Эхо решений</span><span>${stStory.characterRipples.length}</span></div>
+            <div class="hub-title">Как мир отреагировал</div>
+            ${stStory.characterRipples.slice(0, 5).map((r) => `<div class="hub-desc" style="font-size:11px;">• День ${String(r.day).padStart(2, '0')} · <strong>${r.from} → ${r.to}:</strong> ${r.note} <span class="${r.dTrust > 0 ? 'fx-good' : r.dTrust < 0 ? 'fx-bad' : 'muted'}">(${r.dTrust > 0 ? `+${r.dTrust}` : r.dTrust})</span></div>`).join('')}
+          </div>
+        `;
+      }
       if (stStory.arcLog.length === 0) {
         cardsHtml += `<div class="hub-card"><div class="hub-title">История пока пуста</div><div class="hub-desc">Запускайте дропы, выбирайте цех и доставку, отвечайте на события — здесь соберётся ваша история.</div></div>`;
       } else {
@@ -2787,11 +3860,15 @@
     if (domain === 'drops' && s.dropsCount >= 1) score += 4;
     if (domain === 'strategy' && (st.strategySwitches || 0) >= 1) score += 7;
 
-    // 4. Ротация доменов без рандома: не долбим одну и ту же тему два раза подряд
+    // 4. Ротация доменов внутри забега + межпрохожденческая новизна (без рандома)
     const recent = st.domainHistory || [];
-    if (st.lastDomain && st.lastDomain === domain) score -= 12;
-    else if (recent.slice(-2).includes(domain)) score -= 6;
-    else score += 3;
+    if (st.lastDomain && st.lastDomain === domain) score -= 14;
+    else if (recent.slice(-2).includes(domain)) score -= 7;
+    else score += 4;
+    if (!ev.repeatable) {
+      score += semanticNoveltyDelta('events', ev.id, 10, 18);
+    }
+    score += Math.round(semanticNoveltyDelta('domains', domain, 4, 6) * 0.6);
 
     return score;
   }
@@ -2811,9 +3888,14 @@
       try { ok = ev.condition(state); } catch (e) { ok = false; }
       if (ok) candidates.push({ ev, score: scoreEvent(ev, state) });
     }
+    if (!candidates.length) return [];
+    // Чисто детерминированный семантический порядок: кризисы -> новизна+резонанс -> давно не виденные
     candidates.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      return String(a.ev.id).localeCompare(String(b.ev.id));
+      const lrA = semanticLastRun('events', a.ev.id);
+      const lrB = semanticLastRun('events', b.ev.id);
+      if (lrA !== lrB) return lrA - lrB;
+      return semanticSeenCount('events', a.ev.id) - semanticSeenCount('events', b.ev.id);
     });
     return candidates.map((c) => c.ev);
   }
@@ -2941,7 +4023,9 @@
       if (state.botAttackTicks > 0 && drop === botTargetDrop) {
         state.botAttackTicks -= 1;
         if (state.botAttackTicks === 0) {
-          const sniped = Math.min(drop.left, CFG.bots.snipeMax);
+          const hasBrokerInfo = (state.flags || []).includes('broker_informant');
+          const snipeCap = hasBrokerInfo ? Math.max(2, Math.round(CFG.bots.snipeMax * 0.55)) : CFG.bots.snipeMax;
+          const sniped = Math.min(drop.left, snipeCap);
           if (sniped > 0) {
             drop.left -= sniped;
             state.cash += sniped * (drop.price - remPerUnit);
@@ -2951,7 +4035,7 @@
           state.botTargetId = null;
           state.loyalty = clamp(state.loyalty + CFG.bots.loyaltyPenalty);
           state.hype = clamp(state.hype + CFG.bots.hypePenalty);
-          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
+          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}${hasBrokerInfo ? ' (потери снижены благодаря наводке Slackjaw)' : ''}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
           setBubble('Тревога', 'Боты-реселлеры скупили часть дропа. Лояльность упала.', '', true);
         }
       }
@@ -2999,6 +4083,13 @@
 
     // Атака ботов: цель — самый ликвидный живой дроп
     const botVictim = primaryDrop();
+    const botCdMod = ((state.flags || []).includes('broker_informant') ? 4 : 0)
+      + ((state.flags || []).includes('leaked_chat') ? -2 : 0)
+      + ((state.flags || []).includes('slackjaw_insider') ? 3 : 0)
+      + ((state.flags || []).includes('slackjaw_enemy') ? -3 : 0)
+      + ((state.flags || []).includes('slackjaw_syndicate') ? -4 : 0)
+      + computeLiveWorldEffects(state).botCdMod;
+    const botCdDays = Math.max(3, CFG.bots.cooldownDays + botCdMod);
     if (
       botVictim &&
       state.botAttackTicks === 0 &&
@@ -3007,7 +4098,7 @@
       state.hype >= (getDifficulty(state).botMinHype || CFG.bots.minHype) &&
       botVictim.left > CFG.bots.minLeft &&
       botVictim.daysActive >= 1 &&
-      (state.day - (state.lastBotAttackDay || 0)) >= CFG.bots.cooldownDays
+      (state.day - (state.lastBotAttackDay || 0)) >= botCdDays
     ) {
       state.botAttackTicks = CFG.bots.attackTicks;
       state.botTargetId = botVictim.uid;
@@ -3075,17 +4166,34 @@
     // Непрерывная оценка семантических предложений (без календаря и этапов)
     evaluateSemanticProposals();
 
-    // Дирижёр событий и живых бесед: 100% семантически, без календарных таймеров.
-    // Повод возникает из реальных действий (beats), кризисов и эхо прошлых решений.
+    // Проверка отложенных договорённостей и последствий прошлых бесед (100% по условиям мира, без дат)
+    const threadFiredThisTick = evaluateStoryThreads();
+
+    // Дирижёр событий и живых бесед: 100% семантически, по импульсам действий студии и состоянию мира.
     const stNow = ensureStory(state);
+    const dlgBeatReq = (state.dropsCount || 0) >= 2 ? 3 : 2;
+    const evBeatReq = 2;
+    const beatsSinceDlg = stNow.beatsSinceDialogue || 0;
+    const beatsSinceEv = stNow.beatsSinceEvent || 0;
+    const hasPendingThread = (stNow.pendingThreads || []).length > 0;
+
+    // Импульс жизни студии: растёт от реальной активности (пошив, активный дроп, очередь, боты, команда)
+    if (craftingNow || dropsNow.length > 0 || state.deliveryQueue > 0 || state.designers >= 2 || hasPendingThread) {
+      addSemanticBeat(1);
+    }
+
     const canTriggerStory = !dropEndedThisTick.value
+      && !threadFiredThisTick
       && !state.activeEvent
       && !state.activeDialogue
       && state.botAttackTicks === 0;
 
-    const urgentDialogue = state.quality < 66 || state.burnout >= 72 || state.cash < 380000 || state.deliveryQueue >= 40;
+    const urgentDialogue = state.quality < 62 || state.burnout >= 74 || state.cash < 340000 || state.deliveryQueue >= 45 || state.loyalty < 42;
     let triggeredDialogue = false;
-    if (canTriggerStory && (urgentDialogue || (stNow.beatsSinceDialogue || 0) >= 2)) {
+    if (canTriggerStory && (
+      (urgentDialogue && beatsSinceDlg >= 1) ||
+      (beatsSinceDlg >= dlgBeatReq)
+    )) {
       const dlgDef = pickSemanticDialogue(state);
       if (dlgDef) {
         startDialogue(dlgDef, false);
@@ -3098,8 +4206,8 @@
       const topEv = candidates[0];
       if (topEv) {
         const isUrgent = Boolean(topEv.repeatable && (topEv.priority || 0) >= 88);
-        const isCausalEcho = Boolean(topEv.causal && (stNow.beatsSinceEvent || 0) >= 1);
-        const isEarnedBeat = (stNow.beatsSinceEvent || 0) >= 2;
+        const isCausalEcho = Boolean(topEv.causal && beatsSinceEv >= 1);
+        const isEarnedBeat = beatsSinceEv >= evBeatReq;
         if (isUrgent || isCausalEcho || isEarnedBeat) {
           triggerSemanticEvent(topEv);
         }
@@ -3345,14 +4453,43 @@
         addNews('Цех', `Качество текущей партии «${state.craftTarget.name}» обновлено до ${state.craftTarget.effQuality}%.`);
       }
     }
-    if (setFlag && !state.flags.includes(setFlag)) state.flags.push(setFlag);
-    if (clearFlag) {
-      state.flags = state.flags.filter((fl) => fl !== clearFlag);
-      if (clearFlag === 'invested') {
+    const setList = Array.isArray(setFlag) ? setFlag.filter(Boolean) : (setFlag ? [setFlag] : []);
+    const clearList = Array.isArray(clearFlag) ? clearFlag.filter(Boolean) : (clearFlag ? [clearFlag] : []);
+    const charDefs = (DATA && DATA.characters) || {};
+
+    for (const sf of setList) {
+      if (!state.flags.includes(sf)) state.flags.push(sf);
+      // Единый источник истины: ally и rival флаги одного персонажа взаимоисключаемы
+      Object.values(charDefs).forEach((cd) => {
+        if (!cd || !cd.flags) return;
+        if (cd.flags.ally === sf && cd.flags.rival && !setList.includes(cd.flags.rival)) {
+          state.flags = state.flags.filter((fl) => fl !== cd.flags.rival);
+        } else if (cd.flags.rival === sf && cd.flags.ally && !setList.includes(cd.flags.ally)) {
+          state.flags = state.flags.filter((fl) => fl !== cd.flags.ally);
+        }
+      });
+      if (sf === 'invested_buyout' && !setList.includes('invested')) {
+        state.flags = state.flags.filter((fl) => fl !== 'invested');
+      }
+      const exclusivePairs = [
+        ['manifesto_cult', 'manifesto_tech'],
+        ['took_bank_b2b', 'refused_bank'],
+        ['press_cover', 'press_shadow'],
+        ['mainstream_icon', 'cult_phantom']
+      ];
+      for (const [a, b] of exclusivePairs) {
+        if (sf === a && !setList.includes(b)) state.flags = state.flags.filter((fl) => fl !== b);
+        else if (sf === b && !setList.includes(a)) state.flags = state.flags.filter((fl) => fl !== a);
+      }
+    }
+    for (const cf of clearList) {
+      const hadInvested = cf === 'invested' && state.flags.includes('invested');
+      state.flags = state.flags.filter((fl) => fl !== cf);
+      if (cf === 'invested' && hadInvested) {
         addNews('Свобода', 'Доля фонда выкуплена — бренд снова полностью независим и без дивидендной нагрузки.');
       }
     }
-    if (setFlag === 'refused_bank' && Array.isArray(state.proposals)) {
+    if (setList.includes('refused_bank') && Array.isArray(state.proposals)) {
       const hadB2bProp = state.proposals.some((p) => p.blockedByB2b);
       if (hadB2bProp) {
         state.proposals = state.proposals.filter((p) => !p.blockedByB2b);
@@ -3360,7 +4497,7 @@
         addNews('ihavefabrics', 'После публичного отказа ihavefabrics отозвала коммерческое предложение.');
       }
     }
-    if (setFlag === 'china_burned' && state.factoryId === 'china_oem') {
+    if (setList.includes('china_burned') && state.factoryId === 'china_oem') {
       state.factoryId = 'ru_outsource';
       addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
     }
@@ -3387,6 +4524,8 @@
       stEv.lastDomain = evDomain;
       stEv.domainHistory.push(evDomain);
       if (stEv.domainHistory.length > 8) stEv.domainHistory.shift();
+      bumpStoryMemoryEntry('events', ev.id);
+      bumpStoryMemoryEntry('domains', evDomain);
       state.activeEvent = { ...ev, choices: resolvedChoices };
       state._activeEventCause = evCause || '';
       addNews('СОБЫТИЕ', evCause ? `${evTitle} (${evCause})` : evTitle);
@@ -3480,32 +4619,149 @@
   function pickSemanticDialogue(s = state) {
     const pool = Array.isArray(DATA.dialogues) ? DATA.dialogues : [];
     const seen = new Set(s.seenDialogues || []);
-    const candidates = [];
+    const st = ensureStory(s);
+    const chars = ensureCharacters(s);
+    const lastByIdBeat = st.lastDialogueByIdBeat || {};
+    const recentChars = st.recentDialogueChars || [];
+    const totalBeats = st.totalSemanticBeats || 0;
+    const totalCast = Object.keys(DATA.characters || {}).length || 10;
+    const metCount = Object.values(chars).filter((c) => c && c.met).length;
+    const unmetCount = Math.max(0, totalCast - metCount);
+    const pendingByChar = new Set((st.pendingThreads || []).map((t) => t.charId).filter(Boolean));
+    const resolvedByChar = {};
+    (st.resolvedThreads || []).forEach((t) => {
+      if (t.charId) resolvedByChar[t.charId] = (resolvedByChar[t.charId] || 0) + 1;
+    });
+
+    const fresh = [];
+    const echoes = [];
+
     for (const d of pool) {
-      if (seen.has(d.id)) continue;
+      const cid = getCharacterIdFromDlg(d);
+      const cState = cid ? chars[cid] : null;
+      const actNum = d.act || 1;
+
+      if (d.repeatable) {
+        const lastBeat = lastByIdBeat[d.id];
+        const cdBeats = d.cooldownBeats || 10;
+        if (typeof lastBeat === 'number' && (totalBeats - lastBeat) < cdBeats) continue;
+      } else if (seen.has(d.id)) {
+        continue;
+      }
+
+      // Жёсткая причинность: нельзя говорить о "прошлом разговоре", если его не было!
+      if (cid && (actNum >= 2 || d.repeatable || d.cross)) {
+        if (!cState || (cState.talkedCount || 0) < 1) continue;
+      }
+      if (d.charId2 && (!chars[d.charId2] || (chars[d.charId2].talkedCount || 0) < 1)) continue;
+      if (cid && actNum >= 3 && (cState?.talkedCount || 0) < 2) continue;
+      // Нельзя прыгать в Акт 2/3, пока не разрешилась отложенная договорённость из предыдущей беседы!
+      if (cid && actNum >= 2 && pendingByChar.has(cid)) continue;
+      // Если первую встречу только что отложили — дадим остыть несколько тактов, но не пропускаем знакомство навсегда
+      if (actNum === 1 && !d.cross && !d.repeatable && cid && cState && (cState.talkedCount || 0) === 0 && (cState.refusedCount || 0) > 0) {
+        const lastTry = lastByIdBeat[d.id];
+        if (typeof lastTry === 'number' && (totalBeats - lastTry) < 6) continue;
+      }
+
+      // Если связи оборваны — тёплые сюжетные акты 2/3, перекрёстки и повторяемые отклики закрыты, если сцена не помечена allowSevered
+      if (cState && cState.severed && (actNum >= 2 || d.repeatable || d.cross) && !d.allowSevered) continue;
+      if (d.charId2 && chars[d.charId2]?.severed && !d.allowSevered) continue;
+
       let ok = false;
       try { ok = Boolean(d.condition(s)); } catch (_) { ok = false; }
       if (!ok) continue;
-      let score = d.priority || 60;
-      if (typeof d.relevance === 'function') {
-        try { score = d.relevance(s); } catch (_) {}
-      } else {
-        if (d.id === 'dlg_factory_boss' && s.quality < 66) score += 12;
-        if (d.id === 'dlg_lead_designer' && s.burnout >= 70) score += 12;
-        if (d.id === 'dlg_community_voice' && (s.deliveryQueue >= 40 || s.loyalty < 55)) score += 12;
-        if (d.id === 'dlg_angel_shark' && s.cash < 380000) score += 12;
-        if (d.id === 'dlg_courier_captain' && s.deliveryQueue >= 45) score += 10;
-        if (d.id === 'dlg_reseller_broker' && s.cash < 450000) score += 10;
-        if (d.id === 'dlg_zine_editor' && (s.flags.includes('took_bank_b2b') || s.flags.includes('refused_bank'))) score += 8;
+
+      // 1. Базовый приоритет + живой семантический резонанс персонажа с текущим ДНК, студией, дропами и действиями
+      let score = typeof d.relevance === 'function'
+        ? (() => { try { return d.relevance(s); } catch (_) { return d.priority || 65; } })()
+        : (d.priority || 65);
+      if (cid) score += calcCharSemanticResonance(cid, s);
+      if (d.charId2) score += Math.round(calcCharSemanticResonance(d.charId2, s) * 0.6);
+
+      // 2. Внутрипрохожденческая справедливость: не даём одному герою забирать эфир подряд
+      if (cid && recentChars.length) {
+        if (recentChars[0] === cid) score -= 34;
+        else if (recentChars[1] === cid) score -= 18;
+        else if (recentChars[2] === cid) score -= 8;
       }
-      candidates.push({ d, score });
+      if (d.charId2 && recentChars[0] === d.charId2) score -= 12;
+
+      // 3. Баланс состава: новые персонажи естественно входят в сюжет, когда их сфера оживает
+      if (cid && cState && !cState.met && actNum === 1) {
+        score += 14 + Math.min(12, unmetCount * 1.6);
+      }
+      // Если по персонажу уже закрылась отложенная нить — он естественным образом тянется к продолжению
+      if (cid && resolvedByChar[cid] && actNum >= 2) {
+        score += 10 + Math.min(6, resolvedByChar[cid] * 3);
+      }
+      // Если по персонажу висит незакрытая договорённость — держим лёгкое напряжение, но не спамим его
+      if (cid && pendingByChar.has(cid) && actNum === 1) {
+        score -= 8;
+      }
+      if (actNum === 2 && !d.cross && metCount < 4) {
+        score -= 10;
+      }
+      if (actNum === 3 && !d.cross && metCount < 5) {
+        score -= 8;
+      }
+
+      // 4. Семантическое напряжение перекрёстка: если двое героев разошлись по доверию — сцена острее и важнее
+      if (d.cross && cid && d.charId2 && chars[cid] && chars[d.charId2]) {
+        const diff = Math.abs((chars[cid].trust || 0) - (chars[d.charId2].trust || 0));
+        score += 8 + Math.min(12, diff * 2);
+      }
+
+      // 5. Естественная тяга к тем, с кем давно не пересекались по ритму событий (БЕЗ календаря!)
+      if (cid && cState && cState.met) {
+        const beatsGap = Math.max(0, totalBeats - (cState.lastInteractionBeat || 0));
+        score += Math.min(10, Math.floor(beatsGap / 2));
+      }
+
+      // 6. Реакция на текущую работу студии (дизайнеры, пошив, активные дропы, логистика)
+      if (cid === 'lead_designer' && s.designers >= 2) score += 4;
+      if (cid === 'courier_captain' && s.deliveryQueue >= 15) score += 5;
+      if (cid === 'factory_boss' && (s.crafting || (__st(s).factorySwitches || 0) >= 1)) score += 4;
+      if (cid === 'shenzhen_agent' && s.factoryId === 'china_oem') score += 6;
+      if (cid === 'reseller_broker' && s.botAttackTicks > 0) score += 6;
+
+      // 7. Межпрохожденческая семантическая новизна (0% рандома):
+      if (!d.repeatable) {
+        score += semanticNoveltyDelta('dialogues', d.id, 14, 22);
+      } else {
+        score += semanticNoveltyDelta('dialogues', d.id, 8, 16);
+      }
+      if (cid) {
+        score += semanticNoveltyDelta('chars', cid, 8, 12);
+      }
+
+      const tieMeta = {
+        lastRunDlg: semanticLastRun('dialogues', d.id),
+        seenDlg: semanticSeenCount('dialogues', d.id),
+        lastRunChar: cid ? semanticLastRun('chars', cid) : 0,
+        seenChar: cid ? semanticSeenCount('chars', cid) : 0,
+        arc: cState ? (cState.arc || 0) : 0,
+        lastBeat: cState ? (cState.lastInteractionBeat || 0) : 0
+      };
+
+      if (d.repeatable) echoes.push({ d, score, tieMeta });
+      else fresh.push({ d, score, tieMeta });
     }
-    if (!candidates.length) return null;
-    candidates.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      return String(a.d.id).localeCompare(String(b.d.id));
-    });
-    return candidates[0].d;
+
+    const pickBest = (arr) => {
+      if (!arr.length) return null;
+      arr.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (a.tieMeta.lastRunDlg !== b.tieMeta.lastRunDlg) return a.tieMeta.lastRunDlg - b.tieMeta.lastRunDlg;
+        if (a.tieMeta.seenDlg !== b.tieMeta.seenDlg) return a.tieMeta.seenDlg - b.tieMeta.seenDlg;
+        if (a.tieMeta.lastRunChar !== b.tieMeta.lastRunChar) return a.tieMeta.lastRunChar - b.tieMeta.lastRunChar;
+        if (a.tieMeta.seenChar !== b.tieMeta.seenChar) return a.tieMeta.seenChar - b.tieMeta.seenChar;
+        if (a.tieMeta.lastBeat !== b.tieMeta.lastBeat) return a.tieMeta.lastBeat - b.tieMeta.lastBeat;
+        return a.tieMeta.arc - b.tieMeta.arc;
+      });
+      return arr[0].d;
+    };
+
+    return pickBest(fresh) || pickBest(echoes);
   }
 
   function closeDialogueModal() {
@@ -3518,9 +4774,23 @@
     if (!isRestore) {
       state._prevSpeed = state.speed || 1;
       if (!Array.isArray(state.seenDialogues)) state.seenDialogues = [];
-      if (!state.seenDialogues.includes(dlgDef.id)) state.seenDialogues.push(dlgDef.id);
+      const isAct1Intro = (dlgDef.act || 1) === 1 && !dlgDef.cross && !dlgDef.repeatable;
+      if (!dlgDef.repeatable && !isAct1Intro && !state.seenDialogues.includes(dlgDef.id)) state.seenDialogues.push(dlgDef.id);
+      const stDlg = ensureStory(state);
+      stDlg.lastDialogueById[dlgDef.id] = state.day;
+      stDlg.lastDialogueByIdBeat[dlgDef.id] = stDlg.totalSemanticBeats || 0;
+      stDlg.lastDialogueBeat = stDlg.totalSemanticBeats || 0;
+      const cidDlg = getCharacterIdFromDlg(dlgDef);
+      bumpStoryMemoryEntry('dialogues', dlgDef.id);
+      if (cidDlg) {
+        bumpStoryMemoryEntry('chars', cidDlg);
+        stDlg.recentDialogueChars = [cidDlg, ...(stDlg.recentDialogueChars || []).filter((x) => x !== cidDlg)].slice(0, 4);
+      }
+      if (dlgDef.charId2) {
+        bumpStoryMemoryEntry('chars', dlgDef.charId2);
+      }
       state.lastDialogueDay = state.day;
-      ensureStory(state).beatsSinceDialogue = 0;
+      stDlg.beatsSinceDialogue = 0;
       const initMeter = typeof dlgDef.initMeter === 'function' ? dlgDef.initMeter(state) : { trust: 0, tension: 0, leverage: 0, greed: 0 };
       const causeText = typeof dlgDef.cause === 'function' ? dlgDef.cause(state) : (dlgDef.cause || '');
       state.activeDialogue = {
@@ -3542,6 +4812,19 @@
     saveState();
   }
 
+  function resolveDialogueLines(obj, fallbackNpcId) {
+    const rawLines = typeof obj?.lines === 'function' ? obj.lines(state, state.activeDialogue) : obj?.lines;
+    if (Array.isArray(rawLines) && rawLines.length) {
+      return rawLines
+        .filter((x) => x && x.text)
+        .map((x) => ({ speaker: x.speaker || fallbackNpcId, text: formatEventText(x.text) }));
+    }
+    const rawText = typeof obj?.npcText === 'function'
+      ? obj.npcText(state, state.activeDialogue)
+      : (obj?.npcText || obj?.speech || '');
+    return splitSpeechTwoParts(formatEventText(rawText)).map((text) => ({ speaker: fallbackNpcId, text }));
+  }
+
   function renderDialogueInBubble() {
     const dlg = state.activeDialogue;
     if (!dlg) return;
@@ -3553,20 +4836,40 @@
     }
 
     closeDialogueModal();
-    const nick = state.profile?.nickname || 'Вы';
+    const cDefs = (DATA && DATA.characters) || {};
+    const charIdForTag = getCharacterIdFromDlg(def);
+    const primaryDef = (charIdForTag && cDefs[charIdForTag]) || {};
+    const charObj = charIdForTag ? ensureCharacters(state)[charIdForTag] : null;
+    const bond = charObj && charObj.met ? getCharacterBond(charObj, charIdForTag) : null;
+    const roleShort = primaryDef.shortRole || '';
+
+    const makeSpeakerMeta = (speakerId, fallbackName) => {
+      const sDef = (speakerId && cDefs[speakerId]) || {};
+      const name = sDef.name || fallbackName || def.npc;
+      const accent = sDef.accent || primaryDef.accent || '';
+      const sRole = sDef.shortRole || '';
+      return { name, accent, role: sRole };
+    };
 
     if (dlg.phase === 'invite') {
-      const refFx = def.refuse?.fx ? fxLabel(def.refuse.fx) : '';
       const actionsHtml = `
-        <button type="button" class="btn-mini" id="dlg-accept-btn">Прийти на беседу <span class="muted">(время на паузе)</span></button>
-        <button type="button" class="btn-mini" id="dlg-refuse-btn">Отказаться от встречи${refFx ? ` <span class="muted">(${refFx})</span>` : ''}</button>
+        <button type="button" class="btn-mini" id="dlg-accept-btn">Поговорить</button>
+        <button type="button" class="btn-mini" id="dlg-refuse-btn">Отложить</button>
       `;
+      const sp = makeSpeakerMeta(charIdForTag, def.npc);
+      const statusParts = [];
+      if (def.cross) statusParts.push('Конфликт');
+      else if (bond) statusParts.push(bond.visibleLabel);
+      else statusParts.push('Первая встреча');
+      if (roleShort && !def.cross) statusParts.push(roleShort);
+
       setBubble(
-        def.npc,
+        def.cross ? def.npc : sp.name,
         formatEventText(def.inviteText),
         actionsHtml,
         true,
-        'Встреча'
+        statusParts.join(' · '),
+        { accentColor: def.cross ? '' : sp.accent }
       );
 
       const accBtn = $('#dlg-accept-btn');
@@ -3583,11 +4886,12 @@
       if (refBtn) refBtn.addEventListener('click', () => {
         const ref = def.refuse || {};
         applyStoryFx(ref.fx, ref.setFlag, ref.clearFlag);
-        const sum = ref.summary || `Вы отказались от беседы с ${def.npc}.`;
+        applyDialogueOutcomeToCharacter(def, dlg, { tone: 'bad', summary: ref.summary }, null, true);
+        const sum = ref.summary || `Вы отложили разговор (${def.npc}).`;
         addNews('ВСТРЕЧА', sum);
-        recordArcBeat('dialogue', `Встреча с ${def.npc}`, dlg.cause || def.role, 'Отказано во встрече', 'Беседа');
+        recordArcBeat('dialogue', `${def.npc}`, '', 'Отложено', 'Беседа');
         state.activeDialogue = null;
-        setBubble(def.npc, sum, '', true);
+        setBubble(def.npc, ref.speech || 'Понял. Вернёмся к этому, когда освободишься.', '', true, roleShort || '', { outcomeText: sum, outcomeTone: 'bad', accentColor: sp.accent });
         playSfx('reject');
         setSpeed(state._prevSpeed || 1);
         renderHUD();
@@ -3607,24 +4911,30 @@
         saveState();
         return;
       }
-      const rawText = typeof node.npcText === 'function' ? node.npcText(state, dlg) : node.npcText;
-      const parts = splitSpeechTwoParts(rawText);
-      const curPartIdx = Math.min(dlg.partIdx || 0, parts.length - 1);
-      const turnNum = Math.min(2, Math.floor((dlg.history || []).length / 2) + 1);
-      const statusTxt = parts.length > 1 ? `Реплика ${turnNum}/2 · ${curPartIdx + 1}/2` : `Реплика ${turnNum}/2`;
+      const lineList = resolveDialogueLines(node, charIdForTag);
+      const curPartIdx = Math.min(dlg.partIdx || 0, lineList.length - 1);
+      const curLine = lineList[curPartIdx] || { speaker: charIdForTag, text: '' };
+      const sp = makeSpeakerMeta(curLine.speaker, def.npc);
+      const turnNum = Math.floor((dlg.history || []).length / 2) + 1;
+      const statusParts = [];
+      if (def.cross && sp.role) statusParts.push(sp.role);
+      else if (bond) statusParts.push(bond.visibleLabel);
+      else if (roleShort) statusParts.push(roleShort);
+      statusParts.push(lineList.length > 1 ? `Шаг ${turnNum} · ${curPartIdx + 1}/${lineList.length}` : `Шаг ${turnNum}`);
 
-      if (parts.length > 1 && curPartIdx === 0) {
+      if (lineList.length > 1 && curPartIdx < lineList.length - 1) {
         setBubble(
-          def.npc,
-          parts[0],
-          `<button type="button" class="btn-mini" id="dlg-next-part">Читать дальше →</button>`,
+          sp.name,
+          curLine.text,
+          `<button type="button" class="btn-mini" id="dlg-next-part">Дальше →</button>`,
           true,
-          statusTxt
+          statusParts.join(' · '),
+          { accentColor: sp.accent }
         );
         const nextBtn = $('#dlg-next-part');
         if (nextBtn) nextBtn.addEventListener('click', () => {
           playSfx('action');
-          dlg.partIdx = 1;
+          dlg.partIdx = curPartIdx + 1;
           renderDialogueInBubble();
           saveState();
         });
@@ -3634,13 +4944,13 @@
       const actionsHtml = node.choices.map((c, idx) =>
         `<button type="button" class="btn-mini" data-dlg-opt="${idx}">${c.label}</button>`
       ).join('');
-      setBubble(def.npc, parts[curPartIdx], actionsHtml, true, statusTxt);
+      setBubble(sp.name, curLine.text, actionsHtml, true, statusParts.join(' · '), { accentColor: sp.accent });
 
       $('#bubble-actions').querySelectorAll('[data-dlg-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
           playSfx('action');
           const ch = node.choices[Number(btn.dataset.dlgOpt)];
-          dlg.history.push({ who: 'npc', text: parts.join(' ') });
+          dlg.history.push({ who: 'npc', text: lineList.map((l) => l.text).join(' ') });
           dlg.history.push({ who: 'me', text: ch.label });
           if (ch.delta) {
             Object.entries(ch.delta).forEach(([k, v]) => {
@@ -3648,6 +4958,10 @@
             });
           }
           if (ch.tag) dlg.tags.push(ch.tag);
+          if (ch.enqueueThread) {
+            const tPay = typeof ch.enqueueThread === 'function' ? ch.enqueueThread(state, dlg) : ch.enqueueThread;
+            if (tPay) enqueueStoryThread(tPay, getCharacterIdFromDlg(def));
+          }
 
           if (ch.next === '__resolve__' || !def.turns[ch.next]) {
             dlg.phase = 'resolve';
@@ -3667,46 +4981,74 @@
     if (dlg.phase === 'resolve') {
       const res = dlg.resolved || def.resolve(state, dlg);
       dlg.resolved = res;
-      const parts = splitSpeechTwoParts(res.speech || '');
-      const curPartIdx = Math.min(dlg.partIdx || 0, parts.length - 1);
-      const statusTxt = parts.length > 1 ? `Итог · ${curPartIdx + 1}/2` : 'Итог';
+      const lineList = resolveDialogueLines(res, charIdForTag);
+      const curPartIdx = Math.min(dlg.partIdx || 0, lineList.length - 1);
+      const curLine = lineList[curPartIdx] || { speaker: charIdForTag, text: '' };
+      const sp = makeSpeakerMeta(curLine.speaker, def.npc);
+      const statusTxt = lineList.length > 1 ? `Итог · ${curPartIdx + 1}/${lineList.length}` : 'Итог';
 
-      if (parts.length > 1 && curPartIdx === 0) {
+      if (lineList.length > 1 && curPartIdx < lineList.length - 1) {
         setBubble(
-          def.npc,
-          parts[0],
-          `<button type="button" class="btn-mini" id="dlg-next-part">Читать развязку →</button>`,
+          sp.name,
+          curLine.text,
+          `<button type="button" class="btn-mini" id="dlg-next-part">Дальше →</button>`,
           true,
-          statusTxt
+          statusTxt,
+          { accentColor: sp.accent }
         );
         const nextBtn = $('#dlg-next-part');
         if (nextBtn) nextBtn.addEventListener('click', () => {
           playSfx('action');
-          dlg.partIdx = 1;
+          dlg.partIdx = curPartIdx + 1;
           renderDialogueInBubble();
           saveState();
         });
         return;
       }
 
-      const fullEndText = res.summary ? `${parts[curPartIdx]} — ${res.summary}` : parts[curPartIdx];
       const actionsHtml = (res.choices || []).map((c, idx) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
-        const lbl = c.fx ? fxLabel(c.fx) : '';
-        return `<button type="button" class="btn-mini" data-dlg-fin="${idx}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.label}${lbl ? ` <span class="muted">(${lbl})</span>` : ''}</button>`;
+        return `<button type="button" class="btn-mini" data-dlg-fin="${idx}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.label}${cantAfford ? ' <span class="muted">(нет бюджета)</span>' : ''}</button>`;
       }).join('');
 
-      setBubble(def.npc, fullEndText, actionsHtml, true, statusTxt);
+      setBubble(
+        sp.name,
+        curLine.text,
+        actionsHtml,
+        true,
+        statusTxt,
+        {
+          outcomeText: res.summary || '',
+          outcomeTone: res.tone || 'mixed',
+          accentColor: sp.accent
+        }
+      );
 
       $('#bubble-actions').querySelectorAll('[data-dlg-fin]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const fin = res.choices[Number(btn.dataset.dlgFin)];
+          if (!def.repeatable && Array.isArray(state.seenDialogues) && !state.seenDialogues.includes(def.id)) {
+            state.seenDialogues.push(def.id);
+          }
           applyStoryFx(fin.fx, fin.setFlag, fin.clearFlag);
+          if (fin.enqueueThread) {
+            const tPay = typeof fin.enqueueThread === 'function' ? fin.enqueueThread(state, dlg, res) : fin.enqueueThread;
+            if (tPay) enqueueStoryThread(tPay, getCharacterIdFromDlg(def));
+          }
+          applyDialogueOutcomeToCharacter(def, dlg, res, fin, false);
           const logText = `${res.summary} Выбор: ${fin.label}`;
           addNews('ИТОГ БЕСЕДЫ', `${def.npc}: ${logText}`);
-          recordArcBeat('dialogue', `${def.npc}: ${res.summary}`, dlg.cause || def.role, fin.label, 'Беседа');
+          recordArcBeat('dialogue', `${def.npc}: ${res.summary}`, '', fin.label, def.cross ? 'Конфликт' : 'Беседа');
           state.activeDialogue = null;
-          setBubble(def.npc, `${res.summary} (${nick}: «${fin.label}»)`, '', true);
+          const tail = fin.deferredNote ? ` ${fin.deferredNote}` : '';
+          setBubble(
+            sp.name,
+            curLine.text,
+            '',
+            true,
+            bond ? bond.visibleLabel : '',
+            { outcomeText: `${res.summary}${tail}`, outcomeTone: res.tone || 'mixed', accentColor: sp.accent }
+          );
           playSfx(res.tone === 'bad' ? 'fail' : 'action');
           setSpeed(state._prevSpeed || 1);
           renderHUD();
@@ -5461,6 +6803,7 @@
         started: true
       };
       saveProfile(profile);
+      advanceStoryRunIndex();
       state = createInitialState(profile);
       saveState();
       $('#setup-modal').classList.add('hidden');
