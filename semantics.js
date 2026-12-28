@@ -1150,10 +1150,10 @@
     c.respect = Math.round(clampNum(b.respect, -10, 10));
     c.leverage = Math.round(clampNum(b.leverage, 0, 10));
     c.friction = Math.round(clampNum(b.resentment, 0, 10));
-    c.tension = Math.round(clampNum(b.resentment, 0, 10));
-    if (b.resentment >= 8 && b.warmth <= -4 && b.integrity <= -4) {
+    c.tension = Math.round(clampNum(typeof c.tension === 'number' ? (c.tension * 0.45 + b.resentment * 0.55) : b.resentment, 0, 10));
+    if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) {
       c.severed = true;
-    } else if (c.severed && b.warmth >= -1 && b.resentment <= 5) {
+    } else if (c.severed && c.trust >= -1 && c.friction <= 5) {
       c.severed = false;
     }
   }
@@ -1373,7 +1373,7 @@
       + (lens && typeof lens.integrity === 'number' ? lens.integrity : (base.integrity || 0))
       + (lens && typeof lens.respect === 'number' ? lens.respect : (base.respect || 0))) >= 0;
     const epWeight = Number((mult * stakes).toFixed(2));
-    if (epWeight >= 0.45 && c.met) {
+    if ((epWeight >= 0.45 || ctx.isDirect) && c.met) {
       // Устаревание старых эпизодов (мягкое затухание, high-stakes остаются как шрам)
       c.episodes.forEach((e) => {
         const floor = e.stakes === 'high' ? 0.45 : 0.15;
@@ -1397,7 +1397,7 @@
 
     // Проверка противоречий (слово ≠ дело) только при значимом (прямом) эпизоде,
     // чтобы далёкий слух не «сжигал» одноразовое противоречие без эффекта на убеждения.
-    if (mult >= 0.7) {
+    if (mult >= 0.7 || ctx.isDirect) {
       const contrs = checkContradictions(charId, c);
       if (contrs.length > 0) {
         contrs.forEach((hit) => {
@@ -1406,10 +1406,21 @@
             else c.beliefs[ax] = clampNum(c.beliefs[ax] + d * 0.55, -10, 10);
           });
         });
+        if (ctx.preserveDirectStats) {
+          c.trust = clampNum(c.trust - 1, -10, 10);
+          c.friction = clampNum((c.friction || 0) + 1, 0, 10);
+          c.tension = clampNum((c.tension || 0) + 1, 0, 10);
+        }
       }
     }
 
-    syncLegacyFromBeliefs(c);
+    if (!ctx.preserveDirectStats) {
+      syncLegacyFromBeliefs(c);
+    } else if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) {
+      c.severed = true;
+    } else if (c.severed && c.trust >= -1 && c.friction <= 5) {
+      c.severed = false;
+    }
     resolveCharacterAttractor(charId, c, state);
     return { interpretation, isPositive, weight: epWeight };
   }
@@ -1439,7 +1450,8 @@
     const stakes = typeof ctx.stakes === 'number' ? ctx.stakes : computeStakes(state);
 
     if (primaryCharId && chars[primaryCharId]) {
-      const r = applyActToCharacter(primaryCharId, chars[primaryCharId], actId, { ...ctx, stakes, via: 'direct' }, state, 1.0);
+      const directMult = ctx.preserveDirectStats ? 0.35 : 1.0;
+      const r = applyActToCharacter(primaryCharId, chars[primaryCharId], actId, { ...ctx, stakes, via: 'direct', isDirect: true }, state, directMult);
       if (r) results.push({ charId: primaryCharId, ...r });
       // Социальное распространение: другие встреченные герои сами интерпретируют слух
       if (!ctx.skipSocial) {
@@ -1449,7 +1461,7 @@
           if (exclude.includes(targetId)) return;
           const tc = chars[targetId];
           if (!tc || !tc.met) return;
-          const r2 = applyActToCharacter(targetId, tc, actId, { ...ctx, stakes, via: primaryCharId }, state, strength * 0.55);
+          const r2 = applyActToCharacter(targetId, tc, actId, { ...ctx, preserveDirectStats: false, stakes, via: primaryCharId }, state, strength * 0.55);
           if (r2) results.push({ charId: targetId, ...r2 });
         });
       }
@@ -1582,6 +1594,160 @@
     };
   }
 
+  function resolveSemanticRole(charId, c, state, fallbackRole = '') {
+    const flags = new Set((state && Array.isArray(state.flags)) ? state.flags : []);
+    if (!c || !c.met) return fallbackRole || 'Контакт';
+    const b = c.beliefs || {};
+    const warmth = typeof b.warmth === 'number' ? b.warmth : (c.trust || 0);
+    const respect = typeof b.respect === 'number' ? b.respect : (c.respect || 0);
+    const leverage = typeof b.leverage === 'number' ? b.leverage : (c.leverage || 0);
+    const friction = typeof c.friction === 'number' ? c.friction : (c.tension || 0);
+    const resentment = typeof b.resentment === 'number' ? b.resentment : 0;
+    const integrity = typeof b.integrity === 'number' ? b.integrity : 0;
+    const att = resolveCharacterAttractor(charId, c, state);
+    const arc = c.arc || 0;
+    const deep = arc >= 2 || (c.talkedCount || 0) >= 2;
+    const cashLow = Boolean(state && (state.cash || 0) < 600000);
+    const qualityHigh = Boolean(state && (state.quality || 0) >= 82);
+
+    if (charId === 'factory_boss') {
+      if (flags.has('buzzer_blacklisted') || c.severed) return 'Бывший цех · закрыт';
+      if (flags.has('buzzer_master_line')) return 'Мастер авторской линии';
+      if (flags.has('buzzer_split')) return 'Отколовшийся технолог';
+      if (flags.has('buzzer_legacy') && warmth >= 2) return 'Наставник и хранитель рулона';
+      if (att.id === 'friend' || (warmth >= 4 && respect >= 3)) return 'Старший по цеху · свой человек';
+      if (att.id === 'mentor' || (deep && respect >= 2 && warmth >= 1)) return 'Наставник у раскроя';
+      if (friction >= 5 || resentment >= 4) return 'Жёсткий подрядчик';
+      return fallbackRole || 'Технолог цеха';
+    }
+    if (charId === 'reseller_broker') {
+      if (c.severed || flags.has('slackjaw_enemy')) return 'Враждебный перекуп';
+      if (flags.has('slackjaw_syndicate')) return 'Союзник по вторичке';
+      if (att.id === 'using_you' || (leverage >= 3 && warmth < 1)) return 'Делец с рычагом';
+      if (warmth >= 3 && respect >= 2) return 'Куратор вторичного рынка';
+      if (friction >= 4 || resentment >= 3) return 'Опасный спекулянт';
+      if (cashLow && leverage >= 2) return 'Ростовщик из чатов';
+      return fallbackRole || 'Серый байер';
+    }
+    if (charId === 'media_editor') {
+      if (c.severed) return 'Закрытый критик';
+      if (flags.has('editor_ally') && warmth >= 2) return 'Свой человек в прессе';
+      if (att.id === 'friend' || (warmth >= 4 && integrity >= 2)) return 'Летописец бренда';
+      if (friction >= 5 || resentment >= 3) return 'Недружелюбный критик';
+      if (respect >= 3 && warmth <= 0) return 'Принципиальный обозреватель';
+      if (deep && warmth >= 1) return 'Редактор-союзник';
+      return fallbackRole || 'Редактор медиа';
+    }
+    if (charId === 'lead_designer') {
+      if (flags.has('piero_departed') || c.severed) return 'Бывший дизайнер студии';
+      if (flags.has('piero_colead')) return 'Соавтор · совладелец идеи';
+      if (flags.has('piero_partner') || (deep && warmth >= 3 && respect >= 2)) return 'Соавтор силуэта';
+      if (flags.has('piero_burnout_scar') || friction >= 5) return 'Выгоревший дизайнер';
+      if (att.id === 'friend') return 'Правая рука в студии';
+      if (qualityHigh && warmth >= 1) return 'Ведущий мастер кроя';
+      return fallbackRole || 'Старший дизайнер';
+    }
+    if (charId === 'angel_shark') {
+      if (c.severed) return 'Отклонённый инвестор';
+      if (flags.has('invested') && leverage >= 4) return 'Контролирующий кредитор';
+      if (flags.has('invested') && warmth >= 2) return 'Финансовый партнёр';
+      if (flags.has('invested')) return 'Инвестор с долей';
+      if (att.id === 'using_you' || leverage >= 3) return 'Хищный переговорщик';
+      if (respect >= 3 && warmth >= 1) return 'Стратегический покровитель';
+      return fallbackRole || 'Инвест-партнёр';
+    }
+    if (charId === 'community_admin') {
+      if (c.severed) return 'Лидер отвернувшегося чата';
+      if (warmth >= 4 && respect >= 2) return 'Опора комьюнити';
+      if (att.id === 'friend' || (integrity >= 3 && warmth >= 2)) return 'Хранитель ядра';
+      if (friction >= 5 || resentment >= 3) return 'Скептичный модератор';
+      if (deep && warmth >= 1) return 'Связной с аудиторией';
+      return fallbackRole || 'Голос чата';
+    }
+    if (charId === 'courier_captain') {
+      if (c.severed) return 'Бывший старший курьер';
+      if (warmth >= 4 && respect >= 2) return 'Свой на дороге';
+      if (friction >= 5 || resentment >= 3) return 'Уставший логист';
+      if (deep && integrity >= 2) return 'Проверенный тыл доставки';
+      return fallbackRole || 'Старший курьер';
+    }
+    if (charId === 'copycat_rival') {
+      if (c.severed || c.betrayed) return 'Старый враг по цеху';
+      if (flags.has('copycat_war')) return 'Личный конкурент';
+      if (flags.has('rival_outplayed')) return 'Обыгранный конкурент';
+      if (warmth >= 4 && respect >= 2) return 'Бывший соперник · свой';
+      if (warmth >= 2 && respect >= 1) return 'Партнёр из прошлого';
+      if (respect >= 2 && warmth <= 0) return 'Зеркальный соперник';
+      if (friction >= 4 || resentment >= 3) return 'Охотник за эскизами';
+      return fallbackRole || 'Конкурент из прошлого';
+    }
+    if (charId === 'shenzhen_agent') {
+      if (c.severed) return 'Закрытый канал в Китае';
+      if (att.id === 'using_you' || leverage >= 3) return 'Дорогой посредник';
+      if (warmth >= 3 && respect >= 2) return 'Надёжный мост в Шэньчжэнь';
+      if (friction >= 4) return 'Рискованный агент OEM';
+      if (state && state.factoryId === 'china_oem' && warmth >= 1) return 'Рабочий агент фабрики';
+      return fallbackRole || 'Агент · Китай';
+    }
+    if (charId === 'gallery_curator') {
+      if (c.severed) return 'Закрытая дверь галереи';
+      if (warmth >= 4 && respect >= 3) return 'Покровитель экспозиции';
+      if (respect >= 3 && warmth >= 1) return 'Куратор твоей линии';
+      if (friction >= 4 || resentment >= 3) return 'Холодный арбитр вкуса';
+      if (att.id === 'mentor') return 'Наставник по форме';
+      return fallbackRole || 'Куратор галереи';
+    }
+    return fallbackRole || 'Контакт';
+  }
+
+  function resolveSemanticStanceLabel(charId, c, state, baseStance) {
+    if (!c || !c.met || !baseStance) return baseStance;
+    const b = c.beliefs || {};
+    const warmth = typeof b.warmth === 'number' ? b.warmth : (c.trust || 0);
+    const respect = typeof b.respect === 'number' ? b.respect : (c.respect || 0);
+    const friction = typeof c.friction === 'number' ? c.friction : (c.tension || 0);
+    const leverage = typeof b.leverage === 'number' ? b.leverage : (c.leverage || 0);
+    const broken = c.promisesBroken || 0;
+    const kept = c.promisesKept || 0;
+    const hasContr = Array.isArray(c.contradictions) && c.contradictions.length > 0;
+    const topNeg = pickTopEpisode(c, false);
+    const profile = CHARACTER_SEMANTICS[charId];
+    const nature = (profile && profile.nature) || '';
+
+    let visibleLabel = baseStance.visibleLabel;
+    if (baseStance.id === 'severed') {
+      visibleLabel = c.betrayed ? 'Разрыв после удара' : 'Разрыв';
+    } else if (baseStance.id === 'traitor') {
+      visibleLabel = c.exposed || c.betrayed ? 'Удар в спину' : 'Ведёт двойную игру';
+    } else if (baseStance.id === 'using_you') {
+      visibleLabel = c.exposed || (c.revealed || []).length >= 2
+        ? 'Держит на крючке'
+        : (leverage >= 4 ? 'Тянет выгоду' : 'Улыбается с расчётом');
+    } else if (baseStance.id === 'friend') {
+      visibleLabel = kept >= 2 ? 'Проверенный тыл' : 'Свой человек';
+    } else if (baseStance.id === 'mentor') {
+      visibleLabel = respect >= 4 ? 'Старший наставник' : 'Ведёт по ремеслу';
+    } else if (baseStance.id === 'rival') {
+      visibleLabel = friction >= 5 ? 'Жёсткий визави' : (nature === 'rival_mirror' ? 'Холодный конкурент' : 'Честный оппонент');
+    } else if (baseStance.id === 'ally') {
+      if (hasContr) visibleLabel = 'Союзник с вопросами';
+      else if (kept >= 2) visibleLabel = 'Надёжный партнёр';
+      else if (warmth >= 4) visibleLabel = 'Тёплый союзник';
+      else visibleLabel = 'Тихий сторонник';
+    } else if (baseStance.id === 'wary') {
+      if (broken > kept && broken >= 1) visibleLabel = 'После сорванного слова';
+      else if (hasContr) visibleLabel = 'Сомневается в тебе';
+      else if (topNeg && topNeg.weight >= 1.1) visibleLabel = 'Запомнил обиду';
+      else if (friction >= 5) visibleLabel = 'На грани разрыва';
+      else if ((c.talkedCount || 0) <= 1 && friction <= 1 && warmth >= -1) visibleLabel = 'Присматривается';
+      else visibleLabel = 'Держит дистанцию';
+    } else if (baseStance.id === 'partner') {
+      visibleLabel = respect >= 3 ? 'Деловой расчёт' : 'Ровный нейтралитет';
+    }
+
+    return { ...baseStance, label: visibleLabel, visibleLabel };
+  }
+
   global.SOLUTIONS_SEMANTICS = {
     SEMANTIC_ACTS,
     CHARACTER_SEMANTICS,
@@ -1595,6 +1761,8 @@
     composeSemanticEcho,
     composeSemanticOpening,
     getCharacterPerceptionSummary,
-    checkContradictions
+    checkContradictions,
+    resolveSemanticRole,
+    resolveSemanticStanceLabel
   };
 })(typeof window !== 'undefined' ? window : globalThis);

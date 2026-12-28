@@ -48,7 +48,7 @@ jobs:
         run: |
           rm -rf /tmp/cap-build
           mkdir -p /tmp/cap-build/www
-          cp index.html style.css data.js engine.js mascot.js sound.js snow.js ny-decor.js install-widget.js manifest.webmanifest /tmp/cap-build/www/
+          cp index.html style.css data.js semantics.js engine.js mascot.js sound.js snow.js ny-decor.js install-widget.js manifest.webmanifest /tmp/cap-build/www/
           cp -r assets vendor /tmp/cap-build/www/
 
           python3 - <<'PY'

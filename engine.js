@@ -85,6 +85,8 @@
       recentDialogueChars: [],
       lastDialogueById: {},
       characterRipples: [],
+      consequenceOverlayCount: 0,
+      consequenceDomains: [],
       restIdleTicks: 0,
       logisticsDeliveryTicks: 0,
       coldHypeIdleTicks: 0,
@@ -118,6 +120,8 @@
     if (!Array.isArray(st.pendingThreads)) st.pendingThreads = [];
     if (!Array.isArray(st.resolvedThreads)) st.resolvedThreads = [];
     if (!Array.isArray(st.characterRipples)) st.characterRipples = [];
+    if (typeof st.consequenceOverlayCount !== 'number') st.consequenceOverlayCount = 0;
+    if (!Array.isArray(st.consequenceDomains)) st.consequenceDomains = [];
     if (typeof st.beatsSinceEvent !== 'number') st.beatsSinceEvent = 0;
     if (typeof st.beatsSinceDialogue !== 'number') st.beatsSinceDialogue = 0;
     if (typeof st.totalSemanticBeats !== 'number') st.totalSemanticBeats = 0;
@@ -565,8 +569,29 @@
     return { id: 'wary', label: 'Присматривается', visibleLabel: 'Присматривается', cls: '' };
   }
 
+  function isRunLocked(s = state) {
+    return Boolean(
+      s.gameOver
+      || s.seasonEnded
+      || (s.activeEvent && s.activeEvent.id === 'ev_season_finale')
+    );
+  }
+
   function getCharacterBond(c, charId = null) {
-    return computeCharacterStance(charId, c, state);
+    const base = computeCharacterStance(charId, c, state);
+    const SEM = window.SOLUTIONS_SEMANTICS;
+    if (SEM && typeof SEM.resolveSemanticStanceLabel === 'function') {
+      return SEM.resolveSemanticStanceLabel(charId, c, state, base);
+    }
+    return base;
+  }
+
+  function getAdaptiveCharacterRole(charId, c, fallbackRole = '') {
+    const SEM = window.SOLUTIONS_SEMANTICS;
+    if (SEM && typeof SEM.resolveSemanticRole === 'function') {
+      return SEM.resolveSemanticRole(charId, c, state, fallbackRole);
+    }
+    return fallbackRole;
   }
 
   function revealNextCharacterLayer(c, cDef, preferredText = null, forceEvenSevered = false) {
@@ -663,6 +688,9 @@
       const beatsElapsed = (st.totalSemanticBeats || 0) - (thr.createdBeat || 0);
       const resDef = thr.resolverId ? resolvers[thr.resolverId] : null;
       if (!resDef) {
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[story] missing threadResolver:', thr.resolverId, thr.id);
+        }
         continue;
       }
       let ready = false;
@@ -730,7 +758,7 @@
         if (out.promiseResult === 'kept') c.promisesKept = (c.promisesKept || 0) + 1;
         if (out.promiseResult === 'broken') c.promisesBroken = (c.promisesBroken || 0) + 1;
         if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) c.severed = true;
-        else if (c.severed && c.trust >= -1) c.severed = false;
+        else if (c.severed && c.trust >= -1 && c.friction <= 5) c.severed = false;
         c.lastOutcome = out.tone || 'mixed';
         c.lastSummary = out.summary || thr.title;
         c.memory.unshift(out.summary || thr.title);
@@ -753,9 +781,20 @@
       if (!state.activeEvent && !state.activeDialogue && state.botAttackTicks === 0) {
         const bubbleText = out.speech || out.summary || newsText;
         const lockMs = Math.max(6800, Math.min(11500, String(bubbleText).length * 55));
-        const originStatus = thr.title ? `Отклик · ${thr.title}` : 'Отклик';
+        const dayHint = typeof thr.createdDay === 'number' && thr.createdDay < state.day
+          ? `день ${thr.createdDay}`
+          : '';
+        const originStatus = thr.title
+          ? (dayHint ? `Отклик (${dayHint}) · ${thr.title}` : `Отклик · ${thr.title}`)
+          : (dayHint ? `Отклик (${dayHint})` : 'Отклик');
+        const originPrefix = (thr.title && dayHint)
+          ? `Помнишь разговор (${dayHint}: «${thr.title}»)? `
+          : (thr.title ? `Помнишь «${thr.title}»? ` : '');
+        const outcomeWithContext = out.summary && out.speech && out.summary !== out.speech
+          ? `${originPrefix}${out.summary}`
+          : (originPrefix ? `${originPrefix}${out.summary || ''}` : '');
         setBubble(whoName, bubbleText, '', true, originStatus, {
-          outcomeText: out.summary && out.speech && out.summary !== out.speech ? out.summary : '',
+          outcomeText: outcomeWithContext,
           outcomeTone: out.tone || 'mixed',
           lockReadMs: lockMs,
           accentColor: (thr.charId && cDefs[thr.charId]?.accent) || ''
@@ -788,14 +827,17 @@
       c.refusedCount = (c.refusedCount || 0) + 1;
       const refTrust = (def.refuse && typeof def.refuse.trustDelta === 'number') ? def.refuse.trustDelta : -1;
       const refTension = (def.refuse && typeof def.refuse.tensionDelta === 'number') ? def.refuse.tensionDelta : 1;
+      const refRespect = (def.refuse && typeof def.refuse.respectDelta === 'number')
+        ? def.refuse.respectDelta
+        : (c.met || refTrust < 0 ? -1 : 0);
       c.trust = Math.max(-10, Math.min(10, c.trust + refTrust));
-      c.respect = Math.max(-10, Math.min(10, (c.respect || 0) - 1));
-      c.friction = Math.max(0, Math.min(10, (c.friction || 0) + Math.max(1, refTension)));
+      c.respect = Math.max(-10, Math.min(10, (c.respect || 0) + refRespect));
+      c.friction = Math.max(0, Math.min(10, (c.friction || 0) + (c.met ? Math.max(1, refTension) : Math.max(0, refTension))));
       c.tension = Math.max(0, Math.min(10, c.tension + refTension));
       if (c.beliefs) {
         c.beliefs.warmth = Math.max(-10, Math.min(10, c.beliefs.warmth + refTrust * 0.6));
-        c.beliefs.respect = Math.max(-10, Math.min(10, c.beliefs.respect - 0.6));
-        c.beliefs.resentment = Math.max(0, Math.min(10, c.beliefs.resentment + Math.max(1, refTension) * 0.6));
+        if (refRespect !== 0) c.beliefs.respect = Math.max(-10, Math.min(10, c.beliefs.respect + refRespect * 0.6));
+        c.beliefs.resentment = Math.max(0, Math.min(10, c.beliefs.resentment + (c.met ? Math.max(1, refTension) : Math.max(0, refTension)) * 0.6));
       }
       c.lastOutcome = 'refused';
       c.lastSummary = (c.talkedCount || 0) === 0 ? 'Ты отложил первую встречу' : 'Ты отложил разговор';
@@ -855,13 +897,14 @@
       c.memory.unshift(note);
     }
     if (c.trust <= -5 || (c.friction >= 8 && c.trust <= -2)) c.severed = true;
-    else if (c.severed && c.trust >= -1) c.severed = false;
+    else if (c.severed && c.trust >= -1 && c.friction <= 5) c.severed = false;
     if (c.memory.length > 6) c.memory.length = 6;
 
     // Постепенное раскрытие: максимум 1 новый слой за разговор (и только если связь не оборвана)
+    const preferredReveal = def.revealText || (def.revealKey && cDef.secrets && cDef.secrets[def.revealKey]) || null;
     if (!refused && !def.deferReveal) {
-      revealNextCharacterLayer(c, cDef, def.revealText || null, false);
-    } else if (refused && c.revealStage === 0) {
+      revealNextCharacterLayer(c, cDef, preferredReveal, false);
+    } else if (refused && c.met && c.revealStage === 0) {
       revealNextCharacterLayer(c, cDef, null, true);
     }
 
@@ -890,7 +933,7 @@
       if (d2.betrayed) c2.betrayed = true;
       if (d2.exposed) c2.exposed = true;
       if (c2.trust <= -5 || (c2.friction >= 8 && c2.trust <= -2)) c2.severed = true;
-      else if (c2.severed && c2.trust >= -1) c2.severed = false;
+      else if (c2.severed && c2.trust >= -1 && c2.friction <= 5) c2.severed = false;
       const note2 = (res && res.char2Note) || (fin && fin.label ? `перекрёсток: ${fin.label}` : 'перекрёсток');
       c2.lastSummary = note2;
       c2.memory.unshift(note2);
@@ -908,7 +951,8 @@
         SEM.registerSemanticAct(state, actId, {
           summary: (res && res.summary) || (fin && fin.label) || '',
           excludeCharIds,
-          skipSocial
+          skipSocial,
+          preserveDirectStats: true
         }, charId);
       });
     }
@@ -940,14 +984,16 @@
           if (pc.memory.length > 6) pc.memory.length = 6;
         }
         if (pc.trust <= -5 || (pc.friction >= 8 && pc.trust <= -2)) pc.severed = true;
-        else if (pc.severed && pc.trust >= -1) pc.severed = false;
+        else if (pc.severed && pc.trust >= -1 && pc.friction <= 5) pc.severed = false;
       }
     }
 
     // Социальный отклик: о твоих выборах узнают и другие персонажи (только если это не тихий сговор и не отказ от первой встречи)
-    if (!(res && res.quiet) && !(refused && !c.met)) {
-      const rippleTone = refused ? 'bad' : ((res && res.tone) || 'mixed');
-      applyCharacterRipples(charId, rippleTone, cDef.name || def.npc);
+    if (!(res && res.quiet) && !(res && res.noRipple) && !(refused && !c.met)) {
+      const rippleTone = refused ? 'bad' : ((res && res.rippleTone) || (res && res.tone) || 'mixed');
+      if (rippleTone === 'good' || rippleTone === 'bad') {
+        applyCharacterRipples(charId, rippleTone, cDef.name || def.npc);
+      }
     }
   }
 
@@ -979,8 +1025,8 @@
     if (f.has('courier_strike')) out.push({ label: 'Забастовка курьеров', fx: '−25% доставка', tone: 'bad' });
     if (f.has('rival_outplayed')) out.push({ label: 'Сорванный клон', fx: '+5% спрос', tone: 'good' });
     if (f.has('trademark_dispute')) out.push({ label: 'Спор за знак', fx: '−6% спрос', tone: 'bad' });
-    if (f.has('shenzhen_direct')) out.push({ label: 'Прямой канал Sokolov', fx: '+3% качество в Китае', tone: 'good' });
-    if (f.has('sokolov_corridor')) out.push({ label: 'Коридор Sokolov', fx: '+15% доставка в Китае', tone: 'good' });
+    if (f.has('shenzhen_direct')) out.push({ label: 'Прямой канал Sokolova', fx: '+3% качество в Китае', tone: 'good' });
+    if (f.has('sokolov_corridor')) out.push({ label: 'Коридор Sokolova', fx: '+15% доставка в Китае', tone: 'good' });
     if (f.has('customs_hold')) out.push({ label: 'Таможенный стоп', fx: '−15% доставка и −2% кач. в Китае', tone: 'bad' });
     if (f.has('gallery_patron')) out.push({ label: 'Покровительство Delilah', fx: '+7% спрос · +2% качество', tone: 'good' });
     if (f.has('delilah_archive')) out.push({ label: 'Вещь в архиве Delilah', fx: '+5% спрос · культ-эффект', tone: 'good' });
@@ -1010,7 +1056,7 @@
     if (f.has('daud_exodus')) out.push({ label: 'Уход курьеров', fx: '−20% доставка', tone: 'bad' });
     if (f.has('havelock_merged')) out.push({ label: 'Альянс с Havelock', fx: '+6% спрос · +3% качество', tone: 'good' });
     if (f.has('havelock_court_war')) out.push({ label: 'Судебная война с Havelock', fx: '−7% спрос · +5% расходы', tone: 'bad' });
-    if (f.has('sokolov_co_brand')) out.push({ label: 'Капсула с Sokolov', fx: '+5% качество в Китае · +6% спрос', tone: 'good' });
+    if (f.has('sokolov_co_brand')) out.push({ label: 'Капсула с Sokolova', fx: '+5% качество в Китае · +6% спрос', tone: 'good' });
     if (f.has('sokolov_embargo')) out.push({ label: 'Эмбарго южного канала', fx: '−20% доставка в Китае', tone: 'bad' });
     if (f.has('delilah_biennale')) out.push({ label: 'Биеннале Delilah', fx: '+9% спрос · +4% качество', tone: 'good' });
     if (f.has('delilah_exile')) out.push({ label: 'Изгнание из арт-круга', fx: '−6% спрос', tone: 'bad' });
@@ -1279,7 +1325,7 @@
       out.burnoutMult *= clampVal(1 - (b * 0.025 * fatigueAmp), 0.78, 1.25);
     }
 
-    // Sokolov: качество фурнитуры и пропускная способность в Китае
+    // Sokolova: качество фурнитуры и пропускная способность в Китае
     const sok = chars.shenzhen_agent;
     if (sok && (sok.talkedCount || 0) >= 1 && s.factoryId === 'china_oem') {
       const b = bondScore(sok);
@@ -2295,7 +2341,7 @@
     if (s.flags.includes('samuel_schism')) { branchMult *= 0.91; branchParts.push('раскол фан-базы'); }
     if (s.flags.includes('havelock_merged')) { branchMult *= 1.06; branchParts.push('альянс с Havelock'); }
     if (s.flags.includes('havelock_court_war')) { branchMult *= 0.93; branchParts.push('суд с Havelock'); }
-    if (s.flags.includes('sokolov_co_brand')) { branchMult *= 1.06; branchParts.push('капсула Sokolov'); }
+    if (s.flags.includes('sokolov_co_brand')) { branchMult *= 1.06; branchParts.push('капсула Sokolova'); }
     if (s.flags.includes('delilah_biennale')) { branchMult *= 1.09; branchParts.push('биеннале Delilah'); }
     if (s.flags.includes('delilah_exile')) { branchMult *= 0.94; branchParts.push('отказ арт-круга'); }
     if (s.flags.includes('cross_press_shield')) { branchMult *= 1.07; branchParts.push('щит прессы'); }
@@ -2775,7 +2821,7 @@
   }
 
   function performAction(actionId) {
-    if (state.gameOver) return false;
+    if (isRunLocked()) return false;
     const act = CFG.actions[actionId];
     if (!act) return false;
     if (act.cooldownDays) {
@@ -3053,7 +3099,11 @@
     const fac = getFactory();
     const logis = getLogistics();
     const targetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    $('#hud-day').textContent = `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
+    const overtime = state.overtimeDays || 0;
+    const effectiveLimit = targetDays + overtime;
+    $('#hud-day').textContent = overtime > 0
+      ? `День ${String(state.day).padStart(2, '0')} / ${effectiveLimit} (+${overtime})`
+      : `День ${String(state.day).padStart(2, '0')} / ${targetDays}`;
     setStatText('#hud-cash', fmtMoney(state.cash));
     setStatText('#hud-hype', `${state.hype}%`);
     setStatText('#hud-quality', `${state.quality}%`);
@@ -3197,8 +3247,11 @@
       const unitCost = Math.round(prod.unitCost * fac.costMult * fmt.costMult);
       const upfrontCost = Math.round(unitCost * draftQtyClamped * fmt.upfrontMult) + (fmt.launchFee || 0);
       const dropsFull = activeDrops().length >= CFG.limits.maxActiveDrops;
-      btn.disabled = state.gameOver || state.crafting || dropsFull || state.cash < upfrontCost;
-      btn.innerHTML = dropsFull
+      const locked = isRunLocked();
+      btn.disabled = locked || state.crafting || dropsFull || state.cash < upfrontCost;
+      btn.innerHTML = locked
+        ? 'Сезон закрыт'
+        : dropsFull
         ? 'Витрина заполнена (2 дропа)'
         : state.crafting
           ? `Отшив (${Math.round(state.craftProgress)}%)`
@@ -3208,10 +3261,11 @@
       renderHubDrawer($('#drawer-body'));
     } else if (state.activeDrawer === 'team') {
       const acts = CFG.actions;
-      if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < acts.hire.cost;
+      const locked = isRunLocked();
+      if ($('#d-hire')) $('#d-hire').disabled = locked || state.cash < acts.hire.cost;
       if ($('#d-audit')) {
         const auditCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.audit) || 0) - state.day);
-        $('#d-audit').disabled = state.gameOver || state.cash < acts.audit.cost || auditCd > 0;
+        $('#d-audit').disabled = locked || state.cash < acts.audit.cost || auditCd > 0;
         const auditLabel = $('#d-audit').querySelector('span:first-child');
         if (auditLabel) {
           auditLabel.innerHTML = auditCd > 0
@@ -3221,7 +3275,7 @@
       }
       if ($('#d-rest')) {
         const restCd = Math.max(0, ((state.actionCooldowns && state.actionCooldowns.rest) || 0) - state.day);
-        $('#d-rest').disabled = state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0;
+        $('#d-rest').disabled = locked || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0;
         const restLabel = $('#d-rest').querySelector('span:first-child');
         if (restLabel) {
           restLabel.innerHTML = restCd > 0
@@ -3233,7 +3287,7 @@
       if (b2b) {
         const cd = Math.max(0, state.b2bCooldownUntilDay - state.day);
         const blocked = b2bBlocked(state);
-        b2b.disabled = state.gameOver || state.crafting || cd > 0 || blocked;
+        b2b.disabled = locked || state.crafting || cd > 0 || blocked;
         const labelEl = b2b.querySelector('span:first-child');
         if (labelEl) {
           labelEl.textContent = blocked
@@ -3245,23 +3299,25 @@
       }
     } else if (state.activeDrawer === 'logistics') {
       const acts = CFG.actions;
-      if ($('#d-moped')) $('#d-moped').disabled = state.gameOver || state.cash < acts.moped.cost;
-      if ($('#d-turbo')) $('#d-turbo').disabled = state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost;
+      const locked = isRunLocked();
+      if ($('#d-moped')) $('#d-moped').disabled = locked || state.cash < acts.moped.cost;
+      if ($('#d-turbo')) $('#d-turbo').disabled = locked || state.deliveryQueue === 0 || state.cash < acts.turbo.cost;
     } else if (state.activeDrawer === 'community') {
       const acts = CFG.actions;
+      const locked = isRunLocked();
       const cds = state.actionCooldowns || {};
       const huntCd = Math.max(0, (cds.hunt || 0) - state.day);
       const collabCd = Math.max(0, (cds.collab || 0) - state.day);
       if ($('#d-hunt')) {
-        $('#d-hunt').disabled = state.gameOver || state.cash < acts.hunt.cost || huntCd > 0;
+        $('#d-hunt').disabled = locked || state.cash < acts.hunt.cost || huntCd > 0;
         const huntLabel = $('#d-hunt').querySelector('span:first-child');
         if (huntLabel) {
           huntLabel.innerHTML = `${acts.hunt.label} (<span class="fx-bad">${fmtShort(acts.hunt.cost)}</span>)${huntCd > 0 ? ` · кулдаун ${huntCd} дн.` : ''}`;
         }
       }
-      if ($('#d-shield')) $('#d-shield').disabled = state.gameOver || state.botShield || state.cash < acts.shield.cost;
+      if ($('#d-shield')) $('#d-shield').disabled = locked || state.botShield || state.cash < acts.shield.cost;
       if ($('#d-collab')) {
-        $('#d-collab').disabled = state.gameOver || state.cash < acts.collab.cost || collabCd > 0;
+        $('#d-collab').disabled = locked || state.cash < acts.collab.cost || collabCd > 0;
         const collabLabel = $('#d-collab').querySelector('span:first-child');
         if (collabLabel) {
           collabLabel.innerHTML = `${acts.collab.label} (<span class="fx-bad">${fmtShort(acts.collab.cost)}</span>)${collabCd > 0 ? ` · кулдаун ${collabCd} дн.` : ''}`;
@@ -3417,7 +3473,7 @@
 
       const calcDropMetrics = () => {
         const d = computeDropDraft(state, prod, fmt, fac, state.draftQty, state.draftPrice);
-        const disabled = state.gameOver || state.crafting || dropsFull || state.cash < d.upfrontCost;
+        const disabled = isRunLocked() || state.crafting || dropsFull || state.cash < d.upfrontCost;
         const pr = CFG.pricing;
         const logis = getLogistics();
 
@@ -3555,6 +3611,7 @@
       });
 
       $('#d-launch').addEventListener('click', () => {
+        if (isRunLocked()) return;
         const cur = calcDropMetrics();
         if (cur.disabled) return;
         state.cash -= cur.upfrontCost;
@@ -3624,19 +3681,19 @@
           `).join('')}
         </div>
         <div class="hub-desc">${fac.desc}${state.factoryId === 'china_oem' && state.flags.includes('china_burned') ? ' <span class="fx-bad">(−4% качества после скандала с фурнитурой)</span>' : ''}</div>
-        <button id="d-hire" class="act-btn" ${state.gameOver || state.cash < acts.hire.cost ? 'disabled' : ''}>
+        <button id="d-hire" class="act-btn" ${isRunLocked() || state.cash < acts.hire.cost ? 'disabled' : ''}>
           <span>${acts.hire.label} (<span class="fx-bad">${fmtShort(acts.hire.cost)}</span>)</span>
           <span class="muted">${acts.hire.desc}</span>
         </button>
-        <button id="d-rest" class="act-btn" ${state.gameOver || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0 ? 'disabled' : ''}>
+        <button id="d-rest" class="act-btn" ${isRunLocked() || state.cash < acts.rest.cost || state.burnout < acts.rest.minBurnout || restCd > 0 ? 'disabled' : ''}>
           <span>${restCd > 0 ? `${acts.rest.label} (кулдаун ${restCd} дн.)` : `${acts.rest.label} (<span class="fx-bad">${fmtShort(acts.rest.cost)}</span>)`}</span>
           <span class="muted">${acts.rest.desc}</span>
         </button>
-        <button id="d-audit" class="act-btn" ${state.gameOver || state.cash < acts.audit.cost || auditCd > 0 ? 'disabled' : ''}>
+        <button id="d-audit" class="act-btn" ${isRunLocked() || state.cash < acts.audit.cost || auditCd > 0 ? 'disabled' : ''}>
           <span>${auditCd > 0 ? `${acts.audit.label} (кулдаун ${auditCd} дн.)` : `${acts.audit.label} (<span class="fx-bad">${fmtShort(acts.audit.cost)}</span>)`}</span>
           <span class="muted">${acts.audit.desc}</span>
         </button>
-        <button id="d-b2b" class="act-btn" ${state.gameOver || state.crafting || cd > 0 || b2bBlockedNow ? 'disabled' : ''}>
+        <button id="d-b2b" class="act-btn" ${isRunLocked() || state.crafting || cd > 0 || b2bBlockedNow ? 'disabled' : ''}>
           <span>${b2bBlockedNow ? 'ihavefabrics: чёрный список' : cd > 0 ? `Контракт ihavefabrics (ждать ${cd} дн.)` : `${acts.b2b.label}${state.crafting ? ' · цех занят' : ''}`}</span>
           <span class="muted">${b2bBlockedNow ? acts.b2b.blockedNote : `+<span class="fx-good">${b2bShort}</span>, <span class="fx-bad">+${acts.b2b.burnout}% Усталость</span>, кулдаун ${acts.b2b.cooldownDays} дней`}</span>
         </button>
@@ -3644,7 +3701,7 @@
 
       body.querySelectorAll('[data-fac]').forEach((b) => {
         b.addEventListener('click', () => {
-          if (state.gameOver) return;
+          if (isRunLocked()) return;
           const prevFac = state.factoryId;
           if (prevFac !== b.dataset.fac) {
             const st = ensureStory(state);
@@ -3686,11 +3743,11 @@
           `).join('')}
         </div>
         <div class="hub-desc">${logis.desc} (${logis.costPerOrder} ₽/шт.)</div>
-        <button id="d-moped" class="act-btn" ${state.gameOver || state.cash < acts.moped.cost ? 'disabled' : ''}>
+        <button id="d-moped" class="act-btn" ${isRunLocked() || state.cash < acts.moped.cost ? 'disabled' : ''}>
           <span>${acts.moped.label} (<span class="fx-bad">${fmtShort(acts.moped.cost)}</span>)</span>
           <span class="muted">${acts.moped.desc}</span>
         </button>
-        <button id="d-turbo" class="act-btn" ${state.gameOver || state.deliveryQueue === 0 || state.cash < acts.turbo.cost ? 'disabled' : ''}>
+        <button id="d-turbo" class="act-btn" ${isRunLocked() || state.deliveryQueue === 0 || state.cash < acts.turbo.cost ? 'disabled' : ''}>
           <span>${acts.turbo.label} (<span class="fx-bad">${fmtShort(acts.turbo.cost)}</span>)</span>
           <span class="muted">${acts.turbo.desc}</span>
         </button>
@@ -3698,7 +3755,7 @@
 
       body.querySelectorAll('[data-log]').forEach((b) => {
         b.addEventListener('click', () => {
-          if (state.gameOver) return;
+          if (isRunLocked()) return;
           const prevLog = state.logisticsId;
           if (prevLog !== b.dataset.log) {
             const st = ensureStory(state);
@@ -3778,15 +3835,15 @@
             </div>
           `).join('')}
         </div>
-        <button id="d-hunt" class="act-btn" ${state.gameOver || state.cash < acts.hunt.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.hunt) || 0) ? 'disabled' : ''}>
+        <button id="d-hunt" class="act-btn" ${isRunLocked() || state.cash < acts.hunt.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.hunt) || 0) ? 'disabled' : ''}>
           <span>${acts.hunt.label} (<span class="fx-bad">${fmtShort(acts.hunt.cost)}</span>)${state.day < ((state.actionCooldowns && state.actionCooldowns.hunt) || 0) ? ` · кулдаун ${((state.actionCooldowns && state.actionCooldowns.hunt) || 0) - state.day} дн.` : ''}</span>
           <span class="muted">${acts.hunt.desc}</span>
         </button>
-        <button id="d-shield" class="act-btn" ${state.gameOver || state.botShield || state.cash < acts.shield.cost ? 'disabled' : ''}>
+        <button id="d-shield" class="act-btn" ${isRunLocked() || state.botShield || state.cash < acts.shield.cost ? 'disabled' : ''}>
           <span>${state.botShield ? 'Анти-бот защита активна' : `${acts.shield.label} (<span class="fx-bad">${fmtShort(acts.shield.cost)}</span>)`}</span>
           <span class="muted">${acts.shield.desc}</span>
         </button>
-        <button id="d-collab" class="act-btn" ${state.gameOver || state.cash < acts.collab.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.collab) || 0) ? 'disabled' : ''}>
+        <button id="d-collab" class="act-btn" ${isRunLocked() || state.cash < acts.collab.cost || state.day < ((state.actionCooldowns && state.actionCooldowns.collab) || 0) ? 'disabled' : ''}>
           <span>${acts.collab.label} (<span class="fx-bad">${fmtShort(acts.collab.cost)}</span>)${state.day < ((state.actionCooldowns && state.actionCooldowns.collab) || 0) ? ` · кулдаун ${((state.actionCooldowns && state.actionCooldowns.collab) || 0) - state.day} дн.` : ''}</span>
           <span class="muted">${acts.collab.desc}</span>
         </button>
@@ -3802,7 +3859,7 @@
       const confirmStratBtn = $('#d-strat-confirm');
       if (confirmStratBtn) {
         confirmStratBtn.addEventListener('click', () => {
-          if (state.gameOver) return;
+          if (isRunLocked()) return;
           const newId = state._previewStrategyId;
           if (!newId) return;
           if (!state.brand) state.brand = { strategyId: newId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
@@ -3943,7 +4000,7 @@
             <div class="hub-meta"><span>Угроза</span><span>Требует реакции</span></div>
             <div class="hub-title">${t.title}</div>
             <div class="hub-desc">${colorizeDeltas(t.desc)}</div>
-            <div class="hub-actions"><button class="btn-mini" data-threat="${t.id}" ${state.gameOver || !t.canAfford ? 'disabled' : ''}>${t.btn}</button></div>
+            <div class="hub-actions"><button class="btn-mini" data-threat="${t.id}" ${isRunLocked() || !t.canAfford ? 'disabled' : ''}>${t.btn}</button></div>
           </div>
         `).join('');
       }
@@ -3956,7 +4013,7 @@
       } else if (activeProposals.length > 0) {
         cardsHtml += activeProposals.map((p) => {
           const cantAfford = (p.cash || 0) < 0 && state.cash < Math.abs(p.cash);
-          const isDisabled = state.gameOver || cantAfford;
+          const isDisabled = isRunLocked() || cantAfford;
           const okLabel = cantAfford ? 'Мало бюджета' : 'Принять';
           return `
           <div class="hub-card">
@@ -4061,7 +4118,7 @@
           const promiseMeta = ((st.promisesKept || 0) + (st.promisesBroken || 0)) > 0
             ? ` · Слово: ${st.promisesKept || 0}/${(st.promisesKept || 0) + (st.promisesBroken || 0)}`
             : '';
-          const roleLine = def.shortRole || def.role;
+          const roleLine = getAdaptiveCharacterRole(id, st, def.shortRole || def.role);
           const SEM = window.SOLUTIONS_SEMANTICS;
           const perc = (SEM && typeof SEM.getCharacterPerceptionSummary === 'function')
             ? SEM.getCharacterPerceptionSummary(id, st, state)
@@ -4326,6 +4383,7 @@
       addNews(catastrophic ? 'Аннулировано' : 'Архив офферов', catastrophic ? `Бренд закрыт: ${expiredCount} открытых предложений аннулированы.` : `Срок сезона истёк: ${expiredCount} открытых предложений ушли в архив без ответа.`);
     }
     setSpeed(0);
+    closeDrawer();
     playSfx(catastrophic ? 'gameOver' : 'achievement');
     const reason = catastrophic
       ? state.deathCause === 'bankrupt'
@@ -4347,7 +4405,7 @@
   }
 
   function tick() {
-    if (state.speed === 0 || state.gameOver || state.activeEvent || state.activeDialogue) return;
+    if (state.speed === 0 || isRunLocked() || state.activeEvent || state.activeDialogue) return;
     const preTargetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
     const preEffectiveLimit = preTargetDays + (state.overtimeDays || 0);
     if (state.day < preEffectiveLimit) {
@@ -4749,11 +4807,23 @@
       addSemanticBeat(1);
     }
 
+    const lastStage = STAGES[STAGES.length - 1];
+    const finalStageDone = state.stageIdx >= STAGES.length - 1
+      && lastStage.goals.every((g) => g.check(state));
+    const won = state.won || finalStageDone;
+    const burnoutDead = state.burnout >= lim.maxBurnout;
+    const baseTargetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const effectiveLimit = baseTargetDays + (state.overtimeDays || 0);
+    const seasonReached = state.day >= effectiveLimit;
+    const catastrophic = state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || burnoutDead;
+
     const canTriggerStory = !dropEndedThisTick.value
       && !threadFiredThisTick
       && !state.activeEvent
       && !state.activeDialogue
-      && state.botAttackTicks === 0;
+      && state.botAttackTicks === 0
+      && !catastrophic
+      && !seasonReached;
 
     const urgentDialogue = state.quality < 62 || state.burnout >= 74 || state.cash < 340000 || state.deliveryQueue >= 45 || state.loyalty < 42;
     let triggeredDialogue = false;
@@ -4780,16 +4850,6 @@
         }
       }
     }
-
-    const lastStage = STAGES[STAGES.length - 1];
-    const finalStageDone = state.stageIdx >= STAGES.length - 1
-      && lastStage.goals.every((g) => g.check(state));
-    const won = state.won || finalStageDone;
-    const burnoutDead = state.burnout >= lim.maxBurnout;
-    const baseTargetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    const effectiveLimit = baseTargetDays + (state.overtimeDays || 0);
-    const seasonReached = state.day >= effectiveLimit;
-    const catastrophic = state.cash < lim.bankruptCash || state.loyalty <= lim.minLoyalty || burnoutDead;
 
     if (!catastrophic && !seasonReached && state.day === effectiveLimit - 3 && !state.deadlineWarned3d && !state.activeEvent && !state.activeDialogue) {
       state.deadlineWarned3d = true;
@@ -5146,46 +5206,119 @@
   let consequenceTextTimer = 0;
   let consequenceFadeTimer = 0;
   let consequenceEndTimer = 0;
+  let consequenceActive = false;
+
+  function clearPageSelection() {
+    try {
+      const sel = window.getSelection && window.getSelection();
+      if (sel && sel.rangeCount > 0) sel.removeAllRanges();
+    } catch (_) { /* noop */ }
+  }
+
   function showConsequenceOverlay() {
     const ov = $('#consequence-overlay');
-    if (!ov) return;
+    if (!ov || consequenceActive) return;
+    consequenceActive = true;
     clearTimeout(consequenceTimer);
     clearTimeout(consequenceTextTimer);
     clearTimeout(consequenceFadeTimer);
     clearTimeout(consequenceEndTimer);
+    clearPageSelection();
+
+    // Без возможности скипнуть: клик не закрывает, тап не выделяет экран синим
+    ov.onclick = null;
+    ov.onselectstart = (e) => { e.preventDefault(); return false; };
     ov.classList.remove('hidden', 'is-open', 'is-text-visible', 'is-text-leaving', 'is-leaving');
-    ov.offsetHeight;
-    // Фаза 1: медленное полное затемнение экрана (1.4s)
-    ov.classList.add('is-open');
-    // Фаза 2: после полного затемнения плавно проявляется текст (1.1s)
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        ov.classList.add('is-open');
+      });
+    });
+
+    // Фаза 2: проявление текста (быстро и чётко)
     consequenceTextTimer = setTimeout(() => {
       ov.classList.add('is-text-visible');
       playSfx('fail');
-    }, 1250);
-    const closeOv = () => {
-      clearTimeout(consequenceTimer);
-      clearTimeout(consequenceTextTimer);
-      clearTimeout(consequenceFadeTimer);
-      clearTimeout(consequenceEndTimer);
-      // Фаза 3: сначала мягко исчезает текст (0.75s)
+    }, 340);
+
+    // Фаза 3 и 4: быстрый, весомый уход (всего ~2.75с, не затянуто)
+    consequenceTimer = setTimeout(() => {
       ov.classList.remove('is-text-visible');
       ov.classList.add('is-text-leaving');
       consequenceFadeTimer = setTimeout(() => {
-        // Фаза 4: потом медленно растворяется чёрный экран (1.2s)
         ov.classList.remove('is-open');
         ov.classList.add('is-leaving');
         consequenceEndTimer = setTimeout(() => {
           ov.classList.add('hidden');
           ov.classList.remove('is-text-leaving', 'is-leaving');
-        }, 1250);
-      }, 650);
-    };
-    ov.onclick = closeOv;
-    // Пауза на чтение перед плавным исчезновением
-    consequenceTimer = setTimeout(closeOv, 5200);
+          ov.onselectstart = null;
+          consequenceActive = false;
+          clearPageSelection();
+        }, 440);
+      }, 280);
+    }, 2050);
+  }
+
+  // Семантический оценщик необратимости выбора: 1–2 раза максимум за игру,
+  // БЕЗ рандома, БЕЗ привязки к времени и БЕЗ хардкода конкретных событий.
+  function maybeShowConsequenceOverlay(ctx = {}) {
+    const st = ensureStory(state);
+    if (!Array.isArray(st.consequenceDomains)) st.consequenceDomains = [];
+    const shown = st.consequenceOverlayCount || 0;
+    const MAX_CONSEQUENCE_CUTSCENES = 2;
+    if (shown >= MAX_CONSEQUENCE_CUTSCENES) return false;
+
+    const domainKey = String(ctx.charId || ctx.domain || 'brand');
+    // Не повторяем катсцену дважды подряд для одного и того же персонажа/сферы
+    if (st.consequenceDomains.includes(domainKey)) return false;
+
+    const flagsBefore = ctx.flagsBefore instanceof Set ? ctx.flagsBefore : new Set();
+    const setList = ctx.setFlag
+      ? (Array.isArray(ctx.setFlag) ? ctx.setFlag : [ctx.setFlag])
+      : [];
+    const newPermanentFlags = setList.filter((f) => f && !flagsBefore.has(f));
+
+    const fx = ctx.fx && typeof ctx.fx === 'object' ? ctx.fx : {};
+    let gravity = 0;
+
+    // 1. Новые необратимые флаги / шрамы / союзы / разрывы
+    if (newPermanentFlags.length > 0) gravity += 2;
+    if (newPermanentFlags.length >= 2) gravity += 1;
+
+    // 2. Реальный сдвиг отношений между состояниями (незнакомец -> союзник, союзник -> враг, разрыв)
+    if (ctx.bondChanged) gravity += 3;
+    if (ctx.severed || ctx.betrayed) gravity += 4;
+
+    // 3. Масштаб структурного удара по бренду
+    const cashAbs = Math.abs(fx.cash || 0);
+    const statWeight = (cashAbs >= 120000 ? 2 : cashAbs >= 60000 ? 1 : 0)
+      + (Math.abs(fx.loyalty || 0) >= 8 ? 2 : Math.abs(fx.loyalty || 0) >= 5 ? 1 : 0)
+      + (Math.abs(fx.quality || 0) >= 8 ? 2 : Math.abs(fx.quality || 0) >= 5 ? 1 : 0)
+      + (Math.abs(fx.hype || 0) >= 10 ? 1 : 0)
+      + (Math.abs(fx.burnout || 0) >= 10 ? 1 : 0);
+    gravity += Math.min(4, statWeight);
+
+    // 4. Сюжетный вес (финальный акт, перекрёсток, отложенная нить с последствиями)
+    if (ctx.isAct3 || ctx.isCross) gravity += 2;
+    if (ctx.hasThread) gravity += 1;
+
+    const flagged = Boolean(ctx.flagged);
+    const threshold = shown === 0
+      ? (flagged ? 4 : 7)
+      : (flagged ? 6 : 8);
+
+    if (gravity < threshold) return false;
+
+    st.consequenceOverlayCount = shown + 1;
+    st.consequenceDomains.push(domainKey);
+    showConsequenceOverlay();
+    return true;
   }
 
   function triggerSemanticEvent(ev, isRestore = false) {
+    if (!ev) return;
+    if (isRunLocked() && ev.id !== 'ev_season_finale') return;
     if (!isRestore) {
       state._prevSpeed = state.speed;
     }
@@ -5228,13 +5361,15 @@
 
     $('#bubble-actions').querySelectorAll('[data-bev]').forEach((b) => {
       b.addEventListener('click', () => {
-        if (state.gameOver) return;
+        if (state.gameOver || state.seasonEnded) return;
         const ch = resolvedChoices[Number(b.dataset.bev)];
+        const flagsBefore = new Set(state.flags || []);
         applyStoryFx(ch.fx, ch.setFlag, ch.clearFlag);
         state.activeEvent = null;
         state._activeEventCause = '';
         recordArcBeat(evDomain, evTitle, evCause || ev.tag, ch.title, ev.tag);
         if (ch.endGame) {
+          closeDrawer();
           const lastStage = STAGES[STAGES.length - 1];
           const wonNow = state.won || (state.stageIdx >= STAGES.length - 1 && lastStage.goals.every((g) => g.check(state)));
           finalizeGameOver({
@@ -5253,9 +5388,14 @@
           return;
         }
         playSfx('action');
-        if (ch.consequence) {
-          showConsequenceOverlay(ch.consequenceText || evTitle);
-        }
+        maybeShowConsequenceOverlay({
+          flagged: Boolean(ch.consequence),
+          domain: evDomain,
+          fx: ch.fx,
+          setFlag: ch.setFlag,
+          flagsBefore,
+          text: ch.consequenceText || evTitle
+        });
         if (state._pendingWinBubble) {
           const winSummary = state._pendingWinBubble;
           state._pendingWinBubble = null;
@@ -5318,6 +5458,30 @@
     const totalCast = Object.keys(DATA.characters || {}).length || 10;
     const metCount = Object.values(chars).filter((c) => c && c.met).length;
     const unmetCount = Math.max(0, totalCast - metCount);
+    const baseTargetDays = s.profile?.targetDays || CFG.deadlines.defaultDays;
+    const effectiveLimit = baseTargetDays + (s.overtimeDays || 0);
+    const daysLeft = Math.max(0, effectiveLimit - (s.day || 1));
+
+    // Честная математика темпа из реальной механики (без случайных процентов):
+    // 1. Как часто вообще возможен новый диалог (точно как в tick())
+    const dlgBeatReq = (s.dropsCount || 0) >= 2 ? 3 : 2;
+    // 2. Реальный максимум minBeatsAfter у отложенных нитей в data.js (= 3)
+    const maxThreadWait = 3;
+    // 3. Минимум дней, чтобы после 1-го акта успеть получить отклик и дойти до 2-го акта
+    const minContinuationDays = dlgBeatReq + maxThreadWait;
+    // 4. Для уже отложенного знакомства нужен запас на повторный вход + продолжение
+    const minRefusedRetryDays = dlgBeatReq * 2 + maxThreadWait;
+    // 5. Сколько вообще слотов диалогов осталось до конца сезона
+    const remainingSlots = Math.floor(daysLeft / dlgBeatReq);
+    // 6. Сколько уже знакомых, не разорвавших связь героев ещё ждут свой Акт 2 или Акт 3
+    let openFollowups = 0;
+    for (const [cidCheck, cVal] of Object.entries(chars)) {
+      if (!cVal || !cVal.met || cVal.severed || (cVal.talkedCount || 0) < 1) continue;
+      const hasUnseenHigher = pool.some((pd) => (pd.act || 1) >= 2 && !pd.cross && !pd.repeatable && !seen.has(pd.id) && getCharacterIdFromDlg(pd) === cidCheck);
+      if (hasUnseenHigher) openFollowups += 1;
+    }
+    const slotSurplus = remainingSlots - openFollowups;
+    const isFinalWindow = daysLeft < dlgBeatReq;
     const pendingByChar = new Set((st.pendingThreads || []).map((t) => t.charId).filter(Boolean));
     const resolvedByChar = {};
     (st.resolvedThreads || []).forEach((t) => {
@@ -5331,6 +5495,17 @@
       const cid = getCharacterIdFromDlg(d);
       const cState = cid ? chars[cid] : null;
       const actNum = d.act || 1;
+      const isAct1Intro = actNum === 1 && !d.cross && !d.repeatable;
+
+      // Семантическое закрытие знакомств по реальному бюджету времени и слотов:
+      // - не начинаем новый 1-й акт, если физически не успеваем дойти даже до 2-го акта
+      // - не отнимаем последние слоты у уже начатых сюжетных веток (Акт 2/3)
+      if (isAct1Intro && (!cState || (cState.talkedCount || 0) === 0)) {
+        if (metCount > 0 && (daysLeft < minContinuationDays || slotSurplus <= 0)) continue;
+        if ((cState?.refusedCount || 0) > 0 && daysLeft < minRefusedRetryDays) continue;
+      }
+      // Когда до финала меньше одного полного цикла диалога — только развязки (Акт 3) и перекрёстки знакомых
+      if (isFinalWindow && actNum < 3 && !d.cross) continue;
 
       if (d.repeatable) {
         const lastBeat = lastByIdBeat[d.id];
@@ -5377,9 +5552,14 @@
       }
       if (d.charId2 && recentChars[0] === d.charId2) score -= 12;
 
-      // 3. Баланс состава: новые персонажи естественно входят в сюжет, когда их сфера оживает
+      // 3. Баланс состава по реальному запасу слотов (без произвольных процентов)
       if (cid && cState && !cState.met && actNum === 1) {
-        score += 14 + Math.min(12, unmetCount * 1.6);
+        const roomRatio = unmetCount > 0 ? Math.min(1, Math.max(0, slotSurplus / unmetCount)) : 0;
+        score += Math.round((14 + Math.min(12, unmetCount * 1.6)) * roomRatio);
+      }
+      if (slotSurplus <= unmetCount && actNum >= 2 && cid && cState && cState.met) {
+        const urgency = slotSurplus <= 2 ? 1 : 0;
+        score += actNum === 3 ? (12 + urgency * 4) : (8 + urgency * 2);
       }
       // Если по персонажу уже закрылась отложенная нить — он естественным образом тянется к продолжению
       if (cid && resolvedByChar[cid] && actNum >= 2) {
@@ -5389,10 +5569,10 @@
       if (cid && pendingByChar.has(cid) && actNum === 1) {
         score -= 8;
       }
-      if (actNum === 2 && !d.cross && metCount < 4) {
+      if (actNum === 2 && !d.cross && metCount < 4 && slotSurplus > 0) {
         score -= 10;
       }
-      if (actNum === 3 && !d.cross && metCount < 5) {
+      if (actNum === 3 && !d.cross && metCount < 5 && slotSurplus > 0) {
         score -= 8;
       }
 
@@ -5526,13 +5706,14 @@
     const primaryDef = (charIdForTag && cDefs[charIdForTag]) || {};
     const charObj = charIdForTag ? ensureCharacters(state)[charIdForTag] : null;
     const bond = charObj && charObj.met ? getCharacterBond(charObj, charIdForTag) : null;
-    const roleShort = primaryDef.shortRole || '';
+    const roleShort = getAdaptiveCharacterRole(charIdForTag, charObj, primaryDef.shortRole || '');
 
     const makeSpeakerMeta = (speakerId, fallbackName) => {
       const sDef = (speakerId && cDefs[speakerId]) || {};
+      const sObj = speakerId ? ensureCharacters(state)[speakerId] : null;
       const name = sDef.name || fallbackName || def.npc;
       const accent = sDef.accent || primaryDef.accent || '';
-      const sRole = sDef.shortRole || '';
+      const sRole = getAdaptiveCharacterRole(speakerId, sObj, sDef.shortRole || '');
       return { name, accent, role: sRole };
     };
 
@@ -5728,16 +5909,35 @@
           if (!def.repeatable && Array.isArray(state.seenDialogues) && !state.seenDialogues.includes(def.id)) {
             state.seenDialogues.push(def.id);
           }
+          const flagsBeforeDlg = new Set(state.flags || []);
+          const bondBeforeId = charObj && charObj.met ? getCharacterBond(charObj, charIdForTag).id : 'unknown';
+          const prevSevered = Boolean(charObj && charObj.severed);
           applyStoryFx(fin.fx, fin.setFlag, fin.clearFlag);
+          let hasDlgThread = false;
           if (fin.enqueueThread) {
             const tPay = typeof fin.enqueueThread === 'function' ? fin.enqueueThread(state, dlg, res) : fin.enqueueThread;
-            if (tPay) enqueueStoryThread(tPay, getCharacterIdFromDlg(def));
+            if (tPay) hasDlgThread = Boolean(enqueueStoryThread(tPay, getCharacterIdFromDlg(def)));
           }
           const summaryText = fin.summary || res.summary || '';
           applyDialogueOutcomeToCharacter(def, dlg, { ...res, summary: summaryText }, { ...fin, label: finLabel }, false);
           const replyCharId = fin.replySpeaker || curLine.speaker || charIdForTag;
           const replyCharObj = replyCharId ? ensureCharacters(state)[replyCharId] : null;
           const updatedBond = replyCharObj && replyCharObj.met ? getCharacterBond(replyCharObj, replyCharId) : null;
+          const dlgConsequenceCtx = {
+            flagged: Boolean(fin.consequence),
+            charId: replyCharId || charIdForTag,
+            domain: 'dialogue',
+            fx: fin.fx,
+            setFlag: fin.setFlag,
+            flagsBefore: flagsBeforeDlg,
+            bondChanged: Boolean(updatedBond && bondBeforeId !== 'unknown' && updatedBond.id !== bondBeforeId),
+            severed: Boolean(replyCharObj && replyCharObj.severed && !prevSevered),
+            betrayed: Boolean(replyCharObj && replyCharObj.betrayed),
+            isAct3: (def.act || 1) >= 3,
+            isCross: Boolean(def.cross),
+            hasThread: hasDlgThread,
+            text: fin.consequenceText || summaryText
+          };
           const sumClean = String(summaryText).trim().replace(new RegExp(`^${def.npc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:—-]?\\s*`, 'i'), '');
           const logText = `${sumClean} Выбор: ${finLabel}`;
           addNews('ИТОГ БЕСЕДЫ', `${def.npc}: ${logText}`);
@@ -5760,7 +5960,8 @@
               finalText,
               tone: fin.tone || res.tone || 'mixed',
               consequence: Boolean(fin.consequence),
-              consequenceText: fin.consequenceText || summaryText
+              consequenceText: fin.consequenceText || summaryText,
+              consequenceCtx: dlgConsequenceCtx
             };
             playSfx((fin.tone || res.tone) === 'bad' ? 'fail' : 'action');
             renderDialogueInBubble();
@@ -5771,9 +5972,7 @@
           }
 
           state.activeDialogue = null;
-          if (fin.consequence) {
-            showConsequenceOverlay(fin.consequenceText || summaryText);
-          }
+          maybeShowConsequenceOverlay(dlgConsequenceCtx);
           setBubble(
             replySp.name,
             closingSpeech,
@@ -5827,8 +6026,15 @@
           return;
         }
         state.activeDialogue = null;
-        if (meta.consequence) {
-          showConsequenceOverlay(meta.consequenceText || meta.finalText || '');
+        if (meta.consequenceCtx) {
+          maybeShowConsequenceOverlay(meta.consequenceCtx);
+        } else if (meta.consequence) {
+          maybeShowConsequenceOverlay({
+            flagged: true,
+            charId: charIdForTag,
+            domain: 'dialogue',
+            text: meta.consequenceText || meta.finalText || ''
+          });
         }
         setSpeed(state._prevSpeed || 1);
         renderHUD();
@@ -6111,7 +6317,7 @@
         }
       }
     }
-    if (s > 0 && (state.gameOver || state.activeEvent || state.activeDialogue)) {
+    if (s > 0 && (isRunLocked() || state.activeEvent || state.activeDialogue)) {
       if (state.activeEvent || state.activeDialogue) spawnFX('СНАЧАЛА ВЫБОР');
       s = 0;
     }
@@ -7080,9 +7286,10 @@
     modal.style.setProperty('--pp-foil-glow', `${t.accent}26`);
 
     const contBtn = $('#pp-continue');
-    if (contBtn) contBtn.style.display = state.gameOver ? 'none' : 'inline-flex';
+    if (contBtn) contBtn.style.display = isRunLocked() ? 'none' : 'inline-flex';
     closePassportExportPreview();
     modal.classList.remove('hidden');
+    const effectiveLimit = targetDays + (state.overtimeDays || 0);
     mountPassportLottie(t, {
       theme: t,
       serial,
@@ -7093,8 +7300,12 @@
       rank: ending.rank,
       grade,
       stamp: ending.stamp,
-      daysText: `${state.day}/${targetDays} дн. (${timeStatus})`,
-      shortDays: `${state.day}/${targetDays} ДН`,
+      daysText: (state.overtimeDays || 0) > 0
+        ? `${state.day}/${effectiveLimit} дн. (${timeStatus})`
+        : `${state.day}/${targetDays} дн. (${timeStatus})`,
+      shortDays: (state.overtimeDays || 0) > 0
+        ? `${state.day}/${effectiveLimit} ДН`
+        : `${state.day}/${targetDays} ДН`,
       cashText: fmtShort(state.cash),
       hype: state.hype,
       quality: state.quality,
@@ -8350,7 +8561,7 @@
         simPausedForBg = false;
         const setupOpen = $('#setup-modal') && !$('#setup-modal').classList.contains('hidden');
         const askOpen = $('#ob-ask-modal') && !$('#ob-ask-modal').classList.contains('hidden');
-        if (!setupOpen && !askOpen && !tourActive && !state.gameOver && !state.activeEvent && !state.activeDialogue && state.speed > 0) {
+        if (!setupOpen && !askOpen && !tourActive && !isRunLocked() && !state.activeEvent && !state.activeDialogue && state.speed > 0) {
           setSpeed(state.speed);
         }
       }
@@ -8409,7 +8620,7 @@
             closePassportExportPreview();
             return;
           }
-          if (!state.gameOver) {
+          if (!isRunLocked()) {
             closePassportExportPreview();
             ppModal.classList.add('hidden');
             setSpeed(1);

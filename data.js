@@ -36,7 +36,11 @@ function __charTrust(s, id) { return __char(s, id).trust || 0; }
 function __charTalked(s, id) { const c = __char(s, id); return typeof c.talkedCount === 'number' ? c.talkedCount : (c.met ? Math.max(1, c.arc || 1) : 0); }
 function __charRespect(s, id) { const c = __char(s, id); return typeof c.respect === 'number' ? c.respect : Math.round((c.trust || 0) * 0.7); }
 function __charFriction(s, id) { const c = __char(s, id); return typeof c.friction === 'number' ? c.friction : (c.tension || 0); }
-function __charRevealed(s, id, substr) { return (__char(s, id).revealed || []).some((r) => r && r.includes(substr)); }
+function __charRevealed(s, id, substr) {
+  const needle = String(substr || '').toLowerCase();
+  if (!needle) return false;
+  return (__char(s, id).revealed || []).some((r) => r && String(r).toLowerCase().includes(needle));
+}
 function __charArc(s, id) { return __char(s, id).arc || 0; }
 function __charDaysSince(s, id) {
   const c = __char(s, id);
@@ -57,7 +61,7 @@ const __PARTNER_IDS = ['factory_boss', 'angel_shark', 'shenzhen_agent', 'reselle
 const __PARTNER_NAMES = {
   factory_boss: 'Buzzer',
   angel_shark: 'Pendleton',
-  shenzhen_agent: 'Sokolov',
+  shenzhen_agent: 'Sokolova',
   reseller_broker: 'Slackjaw',
   courier_captain: 'Daud'
 };
@@ -445,7 +449,7 @@ window.SOLUTIONS_DATA = {
     samuel_council: 'Совет покупателей',
     daud_fleet: 'Своя линия Daud',
     havelock_reconciled: 'Мир с Havelock',
-    sokolov_corridor: 'Прямой коридор Sokolov',
+    sokolov_corridor: 'Прямой коридор Sokolova',
     delilah_archive: 'Архив у Delilah',
     // Финалы арок (Акт 3) и перекрёстки
     buzzer_master_line: 'Авторская линия Buzzer',
@@ -464,7 +468,7 @@ window.SOLUTIONS_DATA = {
     daud_exodus: 'Уход курьеров',
     havelock_merged: 'Общий проект с Havelock',
     havelock_court_war: 'Суд с Havelock',
-    sokolov_co_brand: 'Капсула с Sokolov',
+    sokolov_co_brand: 'Капсула с Sokolova',
     sokolov_embargo: 'Закрытый канал в Китае',
     delilah_biennale: 'Выставка у Delilah',
     delilah_exile: 'Закрыты двери галереи',
@@ -624,7 +628,7 @@ window.SOLUTIONS_DATA = {
     },
     shenzhen_agent: {
       id: 'shenzhen_agent',
-      name: 'Sokolov',
+      name: 'Sokolova',
       role: 'Агент производств · Шэньчжэнь',
       shortRole: 'Агент · Китай',
       nature: 'broker_pragmatic',
@@ -3455,7 +3459,7 @@ window.SOLUTIONS_DATA = {
             clearFlag: 'shark_trap'
           },
           shenzhen_agent: {
-            summary: 'Sokolov запомнила, что ты прикрыл южный канал в печати: ускорила приёмку и улучшила фурнитуру.',
+            summary: 'Sokolova запомнила, что ты прикрыл южный канал в печати: ускорила приёмку и улучшила фурнитуру.',
             speech: 'Ты мог сдать наш канал ради красивой главы, но не сделал этого. Я закрыла спор с таможней и зарезервировала для тебя чистый слот.',
             fx: { quality: 5, cash: 65000 },
             clearFlag: 'customs_hold'
@@ -3786,18 +3790,34 @@ window.SOLUTIONS_DATA = {
       }
     },
     piero_protected_arc: {
-      ready: (s, t) => (s.burnout <= t.snap.burnout - 8) || (s.dropsCount > t.snap.dropsCount) || (__act(s, 'rest') > t.snap.rests),
+      ready: (s, t) => (s.burnout <= t.snap.burnout - 8) || (__act(s, 'rest') > t.snap.rests) || (s.dropsCount > t.snap.dropsCount && (s.day - (t.createdDay || 0)) >= 3),
       resolve: (s, t, chars) => {
-        if (!chars.lead_designer?.severed && (s.burnout < 65 || __act(s, 'rest') > t.snap.rests)) {
+        const actuallyRested = (__act(s, 'rest') > t.snap.rests) || (s.burnout <= t.snap.burnout - 8);
+        const keptPaceCalm = !chars.lead_designer?.severed && s.dropsCount > t.snap.dropsCount && s.burnout < 60;
+        if (!chars.lead_designer?.severed && actuallyRested) {
           return {
             tone: 'good',
             promiseResult: 'kept',
             trustDelta: 2,
             tensionDelta: -2,
             newsTag: 'СТУДИЯ',
-            summary: 'Поддержка сработала: Piero отдохнул и принёс новую выкройку.',
-            speech: 'Я потом понял, что ты прикрыл меня от лишнего шума. Вот набросок — давай зашьём в следующую серию.',
+            summary: 'Пауза сработала: ты дал студии выдохнуть, и Piero принёс свежую выкройку.',
+            speech: 'Спасибо, что реально притормозил темп и дал передохнуть. Вот новый набросок — давай зашьём в следующую серию.',
             fx: { quality: 8, burnout: -8, dna: { craft: 6, avantgarde: 5 } },
+            setFlag: 'designer_loyal',
+            reveal: 'Для него эта марка — первый шанс подписать собственное имя под честным силуэтом.'
+          };
+        }
+        if (keptPaceCalm) {
+          return {
+            tone: 'good',
+            promiseResult: 'kept',
+            trustDelta: 1,
+            tensionDelta: -1,
+            newsTag: 'СТУДИЯ',
+            summary: 'Ты удержал ровный темп на новом дропе — Piero спокойно собрал чистый набросок.',
+            speech: 'Я оценил, что прошлый дроп прошёл без лишнего шума и нервов. Вот спокойный набросок — можно взять в работу.',
+            fx: { quality: 5, burnout: -4, dna: { craft: 4, avantgarde: 3 } },
             setFlag: 'designer_loyal',
             reveal: 'Для него эта марка — первый шанс подписать собственное имя под честным силуэтом.'
           };
@@ -3807,8 +3827,8 @@ window.SOLUTIONS_DATA = {
           trustDelta: -1,
           tensionDelta: 1,
           newsTag: 'СТУДИЯ',
-          summary: 'Piero догадался, что ты смягчил углы. Не скандалил, но стал говорить короче.',
-          speech: 'Не береги меня как новичка. Если всё горит, лучше не заворачивай это в вату.',
+          summary: 'Студия не получила обещанной передышки. Piero не скандалил, но стал говорить короче.',
+          speech: 'Ты тогда обещал прикрыть от шума, а темп только вырос. Если всё горит — лучше говори прямо.',
           fx: { burnout: 4, quality: -2 }
         };
       }
@@ -4042,7 +4062,7 @@ window.SOLUTIONS_DATA = {
             trustDelta: -1,
             tensionDelta: 1,
             newsTag: 'ЮГ',
-            summary: 'Ты ушёл с южной линии ещё до отгрузки — Sokolov закрыла слот.',
+            summary: 'Ты ушёл с южной линии ещё до отгрузки — Sokolova закрыла слот.',
             speech: 'Передумал и ушёл в локальный цех? Твоё право. Слот на юге снимаю.',
             fx: { quality: 0 }
           };
@@ -4055,7 +4075,7 @@ window.SOLUTIONS_DATA = {
             trustDelta: 2,
             tensionDelta: -1,
             newsTag: 'ЮГ',
-            summary: 'Жёсткая проверка без наивного доверия сработала: Sokolov оставила топ-фурнитуру и открыла прямой цех.',
+            summary: 'Жёсткая проверка без наивного доверия сработала: Sokolova оставила топ-фурнитуру и открыла прямой цех.',
             speech: 'Теперь вижу, что ты читаешь швы, а не только смету. Даю контакт напрямую, без наценки.',
             fx: { quality: 8, cash: -25000, dna: { craft: 6, avantgarde: 4 } },
             setFlag: 'shenzhen_direct',
@@ -4072,7 +4092,7 @@ window.SOLUTIONS_DATA = {
           betrayed: true,
           exposed: true,
           newsTag: 'ЮГ',
-          summary: 'Доверие на слово стоило партии: в середину тиража Sokolov подмешала более дешёвую фурнитуру.',
+          summary: 'Доверие на слово стоило партии: в середину тиража Sokolova подмешала более дешёвую фурнитуру.',
           speech: 'Ты сам сказал — без контроля. В Шэньчжэне никто не отказывается от лишней маржи, если заказчик не смотрит в коробку.',
           fx: { quality: -7, loyalty: -4 },
           setFlag: 'customs_hold',
@@ -5131,17 +5151,17 @@ window.SOLUTIONS_DATA = {
     {
       id: 'dlg_shenzhen_agent',
       charId: 'shenzhen_agent',
-      npc: 'Sokolov',
+      npc: 'Sokolova',
       role: 'Агент производств · Шэньчжэнь',
       location: 'Видеозвонок с образцом ткани',
       deferReveal: true,
       priority: 73,
       condition: (s) => s.factoryId === 'china_oem' || __fac(s, 'china_oem') >= 1 || s.dropsCount >= 2 || __hasFlag(s, 'china_ykk_paid') || __hasFlag(s, 'china_cheap_zip'),
       cause: (s) => s.factoryId === 'china_oem' ? 'Южный канал вышел на первый план' : 'Предложение по прямому отшиву',
-      inviteText: '«{nickname}, это Sokolov, я агент фабрик в Шэньчжэне. Вижу, тебе могут пригодиться линии на юге — давай коротко созвонимся и обсудим условия контроля».',
+      inviteText: '«{nickname}, это Sokolova, я агент фабрик в Шэньчжэне. Вижу, тебе могут пригодиться линии на юге — давай коротко созвонимся и обсудим условия контроля».',
       refuse: {
         speech: '«Без проблем. Слот подержать не обещаю — в Китае очередь не ждёт».',
-        summary: 'Ты перенёс звонок. Слот у Sokolov остался висеть.',
+        summary: 'Ты перенёс звонок. Слот у Sokolova остался висеть.',
         trustDelta: 0,
         tensionDelta: 1
       },
@@ -5177,14 +5197,14 @@ window.SOLUTIONS_DATA = {
           leverageDelta: strict ? 0 : 2,
           tensionDelta: strict ? 1 : 0,
           speech: strict ? 'Окей, строгий клиент — тоже хорошо. Главное, держи темп.' : 'Люблю, когда не душнят. Посмотрим на партию.',
-          summary: 'Sokolov приняла формат — качество проявится только в следующей партии.',
+          summary: 'Sokolova приняла формат — качество проявится только в следующей партии.',
           choices: [
             {
               label: 'Подтвердить старт и ждать отгрузку',
               deferredNote: 'Реальная проверка качества южного канала случится позже.',
               enqueueThread: {
                 id: 'thr_sokolov_check',
-                title: 'Партия через Sokolov',
+                title: 'Партия через Sokolova',
                 kind: 'promise',
                 resolverId: 'sokolov_sample_check',
                 minBeatsAfter: 2,
@@ -5280,12 +5300,12 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_factory_boss_act2',
       charId: 'factory_boss',
       act: 2,
+      revealKey: 'deep',
       npc: 'Buzzer',
       role: 'Технолог цеха',
       location: 'Двор цеха после закрытия смены',
       priority: 79,
       condition: (s) => __char(s, 'factory_boss').met && __charBeatsSince(s, 'factory_boss') >= 4 && s.dropsCount >= 2,
-      revealText: 'Его дочь учится на конструктора в СПб — поэтому он так болезненно реагирует на халтуру и срывы сроков.',
       inviteText: '«{nickname}, смена ушла, в цеху пусто. Зайди — налью крепкого, сегодня без смет и накладных. Просто посидим».',
       refuse: {
         speech: '«Ладно. Я старый, привык один кофе допивать. Только потом не удивляйся, если цех станет чужим».',
@@ -5364,7 +5384,11 @@ window.SOLUTIONS_DATA = {
         const tags = dlg.tags || [];
         const m = dlg.meter || {};
         if (tags.includes('seal_pact') && !tags.includes('cold_biz')) {
-          const canUnlockRoll = __charTrust(s, 'factory_boss') >= 3 && s.quality >= 72 && !__hasFlag(s, 'buzzer_split');
+          const effTrust = Math.max(__charTrust(s, 'factory_boss'), (m.trust || 0));
+          const canUnlockRoll = effTrust >= 3 && s.quality >= 72 && !__hasFlag(s, 'buzzer_split');
+          const holdReason = s.quality < 72
+            ? 'подтяни качество партии, тогда и вернёмся к нему.'
+            : 'ещё присмотримся друг к другу — доверие копится не за один вечер.';
           return {
             tone: 'good',
             trustDelta: 2,
@@ -5372,7 +5396,7 @@ window.SOLUTIONS_DATA = {
             tensionDelta: -2,
             speech: canUnlockRoll
               ? 'Ну всё, наливай ещё по половине. || За углом у меня стоит старый рулон японского футера — хватит на восемьдесят худи. Отдам тебе, если сразу берёшь в работу.'
-              : 'Ладно, с тобой приятно посидеть. || Рулон пока оставлю в углу — подтяни качество партии, тогда и вернёмся к нему.',
+              : `Ладно, с тобой приятно посидеть. || Рулон пока оставлю в углу — ${holdReason}`,
             summary: canUnlockRoll
               ? 'Buzzer готов отдать личный запас японского футера.'
               : 'Buzzer оценил разговор, но личный рулон пока придержал.',
@@ -5433,13 +5457,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_reseller_broker_act2',
       charId: 'reseller_broker',
       act: 2,
+      revealKey: 'deep',
       npc: 'Slackjaw',
       role: 'Серый байер · Ночной звонок',
       location: 'Парковка у закрытого шоурума',
       priority: 78,
       condition: (s) => __char(s, 'reseller_broker').met && __charBeatsSince(s, 'reseller_broker') >= 4 && s.hype >= 45,
       cause: (s) => __hasFlag(s, 'broker_informant') ? 'Slackjaw нашёл крупную сетку ботов перед сезоном' : 'Slackjaw вернулся с новым предложением и старыми обидами',
-      revealText: 'Он тайно коллекционирует ранние вещи маленьких марок, которые сам когда-то пытался скупать.',
       inviteText: '«{nickname}, выйди на воздух на десять минут. Дело про твой следующий тираж — и тех, кто его уже пасёт».',
       refuse: {
         speech: '«Сам напросился. Не выходишь — значит, на рынке каждый снова сам за себя».',
@@ -5508,7 +5532,7 @@ window.SOLUTIONS_DATA = {
               {
                 label: 'Взять контакт «Серого лофта» (−35% цены пошива, без договора)',
                 fx: { cash: 0, setFactoryId: 'gray_loft_scam', dna: { craft: -6 } },
-                setFlag: 'gray_contractor',
+                setFlag: ['gray_contractor', 'slackjaw_truce'],
                 clearFlag: 'slackjaw_enemy',
                 consequence: true,
                 consequenceText: 'Серый лофт работает без договора и предоплату не возвращает',
@@ -5537,6 +5561,7 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_zine_editor_act2',
       charId: 'zine_editor',
       act: 2,
+      revealKey: 'deep',
       npc: 'Billie',
       role: 'Редактор независимого медиа · Вторая встреча',
       location: 'Типография после ночной вёрстки',
@@ -5547,7 +5572,6 @@ window.SOLUTIONS_DATA = {
         : __hasFlag(s, 'critical_article')
         ? 'Billie проверяет, изменился ли бренд после её статьи'
         : 'Billie проверяет, держит ли бренд курс после первой встречи',
-      revealText: 'Ведёт черновик книги про выживание независимых студий — и .solutions уже в её заметках.',
       inviteText: '«{nickname}, я почти дописала главу — свежие оттиски уже на столе. Приезжай глянуть, пока номер не ушёл в печать».',
       refuse: {
         speech: '«Глава уходит в печать без твоего голоса. Не обижайся на то, что выйдет».',
@@ -5605,13 +5629,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_lead_designer_act2',
       charId: 'lead_designer',
       act: 2,
+      revealKey: 'deep',
       npc: 'Piero',
       role: 'Старший дизайнер · Ночной альбом',
       location: 'Студия, свет только от одной лампы',
       priority: 80,
       condition: (s) => __char(s, 'lead_designer').met && __charBeatsSince(s, 'lead_designer') >= 4,
       cause: (s) => s.burnout >= 50 ? 'Усталость студии снова давит на команду' : 'Piero принёс свой тайный ночной скетчбук',
-      revealText: 'Ночью рисует отдельный экспериментальный альбом — пока никому не показывал, кроме тебя.',
       inviteText: '«{nickname}, я оставил на столе свой старый скетчбук. Если не спишь — полистай. Потом обсудим, что с ним делать».',
       refuse: {
         speech: '«Я понял. Заберу альбом обратно — буду рисовать только то, что просят по плану».',
@@ -5667,13 +5691,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_angel_shark_act2',
       charId: 'angel_shark',
       act: 2,
+      revealKey: 'deep',
       npc: 'Pendleton',
       role: 'Партнёр инвест-клуба · Финальный торг',
       location: 'Переговорная на 42-м этаже',
       priority: 76,
       condition: (s) => __char(s, 'angel_shark').met && __charBeatsSince(s, 'angel_shark') >= 5,
       cause: (s) => __hasFlag(s, 'shark_trap') ? 'Pendleton пришёл затянуть контрактную петлю' : 'У его фонда горят сроки перед пайщиками',
-      revealText: 'Его собственный фонд сейчас под давлением пайщиков: ему срочно нужна витринная история успеха.',
       inviteText: '«{nickname}, жду на сорок втором этаже — пятнадцать минут, не больше. У меня срочный вопрос к .solutions».',
       refuse: {
         speech: '«Значит, не сегодня. Неплохой ход — пока у вас есть запас на счёте. Я подожду, когда цифры заговорят громче».',
@@ -5701,10 +5725,15 @@ window.SOLUTIONS_DATA = {
           if (dlg.meter.leverage >= 2 || s.loyalty >= 70) {
             return {
               tone: 'good',
+              noRipple: true,
               trustDelta: -1,
               respectDelta: 2,
               leverageDelta: -2,
               tensionDelta: -1,
+              partnerDeltas: [
+                { id: 'zine_editor', trust: 1, respect: 1, friction: -1, note: 'увидела, что ты отстоял независимость без уступок фонду' },
+                { id: 'community_voice', trust: 1, respect: 1, friction: -1, note: 'чат оценил, что бренд не прогнулся под инвестора' }
+              ],
               speech: 'Хватит... Я не готов воевать на глазах у пайщиков. || Вы выиграли этот раунд. Все оговорки сняты — забирайте свою свободу.',
               summary: 'Pendleton отступил: кабальные условия и утечки окончательно закрыты.',
               choices: [
@@ -5715,6 +5744,7 @@ window.SOLUTIONS_DATA = {
           }
           return {
             tone: 'bad',
+            noRipple: true,
             trustDelta: -2,
             respectDelta: 0,
             leverageDelta: 2,
@@ -5743,13 +5773,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_community_voice_act2',
       charId: 'community_voice',
       act: 2,
+      revealKey: 'deep',
       npc: 'Samuel',
       role: 'Лидер фанатского чата · Ночной зин',
       location: 'Двор типографии в центре',
       priority: 76,
       condition: (s) => __char(s, 'community_voice').met && __charBeatsSince(s, 'community_voice') >= 4,
       cause: (s) => __hasFlag(s, 'community_ambassador') ? 'Samuel сверстал фанатский зин про .solutions' : 'Samuel хочет понять, жив ли ещё дух первой партии',
-      revealText: 'Работает ночным админом в типографии и давно мечтает сделать фанатский зин про .solutions.',
       inviteText: (s) => (s.dropsCompleted || 0) >= 2
         ? '«{nickname}, я собрал макет нашего зина в ночной смене. Там все старые дропы и даже наши споры. Глянешь?»'
         : '«{nickname}, я собрал макет нашего зина в ночной смене. Там история первого релиза и даже наши споры. Глянешь?»',
@@ -5806,13 +5836,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_courier_captain_act2',
       charId: 'courier_captain',
       act: 2,
+      revealKey: 'deep',
       npc: 'Daud',
       role: 'Старший курьер · Разговор у мопеда',
       location: 'Гараж на окраине центра',
       priority: 74,
       condition: (s) => __char(s, 'courier_captain').met && __charBeatsSince(s, 'courier_captain') >= 4,
       cause: 'Daud собрал отзывы живых покупателей с ночных доставок',
-      revealText: 'Знает в лицо почти каждого постоянного покупателя в центре — и часто передаёт живую обратную связь.',
       inviteText: '«{nickname}, заскочи в гараж на кофе. Я собрал тебе кое-что поважнее графиков — что люди говорят, когда открывают коробку».',
       refuse: {
         speech: '«Окей. Отзывы людей сам потом почитаешь — я своё дело сделал».',
@@ -5862,6 +5892,7 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_copycat_rival_act2',
       charId: 'copycat_rival',
       act: 2,
+      revealKey: 'deep',
       npc: 'Havelock',
       role: 'Бывший однокурсник · Последний разговор',
       location: 'Пустая кухня старого коворкинга',
@@ -5870,7 +5901,6 @@ window.SOLUTIONS_DATA = {
       cause: (s) => (__hasFlag(s, 'trademark_dispute') || __hasFlag(s, 'patterns_stolen'))
         ? 'У партнёров Havelock закончилось терпение к копированию'
         : 'У партнёров Havelock закончилось терпение — проект закрывается',
-      revealText: 'Его марка держится на чужих деньгах: один неудачный дроп — и партнёры закроют его кран.',
       inviteText: '«{nickname}, помнишь, как мы на кухне спорили о крое? Мои инвесторы закрывают проект. Давай без издёвок — поговорим по-человечески».',
       refuse: {
         speech: '«Ну и правильно — зачем старые раны ворошить. Прощай».',
@@ -5881,9 +5911,6 @@ window.SOLUTIONS_DATA = {
       turns: {
         start: {
           npcText: (s) => {
-            if (__hasFlag(s, 'havelock_reconciled')) {
-              return 'Мы уже пожали руки и закрыли старую тему — поэтому я пришёл к тебе честно. Спонсор всё-таки выходит, и мой проект закрывается. || У меня остался склад хорошей ткани и пара контактов. Заберёшь с дисконтом, чтобы добро не пропало — или просто пожелаем друг другу удачи?';
-            }
             if (__hasFlag(s, 'trademark_dispute') || __hasFlag(s, 'patterns_stolen')) {
               return 'Знаю, я сам всё испортил, когда потянул твои идеи и нарвался на войну. Спонсор всё равно вышел — я проиграл. || У меня остался склад ткани и контакты. Заберёшь с дисконтом и закроем вражду — или просто уйдёшь?';
             }
@@ -5922,17 +5949,17 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_shenzhen_agent_act2',
       charId: 'shenzhen_agent',
       act: 2,
-      npc: 'Sokolov',
+      revealKey: 'deep',
+      npc: 'Sokolova',
       role: 'Агент производств · Личный проект',
       location: 'Видеозвонок из ночного ателье в Шэньчжэне',
       priority: 72,
       condition: (s) => __char(s, 'shenzhen_agent').met && __charBeatsSince(s, 'shenzhen_agent') >= 5,
-      cause: 'Sokolov запускает собственный архивный проект',
-      revealText: 'Сама запускает небольшой архивный проект и ищет в Москве честного партнёра по вкусу.',
+      cause: 'Sokolova запускает собственный архивный проект',
       inviteText: '«{nickname}, я сегодня говорю не из склада и не как агент. Есть идея между нами — есть пара минут?»',
       refuse: {
         speech: '«Поняла. Тогда оставим всё строго в цифрах и сроках».',
-        summary: 'Вы пропустили звонок. Sokolov оставила отношения строго деловыми.',
+        summary: 'Вы пропустили звонок. Sokolova оставила отношения строго деловыми.',
         fx: { quality: -1 }
       },
       initMeter: (s) => ({ trust: __charTrust(s, 'shenzhen_agent') }),
@@ -5956,7 +5983,7 @@ window.SOLUTIONS_DATA = {
           return {
             tone: 'good',
             speech: 'Договорились. Теперь твои партии из Китая пойдут по короткому пути — и без таможенных сюрпризов.',
-            summary: 'Прямой коридор Sokolov: быстрее и чище поставки из Шэньчжэня.',
+            summary: 'Прямой коридор Sokolova: быстрее и чище поставки из Шэньчжэня.',
             choices: [
               { label: 'Оформить прямой коридор', fx: { cash: -40000, quality: 6, hype: 5, dna: { craft: 6, avantgarde: 4 } }, setFlag: 'sokolov_corridor', clearFlag: 'customs_hold' },
               { label: 'Обменяться архивными образцами ткани', fx: { quality: 8, loyalty: 4, dna: { craft: 8 } }, setFlag: 'sokolov_corridor', clearFlag: 'customs_hold' }
@@ -5978,13 +6005,13 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_gallery_curator_act2',
       charId: 'gallery_curator',
       act: 2,
+      revealKey: 'deep',
       npc: 'Delilah',
       role: 'Куратор арт-галереи · Зимнее биеннале',
       location: 'Закрытый архив галереи',
       priority: 74,
       condition: (s) => __char(s, 'gallery_curator').met && __charBeatsSince(s, 'gallery_curator') >= 5,
       cause: 'Delilah собирает список брендов для зимнего биеннале',
-      revealText: 'Ищет для зимнего биеннале независимый бренд, который не боится показать изнанку своей работы.',
       inviteText: '«{nickname}, я спускаюсь в архив на час. Если хотите увидеть, как мы храним вещи для биеннале — приходите».',
       refuse: {
         speech: '«Хорошо. Место в архиве не пустует — я отдам его другому проекту».',
@@ -6015,6 +6042,7 @@ window.SOLUTIONS_DATA = {
         }
         return {
           tone: 'good',
+          noRipple: true,
           speech: 'Неожиданно, но понятно. Уважаю прямой отказ.',
           summary: 'Delilah приняла твой отказ без конфликта.',
           choices: [
@@ -6036,7 +6064,9 @@ window.SOLUTIONS_DATA = {
       location: 'Раскройный стол, поздняя смена',
       priority: 82,
       condition: (s) => __char(s, 'factory_boss').met && __charArc(s, 'factory_boss') >= 2 && __charBeatsSince(s, 'factory_boss') >= 6,
-      inviteText: '«{nickname}, стол пустой, лампа одна горит. Я сшил один эталон — без твоего слова дальше не сдвинусь. Приезжай».',
+      inviteText: (s) => __hasFlag(s, 'buzzer_split')
+        ? '«{nickname}, знаю, мы разошлись — но у меня на столе остался один эталон. Заскочи на пять минут, закроем вопрос без обходных слов».'
+        : '«{nickname}, стол пустой, лампа одна горит. Я сшил один эталон — без твоего слова дальше не сдвинусь. Приезжай».',
       refuse: {
         speech: '«Ну, значит, сам с собой кофе допью. А мастерам скажу, чтобы больше не ждали».',
         summary: 'Вы не приехали на финал цеха. Buzzer закрыл доступ к своим мастерам.',
@@ -6169,7 +6199,7 @@ window.SOLUTIONS_DATA = {
       turns: {
         start: {
           npcText: (s) => {
-            const knowsCollector = __charRevealed(s, 'reseller_broker', 'коллекционирует');
+            const knowsCollector = __charRevealed(s, 'reseller_broker', 'коллекц');
             const hadTruce = __hasFlag(s, 'slackjaw_truce');
             const hadEnemy = __hasFlag(s, 'slackjaw_enemy');
             if (hadTruce) {
@@ -6195,10 +6225,14 @@ window.SOLUTIONS_DATA = {
           if (__charTrust(s, 'reseller_broker') >= 0) {
             return {
               tone: 'good',
+              noRipple: true,
               trustDelta: 3,
               respectDelta: 2,
               leverageDelta: -1,
               tensionDelta: -2,
+              partnerDeltas: [
+                { id: 'community_voice', trust: 1, respect: 1, friction: 0, note: 'заметил, что Slackjaw перешёл в чистый архив' }
+              ],
               speech: s.botShield
                 ? 'Думал, не услышу этого от основателя. || Анти-бот щит у тебя уже стоит — значит, вместо войны с сетками я закрою для тебя серый рынок и вытащу архивный кэш.'
                 : 'Думал, не услышу этого от основателя. || С сегодняшнего дня я сливаю тебе координаты всех бот-сеток раньше, чем они выйдут на дроп.',
@@ -6235,12 +6269,11 @@ window.SOLUTIONS_DATA = {
         }
         return {
           tone: 'mixed',
+          noRipple: true,
           trustDelta: -3,
           respectDelta: 1,
           leverageDelta: 1,
           frictionDelta: 3,
-          betrayed: true,
-          exposed: true,
           tensionDelta: 3,
           partnerDeltas: [
             { id: 'zine_editor', trust: 1, respect: 2, friction: -1, note: 'увидела, что ты отказал серым перекупам' },
@@ -6310,7 +6343,7 @@ window.SOLUTIONS_DATA = {
             respect: 0,
             friction: 1,
             tension: 1,
-            note: 'обиделся, что детали сделки ушли в книгу без правок'
+            note: 'обида: детали сделки ушли в книгу без правок'
           }));
           return {
             tone: exposed.length >= 2 ? 'mixed' : 'good',
@@ -6345,7 +6378,7 @@ window.SOLUTIONS_DATA = {
               respect: 1,
               friction: -1,
               tension: -1,
-              note: 'запомнил, что ты не подставил партнёров перед прессой'
+              note: 'помнит, что ты не подставил партнёров перед прессой'
             })),
             speech: billieLow
               ? `Ты попросил смягчить финал ради тех, с кем работаешь. Для журналистики это компромисс — я напишу суше, чем планировала. || Но, признаю, ${names} твой ход точно запомнят.`
@@ -6483,7 +6516,7 @@ window.SOLUTIONS_DATA = {
             ]
           };
         }
-        const hasFragileReason = s.cash < 750000 || s.burnout >= 58 || __charTrust(s, 'lead_designer') >= 3;
+        const hasFragileReason = s.cash < 750000 || s.burnout >= 58;
         if (hasFragileReason) {
           return {
             tone: 'mixed',
@@ -6492,7 +6525,7 @@ window.SOLUTIONS_DATA = {
             frictionDelta: 1,
             tensionDelta: 1,
             speech: alreadyPartner
-              ? 'Мне больно, что ты притормозил, но цифры я тоже вижу. Если мы сейчас сгорит студия — альбома всё равно не будет. || Останусь на честной надбавке и строгом бюджете.'
+              ? 'Мне больно, что ты притормозил, но цифры я тоже вижу. Если у нас сейчас сгорит студия — альбома всё равно не будет. || Останусь на честной надбавке и строгом бюджете.'
               : 'Я не в восторге от потолка — но ты хотя бы не врёшь про наши силы и деньги. || Останусь до конца сезона, если реально режем лишние расходы.',
             summary: 'Жёсткое финансовое вето сохранило бюджет и дисциплину студии ценой охлаждения с Piero.',
             choices: [
@@ -6540,16 +6573,16 @@ window.SOLUTIONS_DATA = {
       turns: {
         start: {
           npcText: (s) => {
-            const knowsPressure = __charRevealed(s, 'angel_shark', 'пайщиков');
+            const knowsPressure = __charRevealed(s, 'angel_shark', 'Пайщик');
             const closedBefore = __hasFlag(s, 'pendleton_neutralized');
             const hasTrap = __hasFlag(s, 'shark_trap');
             const prefix = closedBefore
-              ? 'Вы уже однажды закрыли передо мной дверь — знаю. Но завтра совет пайщиков, и из шести брендов в моём портфеле только ваш ещё дышит.'
+              ? 'Вы уже однажды закрыли передо мной дверь — знаю. Но завтра совет пайщиков: четыре прошлых бренда в портфеле закрыты, и мне нужен один настоящий флагман.'
               : hasTrap
-              ? 'Наш прежний договор ещё в силе, и завтра совет пайщиков. Из шести брендов в моём портфеле только ваш ещё дышит — пора решить, закрываем долг или идём в масштаб.'
+              ? 'Наш прежний договор ещё в силе, и завтра совет пайщиков. Из шести моих ставок четыре уже закрылись — пора решить, закрываем долг или идём в масштаб.'
               : knowsPressure
-              ? 'Скажу впервые без позы: вы знаете, что пайщики давят на фонд, а из шести брендов только ваш ещё дышит.'
-              : 'Скажу впервые без позы: из шести брендов в моём портфеле только ваш ещё дышит. Пайщики ждут финальную строку завтра.';
+              ? 'Скажу впервые без позы: вы знаете, что пайщики давят на фонд, а четыре из шести прошлых сделок уже закрыты.'
+              : 'Скажу впервые без позы: из шести моих прошлых сделок четыре пришлось закрыть, и пайщики ждут финальную строку завтра.';
             return `${prefix} || Возьмёте большое инвест-плечо на честных условиях — или закрываем дверь навсегда?`;
           },
           choices: [
@@ -6576,6 +6609,11 @@ window.SOLUTIONS_DATA = {
         }
         return {
           tone: 'good',
+          noRipple: true,
+          partnerDeltas: [
+            { id: 'zine_editor', trust: 1, respect: 1, friction: -1, note: 'уважает твёрдый отказ от фонда' },
+            { id: 'community_voice', trust: 1, respect: 1, friction: -1, note: 'фанаты рады, что бренд остался независимым' }
+          ],
           speech: 'Вы упрямее всех, кого я встречал. || Завидую — честно. Мои двери закрыты, зато ваш бренд остаётся только вашим.',
           summary: 'Вы окончательно закрыли тему фонда и сохранили полный суверенитет.',
           choices: [
@@ -6611,7 +6649,7 @@ window.SOLUTIONS_DATA = {
       turns: {
         start: {
           npcText: (s) => __hasFlag(s, 'samuel_council')
-            ? 'Первый тираж разлетелся по дворам за вечер — и в личку прилетело ещё сто писем от людей, которые носят твои вещи каждый день. || Делаем расширенное издание без цензуры, как общую историю сезона?'
+            ? 'После нашего решения по зину и архиву в личку прилетело ещё сто писем от людей, которые носят твои вещи каждый день. || Делаем расширенное издание без цензуры, как общую историю сезона?'
             : 'Помнишь наш прошлый разговор про зин? Я всё равно довёл макет до конца и собрал в нём сто писем людей из чата. || Если напечатаем без цензуры, это станет нашей общей историей. Печатаем?',
           choices: [
             { label: 'Оплатить тираж и подписать благодарность каждому автору', delta: { trust: 3 }, tag: 'print', next: '__resolve__' },
@@ -6699,7 +6737,7 @@ window.SOLUTIONS_DATA = {
             tone: 'good',
             speech: canNightRun
               ? 'Хорошо. Ребята уже греют моторы в гараже. || Пойдём, покажу ночной маршрут по центру — закроем его только под .solutions.'
-              : 'Хорошо, держим линию. || До отдельного ночного рейса пока не хватает людей и мопедов — но договор подписываем.',
+              : 'Хорошо, держим линию. || До отдельного ночного рейса пока не хватает мопедов в парке (нужно минимум 2) — но договор подписываем.',
             summary: canNightRun
               ? 'Daud открыл закрытую доставку «Ночной рейс Daud».'
               : 'Команда Daud закреплена на линии.',
@@ -6766,8 +6804,8 @@ window.SOLUTIONS_DATA = {
           npcText: (s) => __hasFlag(s, 'havelock_reconciled')
             ? 'Мы уже закрыли старую войну и выдохнули — и я окончательно распустил свой прошлый проект. Больше никаких копий. || Теперь вопрос честный и большой: объединяем наш опыт и людей в одну линию — или расходимся окончательно без обид?'
             : (__hasFlag(s, 'trademark_dispute') || __hasFlag(s, 'patterns_stolen'))
-            ? 'Всё, спонсор ушёл. Я проиграл эту гонку, и мне не стыдно это сказать вслух — стыдно было бы просто копировать тебя дальше. || Забираешь мой опыт и людей в честный альянс — или добьём друг друга в судах?'
-            : 'Всё, спонсор ушёл. Я проиграл эту гонку, и мне не стыдно это сказать вслух — стыдно было бы дальше гнаться за чужими деньгами и чужим вкусом. || Забираешь мой опыт и людей в честный альянс — или добьём друг друга в судах?',
+            ? 'После закрытия моего проекта прошло время — я больше не хочу спорить за чужие идеи и копировать тебя дальше. || Забираешь мой опыт и людей в честный альянс — или добьём старый конфликт в судах?'
+            : 'Мы расстались холодно, когда мой проект закрывался. Но время прошло — и я больше не хочу тащить старую обиду за чужие деньги. || Забираешь мой опыт и людей в честный альянс — или закроем вопрос через юристов?',
           choices: [
             { label: 'Пожать руку и объединить лучшие наработки', delta: { trust: 3 }, tag: 'merge', next: '__resolve__' },
             { label: 'Зафиксировать права через юристов, чтобы закрыть вопрос навсегда', delta: { trust: -3 }, tag: 'sue', next: '__resolve__' }
@@ -6816,12 +6854,12 @@ window.SOLUTIONS_DATA = {
       id: 'dlg_shenzhen_agent_act3',
       charId: 'shenzhen_agent',
       act: 3,
-      npc: 'Sokolov',
+      npc: 'Sokolova',
       role: 'Агент Шэньчжэня · Прямая капсула',
       location: 'Видеозвонок из шоурума ткани',
       priority: 79,
       condition: (s) => __char(s, 'shenzhen_agent').met && __charArc(s, 'shenzhen_agent') >= 2 && __charBeatsSince(s, 'shenzhen_agent') >= 6,
-      cause: 'Sokolov запускает собственный архивный лейбл и зовёт .solutions в партнёры',
+      cause: 'Sokolova запускает собственный архивный лейбл и зовёт .solutions в партнёры',
       inviteText: '«{nickname}, мой личный проект готов. Я хочу, чтобы первый тираж вышел с твоим кодом».',
       refuse: {
         speech: '«Твой выбор. Я закрываю прямой слот на юге — удачи с локальным пошивом».',
@@ -6836,7 +6874,7 @@ window.SOLUTIONS_DATA = {
             ? 'Помнишь, как ты помог с отбором силуэтов и мы открыли прямой коридор? Моя капсула выросла из этого разговора — и теперь готова к выпуску. || Запустим совместную вещь с открытыми лекалами — или оставим всё на уровне сухих контрактов?'
             : 'Я устала быть просто удобным агентом между фабрикой в Шэньчжэне и Москвой. Моя капсула готова — даже без твоей прошлой помощи я довела её до ума. || Запустим совместную вещь с открытыми лекалами — или оставим всё на уровне сухих контрактов?',
           choices: [
-            { label: 'Запустить совместную капсулу с Sokolov', delta: { trust: 3 }, tag: 'cobrand', next: '__resolve__' },
+            { label: 'Запустить совместную капсулу с Sokolova', delta: { trust: 3 }, tag: 'cobrand', next: '__resolve__' },
             { label: 'Разорвать канал и оставить производство только в РФ', delta: { trust: -2 }, tag: 'embargo', next: '__resolve__' }
           ]
         }
@@ -6850,7 +6888,7 @@ window.SOLUTIONS_DATA = {
             leverageDelta: -1,
             tensionDelta: -2,
             speech: 'Я рада, что поверила в твой вкус. || В Шэньчжэне теперь твоё имя открывает двери, которые обычно закрыты.',
-            summary: 'Вышла совместная капсула с Sokolov: качество в Китае и международный интерес выросли.',
+            summary: 'Вышла совместная капсула с Sokolova: качество в Китае и международный интерес выросли.',
             choices: [
               { label: 'Закрепить партнёрство и стандарт YKK', fx: { quality: 7, hype: 8, cash: -55000, dna: { avantgarde: 8, craft: 6 } }, setFlag: 'sokolov_co_brand', clearFlag: 'customs_hold' },
               { label: 'Вывести капсулу ограниченным предзаказом', fx: { cash: 65000, hype: 7, quality: 5 }, setFlag: 'sokolov_co_brand', clearFlag: 'customs_hold' }
@@ -6947,7 +6985,9 @@ window.SOLUTIONS_DATA = {
               { id: 'community_voice', trust: 1, respect: 1, friction: 0, note: 'покупатели заметили, что заказы поехали быстрее' }
             ],
             speech: 'Мне горько закрывать зал — я правда в него верила. || Но хотя бы честно: вы ушли не в каприз, а спасать живые заказы. Арт-круг остынет, зато ваши клиенты не останутся без коробок.',
-            summary: 'Вы пожертвовали выставкой ради живых заказов: галерея охладела, зато очередь разгружена, стресс ниже и команда благодарна.',
+            summary: s.deliveryQueue >= 15
+              ? 'Вы пожертвовали выставкой ради живых заказов: галерея охладела, зато очередь разгружена, стресс ниже и команда благодарна.'
+              : 'Вы пожертвовали выставкой ради живых дел студии: галерея охладела, зато команда выдохнула и сфокусировалась на текущих дропах.',
             choices: [
               { label: 'Направить силы в заказы (−хвост очереди, −усталость, −4% расходы)', fx: { clearQueue: 35, burnout: -14, loyalty: 6, hype: -3, dna: { underground: 8 } }, setFlag: 'ops_focus_discipline', clearFlag: 'delilah_exile', reply: 'Тогда не подведите тех, ради кого сняли заявку.' },
               { label: 'Отправить Delilah личное письмо с обещанием вернуться (−20k ₽)', fx: { cash: -20000, clearQueue: 25, burnout: -10, loyalty: 4 }, setFlag: 'ops_focus_discipline', clearFlag: 'delilah_exile', reply: 'Письмо сохраню. Договоримся, когда разгребёте линию.' }
@@ -6974,7 +7014,7 @@ window.SOLUTIONS_DATA = {
       charId: 'factory_boss',
       charId2: 'shenzhen_agent',
       cross: true,
-      npc: 'Buzzer × Sokolov',
+      npc: 'Buzzer × Sokolova',
       role: 'Конфликт производства',
       location: 'Видеомост: цех РФ и Шэньчжэнь',
       priority: 84,
@@ -7002,7 +7042,7 @@ window.SOLUTIONS_DATA = {
           ],
           choices: [
             { label: 'Отдать флагман Buzzer и своему цеху', delta: { trust: 3, respect: 2 }, tag: 'ru', next: '__resolve__' },
-            { label: 'Сделать ставку на Шэньчжэнь и Sokolov', delta: { trust: -2, respect: 0 }, tag: 'cn', next: '__resolve__' }
+            { label: 'Сделать ставку на Шэньчжэнь и Sokolova', delta: { trust: -2, respect: 0 }, tag: 'cn', next: '__resolve__' }
           ]
         }
       },
@@ -7668,7 +7708,7 @@ window.SOLUTIONS_DATA = {
       role: 'Живой отклик · Дорожная сводка',
       location: 'Ночная смена у склада',
       priority: 62,
-      condition: (s) => __char(s, 'courier_captain').met && !__charSevered(s, 'courier_captain') && !__hasFlag(s, 'courier_strike') && s.logisticsId !== 'cdek' && (s.deliveryQueue >= 12 || s.mopeds >= 2) && !__hasFlag(s, 'daud_exodus'),
+      condition: (s) => __char(s, 'courier_captain').met && !__charSevered(s, 'courier_captain') && !__hasFlag(s, 'courier_strike') && !__hasFlag(s, 'logistics_outsourced') && s.logisticsId !== 'cdek' && (s.deliveryQueue >= 12 || s.mopeds >= 2) && !__hasFlag(s, 'daud_exodus'),
       cause: 'Город снова стоит в пробках — линия доставки просит решения',
       inviteText: '«{nickname}, центр забит намертво. Делаем ночной круг или сдвигаем выдачу на утро?»',
       refuse: {
@@ -7833,7 +7873,7 @@ window.SOLUTIONS_DATA = {
       charId: 'shenzhen_agent',
       repeatable: true,
       cooldownBeats: 11,
-      npc: 'Sokolov',
+      npc: 'Sokolova',
       role: 'Живой отклик · Короткое голосовое',
       location: 'Склад в Шэньчжэне (+5 ч)',
       priority: 62,
@@ -7861,7 +7901,7 @@ window.SOLUTIONS_DATA = {
             tone: 'good',
             semanticActs: ['pay_fair_for_labor', 'respect_craft', 'hold_line'],
             speech: 'Зафиксировала. Уважаю тех, кто не экономит на замках. Коробки пойдут чистыми.',
-            summary: 'Sokolov провела полную приёмку партии: качество выросло.',
+            summary: 'Sokolova провела полную приёмку партии: качество выросло.',
             choices: [{ label: 'Оплатить контроль (−35k ₽)', fx: { cash: -35000, quality: 6 } }]
           };
         }
@@ -7869,7 +7909,7 @@ window.SOLUTIONS_DATA = {
           tone: 'bad',
           semanticActs: ['cut_corners_for_cash'],
           speech: 'Как скажешь. Только потом не звони, если молнии начнут расходиться в середине тиража.',
-          summary: 'Вы сэкономили на приёмке — Sokolov усилила свой перевес.',
+          summary: 'Вы сэкономили на приёмке — Sokolova усилила свой перевес.',
           choices: [{ label: 'Оставить дешёвый поток', fx: { cash: 25000, quality: -4 } }]
         };
       }

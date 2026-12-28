@@ -5730,15 +5730,31 @@ body::after,
   padding: 24px;
   background: #050608;
   opacity: 0;
-  transition: opacity 1.4s cubic-bezier(0.22, 1, 0.36, 1);
-  cursor: pointer;
+  will-change: opacity;
+  transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.consequence-overlay * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 .consequence-overlay.is-open {
   opacity: 1;
+  pointer-events: auto;
 }
 .consequence-overlay.is-leaving {
   opacity: 0;
-  transition: opacity 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: auto;
+  transition: opacity 0.42s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .consequence-inner {
   max-width: 460px;
@@ -5748,17 +5764,18 @@ body::after,
   flex-direction: column;
   gap: 14px;
   opacity: 0;
-  transform: translateY(10px);
-  transition: opacity 1.1s ease, transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, 8px, 0);
+  will-change: opacity, transform;
+  transition: opacity 0.36s ease-out, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .consequence-overlay.is-text-visible .consequence-inner {
   opacity: 1;
-  transform: translateY(0);
+  transform: translate3d(0, 0, 0);
 }
 .consequence-overlay.is-text-leaving .consequence-inner {
   opacity: 0;
-  transform: translateY(-6px);
-  transition: opacity 0.75s ease, transform 0.75s ease;
+  transform: translate3d(0, -4px, 0);
+  transition: opacity 0.28s ease-in, transform 0.28s ease-in;
 }
 .consequence-kicker {
   font-size: 11px;
