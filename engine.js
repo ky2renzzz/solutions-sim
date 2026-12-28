@@ -84,7 +84,14 @@
       arcLog: [],
       recentDialogueChars: [],
       lastDialogueById: {},
-      characterRipples: []
+      characterRipples: [],
+      restIdleTicks: 0,
+      logisticsDeliveryTicks: 0,
+      coldHypeIdleTicks: 0,
+      proactiveCommentCharge: 0,
+      showcaseFullNotices: 0,
+      overloadPenaltyCount: 0,
+      unlocks: { products: [], formats: [], factories: [], logistics: [] }
     };
   }
 
@@ -118,7 +125,91 @@
     if (typeof st.lastEventBeat !== 'number') st.lastEventBeat = 0;
     if (typeof st.cashPeak !== 'number') st.cashPeak = s.cash || 0;
     if (typeof st.cashMin !== 'number') st.cashMin = s.cash || 0;
+    if (typeof st.restIdleTicks !== 'number') st.restIdleTicks = 0;
+    if (typeof st.logisticsDeliveryTicks !== 'number') st.logisticsDeliveryTicks = 0;
+    if (typeof st.coldHypeIdleTicks !== 'number') st.coldHypeIdleTicks = 0;
+    if (typeof st.proactiveCommentCharge !== 'number') st.proactiveCommentCharge = 0;
+    if (typeof st.showcaseFullNotices !== 'number') st.showcaseFullNotices = 0;
+    if (typeof st.overloadPenaltyCount !== 'number') st.overloadPenaltyCount = 0;
+    if (!st.unlocks || typeof st.unlocks !== 'object') {
+      st.unlocks = { products: [], formats: [], factories: [], logistics: [] };
+    }
+    ['products', 'formats', 'factories', 'logistics'].forEach((k) => {
+      if (!Array.isArray(st.unlocks[k])) st.unlocks[k] = [];
+    });
     return st;
+  }
+
+  const RARITY_LABELS = {
+    simple: 'простое',
+    hidden: 'скрытое',
+    rare: 'редкое',
+    complex: 'сложное',
+    good: 'свой',
+    mystic: 'мистическое'
+  };
+
+  function getRarityBadge(item) {
+    if (!item || !item.rarity || item.rarity === 'common') return '';
+    const lbl = RARITY_LABELS[item.rarity] || item.rarity;
+    const tone = item.rarity === 'mystic' ? 'fx-branch' : (item.rarity === 'rare' || item.rarity === 'good') ? 'fx-good' : '';
+    return ` <span class="rarity-tag ${tone}" style="font-size:10px;opacity:.85;">· ${lbl}</span>`;
+  }
+
+  function isEntityUnlocked(kind, item, s = state) {
+    if (!item) return false;
+    if (!item.hidden) return true;
+    // Сущности с dialogueOnly НЕ показываются в списках секций «Дропы / Студия / Доставка»
+    if (item.dialogueOnly) return false;
+    const st = ensureStory(s);
+    if (st.unlocks && Array.isArray(st.unlocks[kind]) && st.unlocks[kind].includes(item.id)) return true;
+    const flags = Array.isArray(s.flags) ? s.flags : [];
+    if (item.unlockFlag && flags.includes(item.unlockFlag)) return true;
+    if (Array.isArray(item.unlockAnyFlags) && item.unlockAnyFlags.some((fl) => flags.includes(fl))) return true;
+    return false;
+  }
+
+  function getUnlockedList(kind, list, s = state) {
+    return (list || []).filter((item) => isEntityUnlocked(kind, item, s));
+  }
+
+  function unlockEntity(kind, id, note = '') {
+    const map = {
+      products: DATA.products,
+      formats: DATA.dropFormats,
+      factories: DATA.factories,
+      logistics: DATA.logisticsChannels
+    };
+    const labelMap = {
+      products: 'ДРОПЫ',
+      formats: 'ФОРМАТ',
+      factories: 'ЦЕХ',
+      logistics: 'ДОСТАВКА'
+    };
+    const item = (map[kind] || []).find((x) => x.id === id);
+    if (!item) return false;
+    const st = ensureStory(state);
+    if (!st.unlocks[kind].includes(id)) {
+      st.unlocks[kind].push(id);
+      const rTxt = item.rarity && RARITY_LABELS[item.rarity] ? ` (${RARITY_LABELS[item.rarity]})` : '';
+      addNews(`ОТКРЫТО · ${labelMap[kind]}`, `${item.name}${rTxt}${note ? ` — ${note}` : ''}`);
+      spawnFX(`Открыто: ${item.name}`, 'fx-good');
+      playSfx('award');
+      return true;
+    }
+    return false;
+  }
+
+  function tryDequeueCraft(dropsFull) {
+    if (state.crafting || state.craftTarget || dropsFull) return false;
+    if (!Array.isArray(state.craftQueue) || state.craftQueue.length === 0) return false;
+    const nextTarget = state.craftQueue.shift();
+    state.crafting = true;
+    state.craftProgress = 0;
+    state.craftTarget = nextTarget;
+    addNews('Цех', `Из очереди взят в пошив: ${nextTarget.name} (${nextTarget.total} шт., ${nextTarget.format?.name || 'Instock'}).`);
+    playSfx('craftStart');
+    return true;
   }
 
   // Долгосрочная семантическая память между прохождениями (0% рандома, 0% хардкода).
@@ -331,6 +422,13 @@
       target.friction = Math.max(0, Math.min(10, (target.friction || 0) + (r.dTension || 0)));
       target.tension = Math.max(0, Math.min(10, (target.tension || 0) + (r.dTension || 0)));
       if (r.dLeverage) target.leverage = Math.max(0, Math.min(10, (target.leverage || 0) + r.dLeverage));
+      if (target.beliefs) {
+        target.beliefs.warmth = Math.max(-10, Math.min(10, target.beliefs.warmth + (r.dTrust || 0) * 0.5));
+        target.beliefs.integrity = Math.max(-10, Math.min(10, target.beliefs.integrity + (r.dTrust || 0) * 0.35));
+        target.beliefs.respect = Math.max(-10, Math.min(10, target.beliefs.respect + (r.dRespect || 0) * 0.55));
+        target.beliefs.resentment = Math.max(0, Math.min(10, target.beliefs.resentment + (r.dTension || 0) * 0.55));
+        if (r.dLeverage) target.beliefs.leverage = Math.max(0, Math.min(10, target.beliefs.leverage + r.dLeverage * 0.55));
+      }
       const line = `${r.note}`;
       target.memory.unshift(line);
       if (target.memory.length > 6) target.memory.length = 6;
@@ -398,12 +496,18 @@
         if (def.flags?.rival && flags.has(def.flags.rival) && c.trust === 0) { c.trust = -3; c.friction = Math.max(c.friction, 4); }
         if (def.secrets?.base && !c.revealed.includes(def.secrets.base)) c.revealed.push(def.secrets.base);
       }
+      if (window.SOLUTIONS_SEMANTICS && typeof window.SOLUTIONS_SEMANTICS.ensureSemanticState === 'function') {
+        window.SOLUTIONS_SEMANTICS.ensureSemanticState(c, id);
+      }
     });
     return s.characters;
   }
 
   function computeCharacterStance(charId, c, s = state) {
     if (!c || !c.met) return { id: 'unknown', label: 'Незнакомы', visibleLabel: 'Незнакомы', hint: '', cls: '' };
+    if (window.SOLUTIONS_SEMANTICS && typeof window.SOLUTIONS_SEMANTICS.resolveCharacterAttractor === 'function' && charId && window.SOLUTIONS_SEMANTICS.CHARACTER_SEMANTICS[charId]) {
+      return window.SOLUTIONS_SEMANTICS.resolveCharacterAttractor(charId, c, s);
+    }
     const cDef = (DATA && DATA.characters && charId && DATA.characters[charId]) || {};
     const nature = cDef.nature || 'craft_partner';
     const trust = c.trust || 0;
@@ -507,6 +611,7 @@
       logisticsId: s.logisticsId || 'moped',
       factorySwitches: (__st(s).factorySwitches || 0),
       logisticsSwitches: (__st(s).logisticsSwitches || 0),
+      corpAccepted: (__props(s).corpAccepted || 0),
       audits: __act(s, 'audit'),
       marketing: __act(s, 'marketing'),
       rests: __act(s, 'rest')
@@ -613,6 +718,13 @@
         c.leverage = Math.max(0, Math.min(10, (c.leverage || 0) + dl));
         c.friction = Math.max(0, Math.min(10, (c.friction || 0) + df));
         c.tension = Math.max(0, Math.min(10, c.tension + dn));
+        if (c.beliefs) {
+          c.beliefs.warmth = Math.max(-10, Math.min(10, c.beliefs.warmth + dt * 0.65));
+          c.beliefs.integrity = Math.max(-10, Math.min(10, c.beliefs.integrity + dt * 0.5));
+          c.beliefs.respect = Math.max(-10, Math.min(10, c.beliefs.respect + dr * 0.7));
+          c.beliefs.leverage = Math.max(0, Math.min(10, c.beliefs.leverage + dl * 0.7));
+          c.beliefs.resentment = Math.max(0, Math.min(10, c.beliefs.resentment + df * 0.65));
+        }
         if (out.betrayed) c.betrayed = true;
         if (out.exposed) c.exposed = true;
         if (out.promiseResult === 'kept') c.promisesKept = (c.promisesKept || 0) + 1;
@@ -640,7 +752,14 @@
 
       if (!state.activeEvent && !state.activeDialogue && state.botAttackTicks === 0) {
         const bubbleText = out.speech || out.summary || newsText;
-        setBubble(whoName, bubbleText, '', true, 'Отклик');
+        const lockMs = Math.max(6800, Math.min(11500, String(bubbleText).length * 55));
+        const originStatus = thr.title ? `Отклик · ${thr.title}` : 'Отклик';
+        setBubble(whoName, bubbleText, '', true, originStatus, {
+          outcomeText: out.summary && out.speech && out.summary !== out.speech ? out.summary : '',
+          outcomeTone: out.tone || 'mixed',
+          lockReadMs: lockMs,
+          accentColor: (thr.charId && cDefs[thr.charId]?.accent) || ''
+        });
         playSfx(out.tone === 'bad' ? 'fail' : 'event');
       }
       addSemanticBeat(1);
@@ -673,6 +792,11 @@
       c.respect = Math.max(-10, Math.min(10, (c.respect || 0) - 1));
       c.friction = Math.max(0, Math.min(10, (c.friction || 0) + Math.max(1, refTension)));
       c.tension = Math.max(0, Math.min(10, c.tension + refTension));
+      if (c.beliefs) {
+        c.beliefs.warmth = Math.max(-10, Math.min(10, c.beliefs.warmth + refTrust * 0.6));
+        c.beliefs.respect = Math.max(-10, Math.min(10, c.beliefs.respect - 0.6));
+        c.beliefs.resentment = Math.max(0, Math.min(10, c.beliefs.resentment + Math.max(1, refTension) * 0.6));
+      }
       c.lastOutcome = 'refused';
       c.lastSummary = (c.talkedCount || 0) === 0 ? 'Ты отложил первую встречу' : 'Ты отложил разговор';
       c.memory.unshift(c.lastSummary);
@@ -714,6 +838,13 @@
       c.leverage = Math.max(0, Math.min(10, (c.leverage || 0) + dLeverage));
       c.friction = Math.max(0, Math.min(10, (c.friction || 0) + dFriction));
       c.tension = Math.max(0, Math.min(10, c.tension + dTension));
+      if (c.beliefs) {
+        c.beliefs.warmth = Math.max(-10, Math.min(10, c.beliefs.warmth + dTrust * 0.6));
+        c.beliefs.integrity = Math.max(-10, Math.min(10, c.beliefs.integrity + dTrust * 0.5));
+        c.beliefs.respect = Math.max(-10, Math.min(10, c.beliefs.respect + dRespect * 0.7));
+        c.beliefs.leverage = Math.max(0, Math.min(10, c.beliefs.leverage + dLeverage * 0.7));
+        c.beliefs.resentment = Math.max(0, Math.min(10, c.beliefs.resentment + dFriction * 0.65));
+      }
       if (fin && fin.fx && fin.fx.cash < 0) c.moneyPaid = (c.moneyPaid || 0) + 1;
       if (res && res.moneyDenied) c.moneyDenied = (c.moneyDenied || 0) + 1;
       if (res && res.betrayed) c.betrayed = true;
@@ -742,12 +873,20 @@
       c2.talkedCount = (c2.talkedCount || 0) + 1;
       c2.lastDay = state.day;
       c2.lastInteractionBeat = st.totalSemanticBeats || 0;
-      const d2 = (res && res.char2Delta) || (refused ? { trust: -1, respect: -1, tension: 1, friction: 1 } : (res && res.tone === 'good' ? { trust: 1, respect: 0, tension: 0 } : res && res.tone === 'bad' ? { trust: -1, respect: 0, tension: 2, friction: 2 } : { trust: 0, tension: 0 }));
+      const d2 = (res && res.char2Delta) || (res && res.tone === 'good' ? { trust: 1, respect: 0, tension: 0 } : res && res.tone === 'bad' ? { trust: -1, respect: 0, tension: 2, friction: 2 } : { trust: 0, tension: 0 });
+      const d2Friction = typeof d2.friction === 'number' ? d2.friction : (d2.tension || 0);
       c2.trust = Math.max(-10, Math.min(10, c2.trust + (d2.trust || 0)));
       c2.respect = Math.max(-10, Math.min(10, (c2.respect || 0) + (d2.respect || 0)));
       c2.leverage = Math.max(0, Math.min(10, (c2.leverage || 0) + (d2.leverage || 0)));
-      c2.friction = Math.max(0, Math.min(10, (c2.friction || 0) + (typeof d2.friction === 'number' ? d2.friction : (d2.tension || 0))));
+      c2.friction = Math.max(0, Math.min(10, (c2.friction || 0) + d2Friction));
       c2.tension = Math.max(0, Math.min(10, c2.tension + (d2.tension || 0)));
+      if (c2.beliefs) {
+        c2.beliefs.warmth = Math.max(-10, Math.min(10, c2.beliefs.warmth + (d2.trust || 0) * 0.7));
+        c2.beliefs.integrity = Math.max(-10, Math.min(10, c2.beliefs.integrity + (d2.trust || 0) * 0.55));
+        c2.beliefs.respect = Math.max(-10, Math.min(10, c2.beliefs.respect + (d2.respect || 0) * 0.75));
+        c2.beliefs.leverage = Math.max(0, Math.min(10, c2.beliefs.leverage + (d2.leverage || 0) * 0.7));
+        c2.beliefs.resentment = Math.max(0, Math.min(10, c2.beliefs.resentment + d2Friction * 0.7));
+      }
       if (d2.betrayed) c2.betrayed = true;
       if (d2.exposed) c2.exposed = true;
       if (c2.trust <= -5 || (c2.friction >= 8 && c2.trust <= -2)) c2.severed = true;
@@ -759,8 +898,54 @@
       if (!refused) revealNextCharacterLayer(c2, c2Def, null, false);
     }
 
-    // Социальный отклик: о твоих выборах узнают и другие персонажи (только если это не тихий сговор)
-    if (!(res && res.quiet)) {
+    // Семантическая интерпретация поступка: каждый герой переводит смысл через СВОЮ линзу мировоззрения
+    const SEM = window.SOLUTIONS_SEMANTICS;
+    if (SEM && typeof SEM.inferActsFromChoice === 'function' && typeof SEM.registerSemanticAct === 'function') {
+      const inferredActs = SEM.inferActsFromChoice(def, dlg, res, fin, refused);
+      const excludeCharIds = (!refused && def.charId2) ? [def.charId2] : [];
+      const skipSocial = Boolean((res && res.quiet) || (refused && !c.met));
+      inferredActs.forEach((actId) => {
+        SEM.registerSemanticAct(state, actId, {
+          summary: (res && res.summary) || (fin && fin.label) || '',
+          excludeCharIds,
+          skipSocial
+        }, charId);
+      });
+    }
+
+    // Динамические реакции реальных партнёров (без хардкода: обновляются только живые связи)
+    if (!refused && res && Array.isArray(res.partnerDeltas)) {
+      for (const pd of res.partnerDeltas) {
+        if (!pd || !pd.id || !chars[pd.id]) continue;
+        const pc = chars[pd.id];
+        if (pd.requireMet !== false && !pc.met) continue;
+        const dt = pd.trust || 0;
+        const dr = pd.respect || 0;
+        const df = typeof pd.friction === 'number' ? pd.friction : (pd.tension || 0);
+        const dl = pd.leverage || 0;
+        pc.trust = Math.max(-10, Math.min(10, pc.trust + dt));
+        pc.respect = Math.max(-10, Math.min(10, (pc.respect || 0) + dr));
+        pc.friction = Math.max(0, Math.min(10, (pc.friction || 0) + df));
+        pc.tension = Math.max(0, Math.min(10, (pc.tension || 0) + (pd.tension ?? df)));
+        if (dl) pc.leverage = Math.max(0, Math.min(10, (pc.leverage || 0) + dl));
+        if (pc.beliefs) {
+          pc.beliefs.warmth = Math.max(-10, Math.min(10, pc.beliefs.warmth + dt * 0.6));
+          pc.beliefs.integrity = Math.max(-10, Math.min(10, pc.beliefs.integrity + dt * 0.5));
+          pc.beliefs.respect = Math.max(-10, Math.min(10, pc.beliefs.respect + dr * 0.7));
+          pc.beliefs.resentment = Math.max(0, Math.min(10, pc.beliefs.resentment + df * 0.65));
+          if (dl) pc.beliefs.leverage = Math.max(0, Math.min(10, pc.beliefs.leverage + dl * 0.7));
+        }
+        if (pd.note) {
+          pc.memory.unshift(pd.note);
+          if (pc.memory.length > 6) pc.memory.length = 6;
+        }
+        if (pc.trust <= -5 || (pc.friction >= 8 && pc.trust <= -2)) pc.severed = true;
+        else if (pc.severed && pc.trust >= -1) pc.severed = false;
+      }
+    }
+
+    // Социальный отклик: о твоих выборах узнают и другие персонажи (только если это не тихий сговор и не отказ от первой встречи)
+    if (!(res && res.quiet) && !(refused && !c.met)) {
       const rippleTone = refused ? 'bad' : ((res && res.tone) || 'mixed');
       applyCharacterRipples(charId, rippleTone, cDef.name || def.npc);
     }
@@ -775,7 +960,7 @@
     if (f.has('buzzer_split')) out.push({ label: 'Разрыв с Buzzer', fx: '−3% качество (Аутсорс)', tone: 'bad' });
     if (f.has('broker_informant')) out.push({ label: 'Наводка Slackjaw', fx: 'слабее атаки ботов · реже набеги', tone: 'good' });
     if (f.has('leaked_chat')) out.push({ label: 'Слитая переписка', fx: '−6% спрос · чаще набеги ботов', tone: 'bad' });
-    if (f.has('slackjaw_truce')) out.push({ label: 'Перемирие со вторичкой', fx: '+4% спрос · +лояльность', tone: 'good' });
+    if (f.has('slackjaw_truce')) out.push({ label: 'Перемирие со вторичкой', fx: '+4% спрос · +комьюнити', tone: 'good' });
     if (f.has('slackjaw_enemy')) out.push({ label: 'Война с ресейлом', fx: 'боты атакуют чаще', tone: 'bad' });
     if (f.has('editor_ally')) out.push({ label: 'Колонки Billie', fx: '+8% спрос', tone: 'good' });
     if (f.has('billie_manifesto')) out.push({ label: 'Большой очерк Billie', fx: '+6% спрос · дороже культ', tone: 'good' });
@@ -833,8 +1018,28 @@
     if (f.has('cross_supply_cn')) out.push({ label: 'Ставка на Шэньчжэнь', fx: '+20% доставка в Китае', tone: 'good' });
     if (f.has('cross_press_shield')) out.push({ label: 'Щит независимой прессы', fx: '+7% спрос · −2% расходы', tone: 'good' });
     if (f.has('cross_capital_pact')) out.push({ label: 'Пакт с капиталом', fx: '+5% спрос · +5% расходы', tone: 'good' });
+    // Последствия «ложек дёгтя» и критических выборов
+    if (f.has('copycat_war')) out.push({ label: 'Война с копиями', fx: '−6% спрос · +6% расходы', tone: 'bad' });
+    if (f.has('complacency_trap')) out.push({ label: 'Кабальный эксклюзив', fx: '+10% дневные расходы', tone: 'bad' });
+    if (f.has('silent_defect')) out.push({ label: 'Тихий брак в тираже', fx: '−5% качество · −5% спрос', tone: 'bad' });
+    if (f.has('gray_contractor')) out.push({ label: 'Серый подрядчик', fx: '−6% качество · +выгорание', tone: 'bad' });
+    if (f.has('cult_gatekept')) out.push({ label: 'Закрытый клуб', fx: '−8% спрос · культ ядра', tone: 'bad' });
     if (f.has('cross_street_union')) out.push({ label: 'Уличный союз', fx: '+8% спрос · +12% доставка', tone: 'good' });
     if (f.has('cross_salon_myth')) out.push({ label: 'Миф ночного салона', fx: '+9% спрос на культ', tone: 'good' });
+    // Системные компромиссные ветки (плюсы, реально работающие в экономике и сюжете)
+    if (f.has('partners_shielded')) out.push({ label: 'Защита партнёров', fx: '−5% расходы · +12% B2B · +2% качество', tone: 'good' });
+    if (f.has('rush_discipline')) out.push({ label: 'Жёсткий темп выпуска', fx: '−4% расходы · быстрее выпуск цеха', tone: 'good' });
+    if (f.has('logistics_outsourced')) out.push({ label: 'Аутсорс-доставка', fx: '−8% дневные расходы · меньше перегруз', tone: 'good' });
+    if (f.has('founder_veto')) out.push({ label: 'Финансовое вето', fx: '−5% дневные расходы · тише перегрев рынка', tone: 'good' });
+    if (f.has('private_kitchen')) out.push({ label: 'Закрытая кухня (NDA)', fx: '+5% спрос на культ · тише боты', tone: 'good' });
+    if (f.has('trademark_locked')) out.push({ label: 'Защита знака', fx: '+6% культ-спрос · закрыт дренаж копий', tone: 'good' });
+    if (f.has('clean_market_rep')) out.push({ label: 'Чистый рынок', fx: '+5% спрос на архив/культ · выше уважение сцены', tone: 'good' });
+    if (f.has('ops_focus_discipline')) out.push({ label: 'Фокус на заказах', fx: '−4% расходы · ниже операционный стресс', tone: 'good' });
+    const sat = Math.max(0, Math.min(100, s.saturation || 0));
+    if (sat >= 20) {
+      const satPct = Math.round(((sat - 10) / 90) * (CFG.economy.saturationPenaltyMax || 0.42) * 100);
+      out.push({ label: `Перегрев рынка (${sat}%)`, fx: `−${satPct}% спрос · остывает в паузах`, tone: 'bad' });
+    }
     return out;
   }
 
@@ -969,6 +1174,8 @@
       botShield: false,
       deliveryQueue: 0,
       overloadDays: 0,
+      saturation: 0,
+      lastDropLaunchDay: 0,
       lastMascotHypeDay: 0,
       flags: [],
       achievements: [],
@@ -1164,6 +1371,18 @@
       }
     }
 
+    // Последствия критических «ложек дёгтя»
+    const rawFlags = s.flags || [];
+    if (rawFlags.includes('copycat_war')) { out.demandMult *= 0.94; out.parts.push('война с копиями'); }
+    if (rawFlags.includes('silent_defect')) { out.qualityMod -= 5; out.demandMult *= 0.95; out.parts.push('тихий брак'); }
+    if (rawFlags.includes('gray_contractor')) { out.qualityMod -= 6; out.burnoutMult *= 1.1; out.parts.push('серый цех'); }
+    if (rawFlags.includes('cult_gatekept')) { out.demandMult *= 0.92; out.parts.push('закрытый вход'); }
+
+    // Системные плюсы компромиссных веток и защищённых партнёров
+    if (rawFlags.includes('partners_shielded')) { out.qualityMod += 2; out.parts.push('надёжные партнёры'); }
+    if (rawFlags.includes('trademark_locked')) { out.demandMult *= 1.03; out.parts.push('защищённый знак'); }
+    if (rawFlags.includes('ops_focus_discipline')) { out.burnoutMult *= 0.88; }
+
     out.dailyCostMult = clampVal(out.dailyCostMult, 0.85, 1.28);
     out.logisticsMult = clampVal(out.logisticsMult, 0.70, 1.35);
     out.burnoutMult = clampVal(out.burnoutMult, 0.72, 1.35);
@@ -1175,7 +1394,9 @@
     const diff = getDifficulty(s);
     const dc = CFG.dailyCost;
     const flags = s.flags || [];
-    let raw = dc.base + s.designers * dc.perDesigner + s.mopeds * dc.perMoped;
+    const activeCount = Array.isArray(s.activeDrops) ? s.activeDrops.length : 0;
+    const scaleOverhead = activeCount * (dc.perActiveDrop || 0) + (s.dropsCompleted || 0) * (dc.perCompletedDrop || 0);
+    let raw = dc.base + s.designers * dc.perDesigner + s.mopeds * dc.perMoped + scaleOverhead;
     if (flags.includes('invested')) raw *= dc.investorMult;
     if (flags.includes('shark_trap')) raw *= 1.12;
     if (flags.includes('courier_alliance')) raw *= 0.95;
@@ -1185,8 +1406,15 @@
     if (flags.includes('buzzer_master_line')) raw *= 0.97;
     if (flags.includes('daud_night_guild')) raw *= 0.96;
     if (flags.includes('cross_press_shield')) raw *= 0.98;
+    if (flags.includes('partners_shielded')) raw *= 0.95;
+    if (flags.includes('rush_discipline')) raw *= 0.96;
+    if (flags.includes('logistics_outsourced')) raw *= 0.92;
+    if (flags.includes('founder_veto')) raw *= 0.95;
+    if (flags.includes('ops_focus_discipline')) raw *= 0.96;
     if (flags.includes('pendleton_partner')) raw *= 1.07;
     if (flags.includes('pendleton_burned')) raw *= 1.06;
+    if (flags.includes('copycat_war')) raw *= 1.06;
+    if (flags.includes('complacency_trap')) raw *= 1.10;
     if (flags.includes('havelock_court_war')) raw *= 1.05;
     if (flags.includes('cross_capital_pact')) raw *= 1.05;
     raw *= computeLiveWorldEffects(s).dailyCostMult;
@@ -1297,7 +1525,7 @@
       target: '[data-panel="community"]',
       sub: 'Бренд · 5 из 8',
       title: 'ДНК марки и Telegram',
-      text: 'Настраивай позиционирование, веди канал бренда и усиливай связь с аудиторией. Сильный ДНК поднимает лояльность и спрос на дропы.',
+      text: 'Настраивай позиционирование, веди канал бренда и усиливай связь с аудиторией. Сильный ДНК поднимает комьюнити и спрос на дропы.',
       emoji: 'tour_butterflies'
     },
     {
@@ -1809,8 +2037,8 @@
     if (f.includes('gallery_patron')) unlockAchievement('ach_gallery_patron');
   }
 
-  function addBurnout(delta) {
-    if (!delta) return;
+  function effectiveBurnoutDelta(delta) {
+    if (!delta) return 0;
     const diff = getDifficulty(state);
     const flags = state.flags || [];
     let mult = delta > 0 ? (diff.burnoutMult || 1) : 1;
@@ -1820,7 +2048,31 @@
     if (delta > 0 && flags.includes('piero_burnout_scar')) mult *= 1.15;
     if (delta > 0 && flags.includes('piero_departed')) mult *= 1.18;
     if (delta > 0) mult *= computeLiveWorldEffects(state).burnoutMult;
-    state.burnout = clamp(state.burnout + Math.round(delta * mult));
+    return Math.round(delta * mult);
+  }
+
+  function addBurnout(delta) {
+    if (!delta) return;
+    state.burnout = clamp(state.burnout + effectiveBurnoutDelta(delta));
+  }
+
+  // Системная убывающая отдача наверху и усиленная цена ошибок на пике:
+  // удержать статы на 85–100% требует постоянной работы, а не пары удачных кнопок.
+  function applyScaledStat(key, delta) {
+    if (!delta || (key !== 'hype' && key !== 'quality' && key !== 'loyalty')) return 0;
+    const cur = typeof state[key] === 'number' ? state[key] : 0;
+    let eff = delta;
+    if (delta > 0) {
+      const mult = cur < 65 ? 1.0 : cur < 80 ? 0.7 : cur < 90 ? 0.45 : 0.25;
+      eff = Math.max(cur < 100 ? 1 : 0, Math.round(delta * mult));
+    } else {
+      const diffId = getDifficulty(state).id;
+      const peakMult = cur >= 80 ? (diffId === 'hardcore' ? 1.4 : diffId === 'standard' ? 1.25 : 1.15) : 1.0;
+      eff = -Math.max(1, Math.round(Math.abs(delta) * peakMult));
+    }
+    const next = clamp(cur + eff);
+    state[key] = next;
+    return next - cur;
   }
 
   function calcEffectiveQuality(s, factoryId) {
@@ -2050,12 +2302,23 @@
     if (s.flags.includes('cross_capital_pact')) { branchMult *= 1.05; branchParts.push('пакт с капиталом'); }
     if (s.flags.includes('cross_street_union')) { branchMult *= 1.08; branchParts.push('уличный союз'); }
     if (s.flags.includes('cross_salon_myth') && drop.isCultPrice) { branchMult *= 1.09; branchParts.push('миф салона'); }
+    if (s.flags.includes('private_kitchen') && drop.isCultPrice) { branchMult *= 1.05; branchParts.push('закрытый NDA'); }
+    if (s.flags.includes('trademark_locked') && drop.isCultPrice) { branchMult *= 1.06; branchParts.push('защищённый знак'); }
+    if (s.flags.includes('clean_market_rep') && drop.isCultPrice) { branchMult *= 1.05; branchParts.push('чистый рынок'); }
+    if (s.flags.includes('slackjaw_syndicate')) { branchMult *= 0.92; branchParts.push('давление синдиката'); }
     const liveFx = computeLiveWorldEffects(s);
     if (Math.abs(liveFx.demandMult - 1) > 0.005) {
       branchMult *= liveFx.demandMult;
       liveFx.parts.forEach((p) => branchParts.push(p));
     }
     if (branchParts.length) factors.push({ label: branchParts.join(', '), tag: 'ветки', mult: branchMult });
+    // Перегрев рынка (насыщение от частых и крупных дропов)
+    const sat = Math.max(0, Math.min(100, s.saturation || 0));
+    const satPenMax = e.saturationPenaltyMax || 0.35;
+    const satMult = sat > 10 ? (1 - ((sat - 10) / 90) * satPenMax) : 1;
+    if (satMult < 0.99) {
+      factors.push({ label: `Перегрев рынка (${sat}%)`, tag: 'насыщение', mult: satMult });
+    }
     const strat = getBrandStrategy(s);
     if (Math.abs(strat.demandMult - 1) > 0.01) {
       factors.push({ label: `Стратегия «${strat.name}»`, tag: 'стратегия', mult: strat.demandMult });
@@ -2072,7 +2335,7 @@
     const base = e.demandBase + s.hype * e.hypeCoeff + s.loyalty * e.loyaltyCoeff;
     let mult = priceFactor * (drop.isRepeat ? e.repeatMult : 1)
       * (drop.isCultPrice ? e.cultPriceMult : (drop.isBadOverprice ? e.overpriceMult : 1))
-      * qualityMult * hiddenRepMult * branchMult * strat.demandMult * fit.mult * diff.demandMult;
+      * qualityMult * hiddenRepMult * branchMult * satMult * strat.demandMult * fit.mult * diff.demandMult;
     const perDay = Math.max(e.minDailyDemand, Math.round(base * mult));
     return { perDay, base, factors };
   }
@@ -2261,9 +2524,27 @@
   }
 
   let bubbleHeightTimer = 0;
+  let bubbleLockUntil = 0;
   function setBubble(tag, text, actionsHtml = '', force = false, statusText = '', opts = null) {
     // Не перезаписывать активную кнопку бана ботов, сюжетного события или беседы без force
     if (!force && (state.botAttackTicks > 0 || state.activeEvent || state.activeDialogue)) return;
+    // Защита времени чтения: не перебивать свежий сюжетный итог/реплику фоновыми комментариями
+    if (!force && Date.now() < bubbleLockUntil) return;
+    if (opts && opts.lockReadMs) {
+      bubbleLockUntil = Math.max(bubbleLockUntil, Date.now() + opts.lockReadMs);
+    } else if (opts && opts.outcomeText) {
+      const readMs = Math.min(10000, Math.max(5400, String(opts.outcomeText).length * 48));
+      bubbleLockUntil = Math.max(bubbleLockUntil, Date.now() + readMs);
+    } else if (force && actionsHtml) {
+      const readMs = Math.min(8500, Math.max(4600, String(text).length * 40));
+      bubbleLockUntil = Math.max(bubbleLockUntil, Date.now() + readMs);
+    } else if (force && String(text || '').trim().length > 0) {
+      const readMs = Math.min(8500, Math.max(4200, String(text).length * 48));
+      bubbleLockUntil = Math.max(bubbleLockUntil, Date.now() + readMs);
+    } else if (!force && String(text || '').trim().length > 0 && tag !== '.solutions') {
+      const readMs = Math.min(5200, Math.max(3000, String(text).length * 36));
+      bubbleLockUntil = Math.max(bubbleLockUntil, Date.now() + readMs);
+    }
     const bubble = $('#speech-bubble');
     const prevH = bubble ? bubble.getBoundingClientRect().height : 0;
     if (bubble) {
@@ -2279,7 +2560,12 @@
     if (tagEl) {
       tagEl.textContent = tag;
       tagEl.classList.remove('speaker-accent');
-      tagEl.style.removeProperty('--speaker-accent');
+      if (opts && opts.accentColor) {
+        tagEl.classList.add('speaker-accent');
+        tagEl.style.setProperty('--speaker-accent', opts.accentColor);
+      } else {
+        tagEl.style.removeProperty('--speaker-accent');
+      }
     }
     const statusEl = $('#bubble-status');
     if (statusEl) statusEl.textContent = statusText || '';
@@ -2336,13 +2622,31 @@
     state.lastProdId = drop.id;
     state.craftTarget = null;
     state.dropsCount += 1;
+    // Структурная механика: перегрев рынка (насыщение) от частоты и объёма запусков
+    const diffSat = getDifficulty(state);
+    const daysSinceDrop = state.lastDropLaunchDay ? Math.max(0, state.day - state.lastDropLaunchDay) : 14;
+    const freqHeat = daysSinceDrop <= 3 ? 22 : daysSinceDrop <= 6 ? 14 : daysSinceDrop <= 10 ? 7 : 2;
+    const qtyHeat = Math.round(drop.total / 18);
+    const vetoMit = (state.flags || []).includes('founder_veto') ? 0.78 : 1;
+    const repeatHeat = drop.isRepeat ? 12 : 0;
+    const cultCool = drop.isCultPrice ? -5 : 0;
+    const rawSatGain = Math.round((freqHeat + qtyHeat + repeatHeat + cultCool) * (diffSat.saturationGainMult || 1) * vetoMit);
+    state.saturation = clamp((state.saturation || 0) + Math.max(0, rawSatGain));
+    state.lastDropLaunchDay = state.day;
+    if (state.saturation >= 55) {
+      addNews('Рынок', `Перегрев аудитории вырос до ${state.saturation}% — спрос на новые дропы остывает, нужна пауза или культовый релиз.`);
+    }
+    const stFirst = ensureStory(state);
+    if (!stFirst.firstDropName && drop.name) {
+      stFirst.firstDropName = drop.name;
+    }
 
-    state.hype = clamp(state.hype + target.format.hypeBonus);
-    state.loyalty = clamp(state.loyalty + target.format.loyaltyMod);
+    applyScaledStat('hype', target.format.hypeBonus);
+    applyScaledStat('loyalty', target.format.loyaltyMod);
 
     const strat = getBrandStrategy(state);
-    if (strat.loyaltyPerDrop) state.loyalty = clamp(state.loyalty + strat.loyaltyPerDrop);
-    if (strat.hypePerDrop) state.hype = clamp(state.hype + strat.hypePerDrop);
+    if (strat.loyaltyPerDrop) applyScaledStat('loyalty', strat.loyaltyPerDrop);
+    if (strat.hypePerDrop) applyScaledStat('hype', strat.hypePerDrop);
     shiftDNA(strat.dnaBias);
     if (drop.isCultPrice) shiftDNA({ craft: 5, underground: 3 });
     if (drop.format.id === 'hunt') shiftDNA({ underground: 4, avantgarde: 3 });
@@ -2394,36 +2698,36 @@
     const axisFx = topAxis ? soldoutAxisFx[topAxis] : null;
 
     if (drop.isBelowCost) {
-      state.loyalty = clamp(state.loyalty - 3);
-      addNews('Провал', `Цена на ${drop.name} не покрывает издержки — покупатели считывают это как демпинг (-3% Комьюнити).`);
+      applyScaledStat('loyalty', -4);
+      addNews('Провал', `Цена на ${drop.name} не покрывает издержки — покупатели считывают это как демпинг (−4% Комьюнити).`);
     }
 
     if (drop.isCultPrice) {
-      state.hype = clamp(state.hype + 6);
-      state.loyalty = clamp(state.loyalty + 3);
+      applyScaledStat('hype', 6);
+      applyScaledStat('loyalty', 3);
       unlockAchievement('ach_cult_price');
       addNews('Культ', `Дорогая цена на ${drop.name} сработала! Аудитория сметает редкий релиз.`);
       setBubble('Архив и культ', `Высокая цена на ${drop.name} оправдана статусом и дефицитом!`);
     } else if (drop.isBadOverprice) {
       state.sys.overpriceFails += 1;
-      state.loyalty = clamp(state.loyalty - 10);
-      state.hype = clamp(state.hype - 8);
+      applyScaledStat('loyalty', -12);
+      applyScaledStat('hype', -10);
       addNews('Провал', `Аудитория возмущена оверпрайсом на ${drop.name}!`);
       setBubble('Провал', `Цена на ${drop.name} не оправдана. Комьюнити хейтит дроп.`);
       if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('overpriceFail');
     } else if (drop.isDumping) {
-      state.hype = clamp(state.hype - 4);
-      addNews('Демпинг', `Слишком низкая цена на ${drop.name} снизила статус бренда (-4% Хайп).`);
+      applyScaledStat('hype', -6);
+      addNews('Демпинг', `Слишком низкая цена на ${drop.name} снизила статус бренда (−6% Хайп).`);
       setBubble('Дроп в эфире', `Релиз ${drop.name} открыт, но демпинг цены ударил по престижу.`);
     } else {
       addNews('Релиз', `Дроп ${drop.name} (${drop.format.name}, ${dropFac.name}) вышел в продажу! В продаже: ${activeDrops().length}.`);
       setBubble('Дроп в эфире', `Релиз ${drop.name} открыт! Формат: ${drop.format.name}.`);
     }
     if (axisFx) {
-      if (axisFx.hype) state.hype = clamp(state.hype + axisFx.hype);
-      if (axisFx.loyalty) state.loyalty = clamp(state.loyalty + axisFx.loyalty);
-      if (axisFx.quality) state.quality = clamp(state.quality + axisFx.quality);
-      const bonusLabel = topAxis === 'underground' ? '+лояльность' : topAxis === 'craft' ? '+качество' : topAxis === 'media' ? '+хайп и лояльность' : '+хайп';
+      if (axisFx.hype) applyScaledStat('hype', axisFx.hype);
+      if (axisFx.loyalty) applyScaledStat('loyalty', axisFx.loyalty);
+      if (axisFx.quality) applyScaledStat('quality', axisFx.quality);
+      const bonusLabel = topAxis === 'underground' ? '+комьюнити' : topAxis === 'craft' ? '+качество' : topAxis === 'media' ? '+хайп и комьюнити' : '+хайп';
       const titleLabel = drop.name === prod.name ? drop.name : `${drop.name} (${prod.name})`;
       addNews('Характер вещи', `${titleLabel} зашла своей аудитории: ${bonusLabel}.`);
     }
@@ -2508,7 +2812,9 @@
         return false;
       }
       const b2bBasePay = state.flags.includes('took_bank_b2b') ? act.payBank : act.payBase;
-      const b2bPay = state.flags.includes('metrics_leaked') ? Math.round(b2bBasePay * 0.82) : b2bBasePay;
+      const b2bLeaked = state.flags.includes('metrics_leaked') ? 0.82 : 1;
+      const b2bShield = state.flags.includes('partners_shielded') ? 1.12 : 1;
+      const b2bPay = Math.round(b2bBasePay * b2bLeaked * b2bShield);
       const b2bShort = fmtShort(b2bPay);
       state.cash += b2bPay;
       addBurnout(act.burnout);
@@ -2526,10 +2832,10 @@
     } else if (actionId === 'moped') {
       state.cash -= act.cost;
       state.mopeds += 1;
-      state.hype = clamp(state.hype + act.hype);
+      const gH = applyScaledStat('hype', act.hype);
       addNews('Логистика', `На линию вышел ещё один мопед (всего ${state.mopeds}).`);
       setBubble('Логистика', `Выпустили на линию ещё один мопед (${state.mopeds}).`);
-      spawnFX('+1 мопед', '', { soft: true });
+      spawnFX(`+1 мопед${gH ? ` · +${gH}% хайп` : ''}`, '', { soft: true });
       playSfx('turbo');
     } else if (actionId === 'turbo') {
       if (state.deliveryQueue <= 0) return false;
@@ -2537,16 +2843,16 @@
       const sent = Math.min(state.deliveryQueue, act.clearQty);
       state.deliveryQueue -= sent;
       state.overloadDays = 0;
-      state.loyalty = clamp(state.loyalty + act.loyalty);
+      applyScaledStat('loyalty', act.loyalty);
       addNews('Логистика', `Экспресс-разгрузка: доставлено ${sent} заказов.`);
       setBubble('Логистика', `Срочно развезли ${sent} коробок. Очередь разгружена.`);
       spawnFX(`Очередь −${sent} шт.`, 'fx-good', { soft: true });
       playSfx('turbo');
     } else if (actionId === 'hunt') {
       state.cash -= act.cost;
-      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
-      state.hype = clamp(state.hype + hypeFx);
-      state.loyalty = clamp(state.loyalty + act.loyalty);
+      const rawH = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      const hypeFx = applyScaledStat('hype', rawH);
+      applyScaledStat('loyalty', act.loyalty);
       addNews('Telegram', `Проведена уличная охота по координатам из канала (+${hypeFx}% Хайп).`);
       setBubble('Telegram', 'Скинули координаты в канал. Живой ажиотаж!');
       spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
@@ -2557,24 +2863,24 @@
       state.botShield = true;
       state.botAttackTicks = 0;
       state.botTargetId = null;
-      state.loyalty = clamp(state.loyalty + act.loyalty);
+      applyScaledStat('loyalty', act.loyalty);
       addNews('Защита', 'Установлена постоянная защита от ботов-реселлеров.');
       setBubble('Защита', 'Боты больше не смогут скупать наши дропы.');
       spawnFX('Щит активен');
       playSfx('banBots');
     } else if (actionId === 'collab') {
       state.cash -= act.cost;
-      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
-      state.hype = clamp(state.hype + hypeFx);
-      state.quality = clamp(state.quality + act.quality);
+      const rawH = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      const hypeFx = applyScaledStat('hype', rawH);
+      applyScaledStat('quality', act.quality);
       addNews('Коллаб', `Запущена арт-коллаборация (+${hypeFx}% Хайп).`);
       setBubble('Коллаб', 'Запустили совместный арт-проект. Охваты выросли!');
       spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
     } else if (actionId === 'teaser') {
       state.cash -= act.cost;
-      const hypeFx = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
-      state.hype = clamp(state.hype + hypeFx);
+      const rawH = act.hype + (state.flags.includes('press_cover') ? 3 : 0);
+      const hypeFx = applyScaledStat('hype', rawH);
       addNews('Медиа', `Выпущен загадочный тизер в Telegram (+${hypeFx}% Хайп).`);
       spawnFX(`+${hypeFx}% хайп`, '', { soft: true });
       playSfx('action');
@@ -2582,8 +2888,8 @@
       const hasFactoryAlly = state.flags.includes('factory_ally');
       const refund = hasFactoryAlly ? Math.round(act.cost * 0.35) : 0;
       state.cash -= (act.cost - refund);
-      const qGain = act.quality + (hasFactoryAlly ? 2 : 0);
-      state.quality = clamp(state.quality + qGain);
+      const rawQ = act.quality + (hasFactoryAlly ? 2 : 0);
+      const qGain = applyScaledStat('quality', rawQ);
       addNews('Цех', hasFactoryAlly ? `Buzzer провёл проверку по-свойски (+${qGain}% качество, экономия ${fmtShort(refund)}).` : 'Проведена внеплановая проверка лекал и фурнитуры на фабрике.');
       spawnFX(`+${qGain}% качество`, '', { soft: true });
       playSfx('action');
@@ -2719,7 +3025,7 @@
             true
           );
           const ppBtn = $('#bubble-passport-btn');
-          if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
+          if (ppBtn) ppBtn.addEventListener('click', () => openSeasonMirrorModal({ openPassportAfter: true }));
         }
         spawnFX('Культ .solutions');
         playSfx('win');
@@ -2774,7 +3080,7 @@
     const activeProposals = state.proposals.filter((p) => !p.locked && !(p.blockedByB2b && b2bBlocked(state))).length;
     $('#sub-hub').textContent = threatsCount > 0
       ? `Угроз: ${threatsCount} · Предложений: ${activeProposals}`
-      : `Предложений: ${activeProposals} · Новостей: ${state.news.length}`;
+      : `Предложений: ${activeProposals}`;
 
     const pct = state.crafting ? Math.round(state.craftProgress) : (drops.length ? 100 : 0);
     const burnoutBar = $('#burnout-bar');
@@ -2897,6 +3203,9 @@
         : state.crafting
           ? `Отшив (${Math.round(state.craftProgress)}%)`
           : `Заказать отшив (<span class="fx-bad">${fmtShort(upfrontCost)}</span>)`;
+    } else if (state.activeDrawer === 'hub' && state.hubDirty) {
+      state.hubDirty = false;
+      renderHubDrawer($('#drawer-body'));
     } else if (state.activeDrawer === 'team') {
       const acts = CFG.actions;
       if ($('#d-hire')) $('#d-hire').disabled = state.gameOver || state.cash < acts.hire.cost;
@@ -3126,7 +3435,7 @@
 
         let statusNote = '';
         if (d.isCultPrice && !(d.price > prod.recPrice * (pr.highMult + getBrandStrategy(state).priceTolBonus) && d.qty <= pr.archiveMaxQty && d.effQuality >= pr.archiveMinQual && state.hype >= pr.archiveMinHype)) {
-          statusNote = `${uiIcon('star')}Исключение культа: лояльность и статус заставляют аудиторию скупать даже дорогой дроп.`;
+          statusNote = `${uiIcon('star')}Исключение культа: комьюнити и статус заставляют аудиторию скупать даже дорогой дроп.`;
         } else if (d.isCultPrice) {
           statusNote = `${uiIcon('spark')}Архивный люкс: малый тираж, качество и хайп оправдывают высокую цену.`;
         } else if (d.isBadOverprice) {
@@ -3162,13 +3471,13 @@
         ${craftNowHtml}
         <div class="hub-desc"><strong>${prod.name}</strong> — ${prod.note || ''}</div>
         <div class="pill-list">
-          ${DATA.products.map((p) => `
-            <button class="opt-pill ${p.id === state.selectedProdId ? 'active' : ''}" data-pid="${p.id}">${p.name}</button>
+          ${getUnlockedList('products', DATA.products).map((p) => `
+            <button class="opt-pill ${p.id === state.selectedProdId ? 'active' : ''}" data-pid="${p.id}">${p.name}${getRarityBadge(p)}</button>
           `).join('')}
         </div>
         <div class="pill-list">
-          ${DATA.dropFormats.map((f) => `
-            <button class="opt-pill ${f.id === state.selectedFormatId ? 'active' : ''}" data-fmt="${f.id}">${f.name}</button>
+          ${getUnlockedList('formats', DATA.dropFormats).map((f) => `
+            <button class="opt-pill ${f.id === state.selectedFormatId ? 'active' : ''}" data-fmt="${f.id}">${f.name}${getRarityBadge(f)}</button>
           `).join('')}
         </div>
         <div class="hub-desc">${fmt.desc} · Цех: <strong>${fac.name}</strong> (эфф. кач. ${effQuality}%) · запуск ${fmtMoney(fmt.launchFee || 0)}</div>
@@ -3297,10 +3606,21 @@
       const b2bPay = state.flags.includes('took_bank_b2b') ? acts.b2b.payBank : acts.b2b.payBase;
       const b2bShort = fmtShort(b2bPay);
       body.innerHTML = `
+        <div class="mini-dash">
+          <div class="mini-dash-row">
+            <span class="mini-dash-title">Нагрузка студии</span>
+            <span class="mini-dash-val ${state.burnout >= 70 ? 'fx-bad' : state.burnout >= 45 ? 'fx-branch' : 'fx-good'}">${state.burnout}% усталость · ${state.designers} диз.</span>
+          </div>
+          <div class="mini-bar"><span style="width:${clamp(state.burnout)}%; background:${state.burnout >= 70 ? 'var(--bad)' : state.burnout >= 45 ? '#e0a958' : 'var(--good)'}"></span></div>
+          <div class="mini-dash-meta">
+            <span>Качество цеха: <strong>${calcEffectiveQuality(state, state.factoryId)}%</strong></span>
+            <span>Партия до <strong>${fac.maxBatch} шт.</strong></span>
+          </div>
+        </div>
         <div class="hub-desc"><strong>Фабрика (кто шьёт тираж):</strong> <span class="muted">цех фиксируется за дропом в момент заказа</span></div>
         <div class="pill-list">
-          ${DATA.factories.map((f) => `
-            <button class="opt-pill ${f.id === state.factoryId ? 'active' : ''}" data-fac="${f.id}" ${state.gameOver ? 'disabled' : ''}>${f.name}</button>
+          ${getUnlockedList('factories', DATA.factories).map((f) => `
+            <button class="opt-pill ${f.id === state.factoryId ? 'active' : ''}" data-fac="${f.id}" ${state.gameOver ? 'disabled' : ''}>${f.name}${getRarityBadge(f)}</button>
           `).join('')}
         </div>
         <div class="hub-desc">${fac.desc}${state.factoryId === 'china_oem' && state.flags.includes('china_burned') ? ' <span class="fx-bad">(−4% качества после скандала с фурнитурой)</span>' : ''}</div>
@@ -3361,8 +3681,8 @@
       body.innerHTML = `
         <div class="hub-desc"><strong>Канал доставки:</strong></div>
         <div class="pill-list">
-          ${DATA.logisticsChannels.map((c) => `
-            <button class="opt-pill ${c.id === state.logisticsId ? 'active' : ''}" data-log="${c.id}" ${state.gameOver ? 'disabled' : ''}>${c.name}</button>
+          ${getUnlockedList('logistics', DATA.logisticsChannels).map((c) => `
+            <button class="opt-pill ${c.id === state.logisticsId ? 'active' : ''}" data-log="${c.id}" ${state.gameOver ? 'disabled' : ''}>${c.name}${getRarityBadge(c)}</button>
           `).join('')}
         </div>
         <div class="hub-desc">${logis.desc} (${logis.costPerOrder} ₽/шт.)</div>
@@ -3405,20 +3725,49 @@
       $('#drawer-title').textContent = 'Управление брендом и комьюнити';
       const acts = CFG.actions;
       const strat = getBrandStrategy(state);
+      if (!state._previewStrategyId || !DATA.brandStrategies.some((s) => s.id === state._previewStrategyId)) {
+        state._previewStrategyId = strat.id;
+      }
+      const previewStrat = DATA.brandStrategies.find((s) => s.id === state._previewStrategyId) || strat;
+      const isCurrentPreview = previewStrat.id === strat.id;
       const dna = state.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
       const sw = CFG.strategySwitch;
       const stratCd = Math.max(0, (state.strategyCooldownUntilDay || 0) - state.day);
-      const stratSwitching = !state.brand || state.brand.strategyId !== strat.id ? false : true;
+      const canConfirmSwitch = !isCurrentPreview && !state.gameOver && state.cash >= sw.cost && stratCd <= 0;
       const dnaLabels = DNA_AXES.map((k) => ({ k, label: (DATA.dnaLabels && DATA.dnaLabels[k]) || k }));
+      const stratBadges = [];
+      if (previewStrat.priceTolBonus) stratBadges.push(`<span class="strat-chip ${previewStrat.priceTolBonus > 0 ? 'good' : 'bad'}">Цена ${previewStrat.priceTolBonus > 0 ? '+' : ''}${Math.round(previewStrat.priceTolBonus * 100)}%</span>`);
+      if (previewStrat.demandMult && previewStrat.demandMult !== 1) stratBadges.push(`<span class="strat-chip ${previewStrat.demandMult > 1 ? 'good' : 'bad'}">Спрос ${previewStrat.demandMult > 1 ? '+' : ''}${Math.round((previewStrat.demandMult - 1) * 100)}%</span>`);
+      if (previewStrat.burnoutMult && previewStrat.burnoutMult !== 1) stratBadges.push(`<span class="strat-chip ${previewStrat.burnoutMult < 1 ? 'good' : 'bad'}">Усталость ${previewStrat.burnoutMult > 1 ? '+' : ''}${Math.round((previewStrat.burnoutMult - 1) * 100)}%</span>`);
+      if (previewStrat.hypeBonus) stratBadges.push(`<span class="strat-chip ${previewStrat.hypeBonus > 0 ? 'good' : 'bad'}">Хайп ${previewStrat.hypeBonus > 0 ? '+' : ''}${previewStrat.hypeBonus}%/дроп</span>`);
+      if (previewStrat.qualityBonus) stratBadges.push(`<span class="strat-chip ${previewStrat.qualityBonus > 0 ? 'good' : 'bad'}">Качество ${previewStrat.qualityBonus > 0 ? '+' : ''}${previewStrat.qualityBonus}%</span>`);
+      if (previewStrat.loyaltyBonus) stratBadges.push(`<span class="strat-chip ${previewStrat.loyaltyBonus > 0 ? 'good' : 'bad'}">Комьюнити ${previewStrat.loyaltyBonus > 0 ? '+' : ''}${previewStrat.loyaltyBonus}%</span>`);
       body.innerHTML = `
-        <div class="hub-desc"><strong>Позиционирование бренда:</strong> <span class="muted">смена курса стоит <span class="fx-bad">${fmtMoney(sw.cost)}</span> и бьёт по лояльности — выбирайте осознанно</span></div>
+        <div class="hub-desc"><strong>Позиционирование бренда:</strong> <span class="muted">нажмите на курс, чтобы сравнить — смена подтверждается отдельно</span></div>
         <div class="pill-list">
           ${DATA.brandStrategies.map((s) => `
-            <button class="opt-pill ${s.id === strat.id ? 'active' : ''}" data-strat="${s.id}" ${state.gameOver || state.cash < sw.cost || stratCd > 0 ? 'disabled' : ''}>${s.name}</button>
+            <button class="opt-pill ${s.id === previewStrat.id ? 'active' : ''} ${s.id === strat.id ? 'is-current' : ''}" data-strat-preview="${s.id}">${s.name}${s.id === strat.id ? ' · сейчас' : ''}</button>
           `).join('')}
         </div>
-        <div class="hub-desc">${strat.desc}</div>
-        ${stratCd > 0 ? `<div class="hub-desc muted">Кулдаун смены стратегии: ${stratCd} дн.</div>` : ''}
+        <div class="strat-preview-card ${isCurrentPreview ? 'is-current' : 'is-pending'}">
+          <div class="hub-meta">
+            <span>${previewStrat.name}</span>
+            <span class="${isCurrentPreview ? 'fx-good' : 'fx-branch'}">${isCurrentPreview ? 'Текущий курс' : 'Предпросмотр'}</span>
+          </div>
+          <div class="hub-desc">${previewStrat.desc}</div>
+          ${stratBadges.length ? `<div class="strat-chips">${stratBadges.join('')}</div>` : ''}
+          ${isCurrentPreview
+            ? `<div class="hub-desc muted" style="font-size:11px;">Этот курс уже активен. Выберите другой вариант выше, чтобы изучить условия смены.</div>`
+            : `
+              <div class="strat-cost-row">
+                <span class="fx-bad">${fmtMoney(-sw.cost)}</span>
+                <span class="fx-bad">−${sw.loyaltyHit}% Комьюнити</span>
+                <span class="fx-bad">−${sw.hypeHit}% Хайп</span>
+                <span class="muted">кулдаун ${sw.cooldownDays} дн.</span>
+              </div>
+              <button id="d-strat-confirm" class="btn-mini strat-confirm-btn" ${canConfirmSwitch ? '' : 'disabled'}>${stratCd > 0 ? `Кулдаун ${stratCd} дн.` : state.cash < sw.cost ? 'Недостаточно бюджета' : `Переключить на «${previewStrat.name}»`}</button>
+            `}
+        </div>
         <div class="dna-card">
           <div class="hub-meta"><span>ДНК бренда</span><span>${state.profile?.nickname || 'ANON'}${state.profile?.surname ? ` ${state.profile.surname}` : ''}</span></div>
           ${dnaLabels.map((d) => `
@@ -3443,10 +3792,19 @@
         </button>
       `;
 
-      body.querySelectorAll('[data-strat]').forEach((b) => {
+      body.querySelectorAll('[data-strat-preview]').forEach((b) => {
         b.addEventListener('click', () => {
+          state._previewStrategyId = b.dataset.stratPreview;
+          renderDrawer();
+        });
+      });
+
+      const confirmStratBtn = $('#d-strat-confirm');
+      if (confirmStratBtn) {
+        confirmStratBtn.addEventListener('click', () => {
           if (state.gameOver) return;
-          const newId = b.dataset.strat;
+          const newId = state._previewStrategyId;
+          if (!newId) return;
           if (!state.brand) state.brand = { strategyId: newId, dna: { underground: 50, craft: 50, avantgarde: 50, media: 50 } };
           if (state.brand.strategyId === newId) return;
           if (state.cash < sw.cost || state.day < (state.strategyCooldownUntilDay || 0)) return;
@@ -3462,11 +3820,11 @@
           state.hype = clamp(state.hype - sw.hypeHit);
           const ns = getBrandStrategy(state);
           addNews('Бренд', `Ребрендинг: курс перестроен на «${ns.name}» (-${sw.loyaltyHit}% Комьюнити, кулдаун ${sw.cooldownDays} дн.).`);
-          setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}. Аудитория в шоке — лояльность просела.`);
+          setBubble('Стратегия бренда', `Курс перестроен: ${ns.name}. Аудитория в шоке — комьюнити просело.`, '', false, '', { lockReadMs: 4500 });
           renderHUD();
           renderDrawer();
         });
-      });
+      }
 
       $('#d-hunt').addEventListener('click', () => {
         if (performAction('hunt')) { shiftDNA({ underground: 3, media: 3 }); renderHUD(); renderDrawer(); }
@@ -3532,17 +3890,49 @@
   function renderHubDrawer(body) {
     const prevScrollTop = body.scrollTop;
     $('#drawer-title').textContent = 'Сводка и угрозы';
+    if (state.hubFilter === 'news') state.hubFilter = 'all';
     const filters = [
       { id: 'all', label: 'Все' },
       { id: 'threats', label: 'Угрозы' },
       { id: 'proposals', label: 'Предложения' },
       { id: 'story', label: 'Сюжет' },
-      { id: 'news', label: 'Новости' },
       { id: 'help', label: 'Помощь' }
     ];
 
     const threats = getActiveThreats();
     let cardsHtml = '';
+
+    // Компактный графический дашборд пульса бренда в стиле .solutions
+    if (state.hubFilter === 'all') {
+      const mList = [
+        { label: 'Хайп', val: state.hype, color: 'var(--accent)' },
+        { label: 'Качество', val: state.quality, color: 'var(--good)' },
+        { label: 'Комьюнити', val: state.loyalty, color: '#8ab4f8' },
+        { label: 'Усталость', val: state.burnout, color: state.burnout >= 70 ? 'var(--bad)' : state.burnout >= 45 ? '#e0a958' : 'var(--muted)' }
+      ];
+      const qCap = getLogisticsCapacity();
+      const qRatio = Math.min(100, Math.round(((state.deliveryQueue || 0) / Math.max(1, qCap * 3)) * 100));
+      cardsHtml += `
+        <div class="mini-dash hub-dash">
+          <div class="mini-dash-row">
+            <span class="mini-dash-title">Пульс .solutions</span>
+            <span class="mini-dash-val">${fmtShort(state.cash)} · Д${state.day}</span>
+          </div>
+          <div class="mini-dash-grid">
+            ${mList.map((m) => `
+              <div class="mini-metric">
+                <div class="mini-metric-top"><span>${m.label}</span><strong>${m.val}%</strong></div>
+                <div class="mini-bar"><span style="width:${clamp(m.val)}%; background:${m.color}"></span></div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="mini-dash-meta">
+            <span>Очередь: <strong>${state.deliveryQueue || 0}</strong> (${qRatio}% от порога)</span>
+            <span>Угроз: <strong class="${threats.length ? 'fx-bad' : 'fx-good'}">${threats.length}</strong></span>
+          </div>
+        </div>
+      `;
+    }
 
     if (state.hubFilter === 'all' || state.hubFilter === 'threats') {
       if (threats.length === 0 && state.hubFilter === 'threats') {
@@ -3612,7 +4002,7 @@
       const dnaName = topDna ? ((DATA.dnaLabels && DATA.dnaLabels[topDna[0]]) || topDna[0]) : '—';
       const openThreads = [];
       if (fSet.has('refused_bank') && !fSet.has('museum_collab')) openThreads.push('Отказ ihavefabrics ждёт ответа сцены');
-      if (fSet.has('took_bank_b2b')) openThreads.push('Контракт ihavefabrics влияет на лояльность');
+      if (fSet.has('took_bank_b2b')) openThreads.push('Контракт ihavefabrics влияет на комьюнити');
       if (fSet.has('invested')) openThreads.push('Венчурная доля давит на курс и расходы');
       if (fSet.has('china_ykk_paid') && !fSet.has('china_tech_fabric')) openThreads.push('Шэньчжэнь оценил стандарт YKK');
       if (stStory.factorySwitches >= 1) openThreads.push(`Смен цеха: ${stStory.factorySwitches}`);
@@ -3625,12 +4015,18 @@
         .filter((x) => x.st && x.st.met)
         .sort((a, b) => (b.st.lastDay || 0) - (a.st.lastDay || 0));
 
+      const seasonQ = resolveSeasonQuestion(state);
       cardsHtml += `
+        <div class="season-question-card">
+          <div class="season-question-kicker">Вопрос сезона</div>
+          <div class="season-question-text">${seasonQ}</div>
+        </div>
         <div class="hub-card">
           <div class="hub-meta"><span>Путь бренда</span><span>${dnaName}</span></div>
           <div class="hub-title">${archetype}</div>
           <div class="hub-desc">Формат: <strong>${fmtName}</strong> · Цех: <strong>${facName}</strong> · Доставка: <strong>${logName}</strong></div>
           ${openThreads.length ? `<div class="hub-desc muted" style="font-size:11px;">${openThreads.join(' · ')}</div>` : ''}
+          <div class="hub-actions"><button type="button" class="btn-mini" id="hub-open-mirror">Зеркало сезона</button></div>
         </div>
       `;
       if (activeMods.length > 0) {
@@ -3666,10 +4062,26 @@
             ? ` · Слово: ${st.promisesKept || 0}/${(st.promisesKept || 0) + (st.promisesBroken || 0)}`
             : '';
           const roleLine = def.shortRole || def.role;
+          const SEM = window.SOLUTIONS_SEMANTICS;
+          const perc = (SEM && typeof SEM.getCharacterPerceptionSummary === 'function')
+            ? SEM.getCharacterPerceptionSummary(id, st, state)
+            : null;
+          const imageLine = perc && perc.imageOfYou
+            ? `<div class="hub-desc" style="font-size:11px;opacity:0.9;">Видит тебя как: <em>${perc.imageOfYou}</em></div>`
+            : '';
+          const episodesHtml = (st.episodes && st.episodes.length > 0)
+            ? st.episodes.slice(0, 2).map((ep) => `<div class="hub-desc muted" style="font-size:10.5px;">${ep.positive ? '•' : '◦'} ${ep.interpretation}</div>`).join('')
+            : '';
+          const contrHtml = perc && perc.contradiction
+            ? `<div class="hub-desc fx-bad" style="font-size:10.5px;">Расхождение: ${perc.contradiction.label}</div>`
+            : '';
           return `
             <div class="hub-card">
               <div class="hub-meta"><span>${roleLine}${promiseMeta}</span><span class="${bond.cls}">${bond.visibleLabel}</span></div>
               <div class="hub-title">${def.name}</div>
+              ${imageLine}
+              ${episodesHtml}
+              ${contrHtml}
               <div class="hub-desc muted" style="font-size:10.5px;">Доверие ${trustSign} · Уважение ${respectSign} · Рычаги ${st.leverage || 0} · Трение ${st.friction || 0}</div>
               ${lastNote ? `<div class="hub-desc" style="font-size:11.5px;">${lastNote}</div>` : ''}
               ${revealedHtml}
@@ -3699,15 +4111,6 @@
           </div>
         `).join('');
       }
-    }
-
-    if (state.hubFilter === 'all' || state.hubFilter === 'news') {
-      cardsHtml += state.news.slice(0, 10).map((n) => `
-        <div class="hub-card">
-          <div class="hub-meta"><span>${n.tag}</span><span>День ${String(n.day).padStart(2, '0')}</span></div>
-          <div class="hub-desc">${colorizeDeltas(n.text)}</div>
-        </div>
-      `).join('');
     }
 
     if (state.hubFilter === 'help') {
@@ -3800,6 +4203,14 @@
         saveState();
       });
     });
+
+    const mirrorBtn = body.querySelector('#hub-open-mirror');
+    if (mirrorBtn) {
+      mirrorBtn.addEventListener('click', () => {
+        playSfx('action');
+        openSeasonMirrorModal({ openPassportAfter: true });
+      });
+    }
 
     mountDrawerHero('hub');
     body.scrollTop = prevScrollTop;
@@ -3900,7 +4311,7 @@
     return candidates.map((c) => c.ev);
   }
 
-  function finalizeGameOver({ catastrophic, won, deathCause }) {
+  function finalizeGameOver({ catastrophic, won, deathCause, autoOpenPassport = false }) {
     const lim = CFG.limits;
     state.gameOver = true;
     state.seasonEnded = !catastrophic;
@@ -3920,7 +4331,7 @@
       ? state.deathCause === 'bankrupt'
         ? `Кассовый разрыв: долги превысили ${fmtShort(lim.bankruptCash)}.`
         : state.deathCause === 'exile'
-          ? `Комьюнити отвернулось от бренда (Лояльность <= ${lim.minLoyalty}%).`
+          ? `Комьюнити отвернулось от бренда (Комьюнити <= ${lim.minLoyalty}%).`
           : `Выгорание достигло предела (${state.burnout}%) — студия встала.`
       : won
         ? 'Сезон завершён: все этапы пройдены.'
@@ -3928,16 +4339,20 @@
     addNews(catastrophic ? 'Крах' : 'Сезон', reason);
     setBubble(catastrophic ? 'Бренд закрыт' : 'Сезон закрыт', `${reason} Откройте паспорт или начните новый цикл.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
     const goBtn = $('#bubble-gameover-pp');
-    if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
-    if (!state.passportShown) {
+    if (goBtn) goBtn.addEventListener('click', () => openSeasonMirrorModal({ openPassportAfter: true }));
+    if (autoOpenPassport && !state.passportShown) {
       state.passportShown = true;
-      setTimeout(() => openPassportModal(), 650);
+      setTimeout(() => openSeasonMirrorModal({ openPassportAfter: true }), 650);
     }
   }
 
   function tick() {
-    if (state.speed === 0 || state.gameOver) return;
-    state.day += 1;
+    if (state.speed === 0 || state.gameOver || state.activeEvent || state.activeDialogue) return;
+    const preTargetDays = state.profile?.targetDays || CFG.deadlines.defaultDays;
+    const preEffectiveLimit = preTargetDays + (state.overtimeDays || 0);
+    if (state.day < preEffectiveLimit) {
+      state.day += 1;
+    }
 
     const dailyCost = calcDailyCost(state);
     state.cash -= dailyCost;
@@ -3955,51 +4370,103 @@
     const dropsFull = dropsNow.length >= CFG.limits.maxActiveDrops;
 
     const dropEndedThisTick = { value: false };
-    if (!craftingBusy && !state.craftTarget && Array.isArray(state.craftQueue) && state.craftQueue.length > 0 && !dropsFull) {
-      const nextTarget = state.craftQueue.shift();
-      state.crafting = true;
-      state.craftProgress = 0;
-      state.craftTarget = nextTarget;
-      addNews('Цех', `Из очереди взят в пошив: ${nextTarget.name} (${nextTarget.total} шт., ${nextTarget.format?.name || 'Instock'}).`);
-      playSfx('craftStart');
-    }
+    tryDequeueCraft(dropsFull);
 
-    const craftingNow = !!(state.crafting && state.craftTarget);
+    let craftingNow = !!(state.crafting && state.craftTarget);
 
-    // Отдых: выгорание спадает только когда студия не шьёт и витрина не продаёт
-    if (!craftingNow && dropsNow.length === 0 && state.day % 2 === 0) {
-      state.burnout = clamp(state.burnout - 2);
+    // Отдых: выгорание спадает по накопленным тикам тишины студии (без day % N)
+    if (!craftingNow && dropsNow.length === 0) {
+      stTick.restIdleTicks = (stTick.restIdleTicks || 0) + 1;
+      if (stTick.restIdleTicks >= 2) {
+        stTick.restIdleTicks = 0;
+        state.burnout = clamp(state.burnout - 2);
+      }
+    } else {
+      stTick.restIdleTicks = 0;
     }
 
     let dropEndedFlag = false;
 
+    // Структурная механика: операционный стресс студии при параллельном пошиве, продажах и очереди
+    const diffStrainCfg = getDifficulty(state);
+    let strainDelta = 0;
+    if (craftingNow && dropsNow.length > 0) strainDelta += (diffStrainCfg.strainPerTick || 0.5);
+    if (state.deliveryQueue >= Math.round((diffStrainCfg.overloadThreshold || 50) * 0.72)) strainDelta += (diffStrainCfg.strainPerTick || 0.5);
+    if (state.cash < 280000) strainDelta += 0.4;
+    if ((state.flags || []).includes('ops_focus_discipline')) strainDelta *= 0.65;
+    if (strainDelta > 0) {
+      stTick.strainAccum = (stTick.strainAccum || 0) + strainDelta;
+      if (stTick.strainAccum >= 1) {
+        const bAdd = Math.floor(stTick.strainAccum);
+        stTick.strainAccum -= bAdd;
+        addBurnout(bAdd);
+      }
+    }
+
+    // Охлаждение перегрева рынка (быстрее, если нет активных дропов)
+    if ((state.saturation || 0) > 0) {
+      const coolBase = diffStrainCfg.saturationDecay || 3;
+      const coolAmt = dropsNow.length === 0 ? coolBase * 2 : (dropsNow.length === 1 ? Math.max(1, coolBase - 1) : 0);
+      if (coolAmt > 0) state.saturation = clamp((state.saturation || 0) - coolAmt);
+    }
+
+    // Тихое падение лояльности при очереди, близкой к лимиту
+    const nearLimit = Math.round((diffStrainCfg.overloadThreshold || 50) * 0.82);
+    if (state.deliveryQueue >= nearLimit && state.deliveryQueue <= (diffStrainCfg.overloadThreshold || 50)) {
+      stTick.nearQueueTicks = (stTick.nearQueueTicks || 0) + 1;
+      if (stTick.nearQueueTicks >= 3) {
+        stTick.nearQueueTicks = 0;
+        state.loyalty = clamp(state.loyalty - 1);
+      }
+    } else {
+      stTick.nearQueueTicks = 0;
+    }
+
     // Производство идёт параллельно с продажами, но только если есть место на витрине
     if (craftingNow) {
       const fac = getFactoryById(state.craftTarget.factoryId || state.factoryId);
-      const burnoutMult = state.burnout >= CFG.threats.burnout ? 0.5 : 1;
+      const diffCfg = getDifficulty(state);
+      const burnoutLimit = diffCfg.burnoutSlowThreshold || CFG.threats.burnout;
+      const burnoutMult = state.burnout >= burnoutLimit ? 0.5 : 1;
+      const rushSpeedMult = (state.flags || []).includes('rush_discipline') ? 1.18 : 1;
       const cr = CFG.craft;
       const qtyFactor = cr.qtyBase / (cr.qtyConst + state.craftTarget.total * cr.qtyRate);
-      state.craftProgress += (cr.base + state.designers * cr.perDesigner) * fac.speed * burnoutMult * qtyFactor;
-      if (state.craftProgress >= 100) {
+      state.craftProgress += (cr.base + state.designers * cr.perDesigner) * fac.speed * burnoutMult * rushSpeedMult * qtyFactor;
+      // Кидальщик «Серый лофт»: исчезает с предоплатой после старта партии
+      if (fac.scammer && state.craftProgress >= 55 && !state.flags.includes('scam_vanished')) {
+        const lostBatch = state.craftTarget.name || 'партия';
+        state.flags.push('scam_vanished');
+        if (stTick.unlocks && Array.isArray(stTick.unlocks.factories)) {
+          stTick.unlocks.factories = stTick.unlocks.factories.filter((id) => id !== fac.id);
+        }
+        state.crafting = false;
+        state.craftProgress = 0;
+        state.craftTarget = null;
+        state.factoryId = 'ru_outsource';
+        state.cash -= 85000;
+        state.quality = clamp(state.quality - 6);
+        addNews('КИДОК', `«${fac.name}» перестал выходить на связь и унёс предоплату за «${lostBatch}» (−85k ₽, −6% Качество). Вы переведены на «Аутсорс РФ».`);
+        setBubble('Серый лофт', `Подрядчик исчез вместе с предоплатой за ${lostBatch}. Заказ сброшен, цех возвращён на «Аутсорс РФ» — дальше выбирай из проверенных.`, '', true);
+        playSfx('fail');
+        if (state.activeDrawer === 'team' || state.activeDrawer === 'drops') renderDrawer();
+      } else if (state.craftProgress >= 100) {
         if (dropsFull) {
           state.craftProgress = 99.9;
-          if (state.day % 4 === 0) {
+          stTick.showcaseFullNotices = (stTick.showcaseFullNotices || 0) + 1;
+          if (stTick.showcaseFullNotices === 1 || stTick.showcaseFullNotices >= 4) {
+            stTick.showcaseFullNotices = 1;
             addNews('Цех', `Витрина заполнена (${CFG.limits.maxActiveDrops}/${CFG.limits.maxActiveDrops}) — ${state.craftTarget.name} ждёт места.`);
           }
         } else {
+          stTick.showcaseFullNotices = 0;
           launchDropFromCraft();
         }
       }
     }
 
-    // Если цех освободился и очередь не пуста — запускаем следующий дроп на следующий же день
-    if (!state.crafting && !state.craftTarget && Array.isArray(state.craftQueue) && state.craftQueue.length > 0) {
-      const nextQueued = state.craftQueue.shift();
-      state.crafting = true;
-      state.craftProgress = 0;
-      state.craftTarget = nextQueued;
-      addNews('Цех', `Из очереди взят в пошив: ${nextQueued.name} (${nextQueued.total} шт., ${nextQueued.format?.name || 'Instock'}).`);
-    }
+    // Если цех освободился и на витрине есть место — запускаем следующий дроп из очереди
+    tryDequeueCraft(activeDrops().length >= CFG.limits.maxActiveDrops);
+    craftingNow = !!(state.crafting && state.craftTarget);
 
     // Продажи по каждому активному дропу (до 2 одновременно)
     const botTargetDrop = (state.botTargetId && dropsNow.find((d) => d.uid === state.botTargetId)) || primaryDrop();
@@ -4017,37 +4484,60 @@
         state.dropsSold = (state.dropsSold || 0) + sold;
         spawnFX(`${netRev >= 0 ? '+' : ''}${fmtShort(netRev)}`, '', { soft: true });
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('sale');
+        // Структурная механика сложности: возвраты при низком качестве партии
+        const qFloor = getDifficulty(state).qualityFloorForReturns || 0;
+        const dropQ = typeof drop.effQuality === 'number' ? drop.effQuality : state.quality;
+        if (qFloor > 0 && dropQ < qFloor) {
+          stTick.qualityReturnTicks = (stTick.qualityReturnTicks || 0) + 1;
+          if (stTick.qualityReturnTicks >= 3) {
+            stTick.qualityReturnTicks = 0;
+            const refund = Math.round(drop.price * Math.max(1, Math.floor(sold * 0.3)));
+            state.cash -= refund;
+            const lLoss = Math.abs(applyScaledStat('loyalty', -3));
+            addNews('ВОЗВРАТ БРАКА', `Качество «${drop.name}» (${dropQ}%) ниже планки (${qFloor}%) — возвраты −${fmtShort(refund)}, −${lLoss}% Комьюнити.`);
+          }
+        } else {
+          stTick.qualityReturnTicks = 0;
+        }
       }
 
-      // Боты бьют по зафиксированной цели (или самому ликвидному живому дропу)
+      // Боты бьют по зафиксированной цели (только если в дропе реально остался товар)
       if (state.botAttackTicks > 0 && drop === botTargetDrop) {
-        state.botAttackTicks -= 1;
-        if (state.botAttackTicks === 0) {
-          const hasBrokerInfo = (state.flags || []).includes('broker_informant');
-          const snipeCap = hasBrokerInfo ? Math.max(2, Math.round(CFG.bots.snipeMax * 0.55)) : CFG.bots.snipeMax;
-          const sniped = Math.min(drop.left, snipeCap);
-          if (sniped > 0) {
-            drop.left -= sniped;
-            state.cash += sniped * (drop.price - remPerUnit);
-            state.deliveryQueue += sniped;
-            state.dropsSold = (state.dropsSold || 0) + sniped;
-          }
+        if (drop.left <= 0) {
+          state.botAttackTicks = 0;
           state.botTargetId = null;
-          state.loyalty = clamp(state.loyalty + CFG.bots.loyaltyPenalty);
-          state.hype = clamp(state.hype + CFG.bots.hypePenalty);
-          addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}${hasBrokerInfo ? ' (потери снижены благодаря наводке Slackjaw)' : ''}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
-          setBubble('Тревога', 'Боты-реселлеры скупили часть дропа. Лояльность упала.', '', true);
+        } else {
+          state.botAttackTicks -= 1;
+          if (state.botAttackTicks === 0) {
+            const hasBrokerInfo = (state.flags || []).includes('broker_informant');
+            const snipeCap = hasBrokerInfo ? Math.max(2, Math.round(CFG.bots.snipeMax * 0.55)) : CFG.bots.snipeMax;
+            const sniped = Math.min(drop.left, snipeCap);
+            if (sniped > 0) {
+              drop.left -= sniped;
+              state.cash += sniped * (drop.price - remPerUnit);
+              state.deliveryQueue += sniped;
+              state.dropsSold = (state.dropsSold || 0) + sniped;
+              state.botTargetId = null;
+              state.loyalty = clamp(state.loyalty + CFG.bots.loyaltyPenalty);
+              state.hype = clamp(state.hype + CFG.bots.hypePenalty);
+              addNews('Инцидент', `Боты скупили ${sniped} шт. дропа ${drop.name}${hasBrokerInfo ? ' (потери снижены благодаря наводке Slackjaw)' : ''}. Комьюнити в ярости (${CFG.bots.loyaltyPenalty}%).`);
+              setBubble('Тревога', 'Боты-реселлеры скупили часть дропа. Комьюнити упало.', '', true);
+            } else {
+              state.botTargetId = null;
+            }
+          }
         }
       }
 
       if (drop.left <= 0) {
         const soldOutHype = Math.max(CFG.economy.soldOutHypeBase, Math.min(10, Math.round(drop.total / CFG.economy.soldOutHypeDiv)));
-        state.hype = clamp(state.hype + soldOutHype);
+        const actualHypeGain = applyScaledStat('hype', soldOutHype);
         state.dropsCompleted = (state.dropsCompleted || 0) + 1;
         ensureStory(state).drops.soldOuts = (ensureStory(state).drops.soldOuts || 0) + 1;
         addSemanticBeat(2);
-        addNews('Sold Out', `Полный солдаут ${drop.name} (+${soldOutHype}% Хайп, дропов завершено: ${state.dropsCompleted})!`);
-        setBubble('Sold Out', `Полный солдаут ${drop.name}! Хайп вырос на +${soldOutHype}%.`, '', true);
+        const hypeNote = actualHypeGain > 0 ? `+${actualHypeGain}% Хайп` : 'Хайп на максимуме 100%';
+        addNews('Sold Out', `Полный солдаут ${drop.name} (${hypeNote}, дропов завершено: ${state.dropsCompleted})!`);
+        setBubble('Sold Out', `Полный солдаут ${drop.name}! ${actualHypeGain > 0 ? `Хайп вырос на +${actualHypeGain}%.` : 'Хайп уже на максимуме — репутация закреплена.'}`, '', false, '', { lockReadMs: 4200 });
         playSfx('soldOut');
         if (state.dropsCompleted === 1 || state.dropsCompleted % 5 === 0) {
           playArenaLottie('drop', 2800, 'drop');
@@ -4060,7 +4550,10 @@
         stUns.drops.unsoldDrops = (stUns.drops.unsoldDrops || 0) + 1;
         stUns.drops.unsoldUnits = (stUns.drops.unsoldUnits || 0) + unsold;
         addSemanticBeat(2);
-        addNews('Неликвид', `Дроп ${drop.name} закрыт по сроку: ${unsold} шт. списано в архив.`);
+        const unsoldRatio = drop.total > 0 ? unsold / drop.total : 0.5;
+        const hLoss = Math.abs(applyScaledStat('hype', -Math.max(3, Math.round(unsoldRatio * 9))));
+        const lLoss = Math.abs(applyScaledStat('loyalty', -Math.max(2, Math.round(unsoldRatio * 7))));
+        addNews('Неликвид', `Дроп ${drop.name} закрыт по сроку: ${unsold} шт. списано в архив (−${hLoss}% Хайп, −${lLoss}% Комьюнити).`);
         setBubble('Неликвид', `Срок дропа ${drop.name} вышел. ${unsold} шт. остались нераспроданными.`, '', true);
         playSfx('fail');
         if (window.MASCOT_API && window.MASCOT_API.react) window.MASCOT_API.react('unsold');
@@ -4086,6 +4579,7 @@
     const botCdMod = ((state.flags || []).includes('broker_informant') ? 4 : 0)
       + ((state.flags || []).includes('leaked_chat') ? -2 : 0)
       + ((state.flags || []).includes('slackjaw_insider') ? 3 : 0)
+      + ((state.flags || []).includes('private_kitchen') ? 2 : 0)
       + ((state.flags || []).includes('slackjaw_enemy') ? -3 : 0)
       + ((state.flags || []).includes('slackjaw_syndicate') ? -4 : 0)
       + computeLiveWorldEffects(state).botCdMod;
@@ -4094,13 +4588,13 @@
       botVictim &&
       state.botAttackTicks === 0 &&
       !state.botShield &&
-      (botVictim.format && botVictim.format.id) !== 'hunt' &&
+      !['hunt', 'midnight_drop', 'private_list'].includes(botVictim.format && botVictim.format.id) &&
       state.hype >= (getDifficulty(state).botMinHype || CFG.bots.minHype) &&
       botVictim.left > CFG.bots.minLeft &&
       botVictim.daysActive >= 1 &&
       (state.day - (state.lastBotAttackDay || 0)) >= botCdDays
     ) {
-      state.botAttackTicks = CFG.bots.attackTicks;
+      state.botAttackTicks = getDifficulty(state).botAttackTicks || CFG.bots.attackTicks;
       state.botTargetId = botVictim.uid;
       state.lastBotAttackDay = state.day;
       if (CFG.pacing?.botAttackAutoSlow && state.speed > 1) {
@@ -4111,7 +4605,7 @@
       addNews('Угроза', `Высокий хайп без защиты привлёк ботов-реселлеров — цель: ${botVictim.name}!`);
       setBubble(
         'Атака ботов',
-        `Боты скупают ${botVictim.name}! Заблокируй их за ${CFG.bots.attackTicks} тика.`,
+        `Боты скупают ${botVictim.name}! Заблокируй их за ${state.botAttackTicks} тика.`,
         `<button class="btn-mini" id="bubble-ban-btn">Забанить ботов</button>`,
         true
       );
@@ -4132,9 +4626,13 @@
       state.deliveryQueue -= delivered;
       state.cash -= delivered * logis.costPerOrder;
       if (logis.id === 'moped' && state.sys) state.sys.mopedDelivered += delivered;
-      if (delivered > 0 && state.day % 3 === 0) {
-        if (logis.hypeBonus > 0) state.hype = clamp(state.hype + Math.ceil(logis.hypeBonus / 2));
-        if (logis.loyaltyBonus > 0) state.loyalty = clamp(state.loyalty + logis.loyaltyBonus);
+      if (delivered > 0) {
+        stTick.logisticsDeliveryTicks = (stTick.logisticsDeliveryTicks || 0) + 1;
+        if (stTick.logisticsDeliveryTicks >= 5) {
+          stTick.logisticsDeliveryTicks = 0;
+          if (logis.hypeBonus > 0) applyScaledStat('hype', Math.ceil(logis.hypeBonus / 2));
+          if (logis.loyaltyBonus > 0) applyScaledStat('loyalty', logis.loyaltyBonus);
+        }
       }
       if (logis.crowdThreshold && state.deliveryQueue > logis.crowdThreshold) {
         state.loyalty = clamp(state.loyalty - 1);
@@ -4142,24 +4640,93 @@
     }
 
     const lim = CFG.limits;
-    if (state.deliveryQueue > lim.overloadQueue) {
+    const diffLim = getDifficulty(state);
+    const overloadLimit = diffLim.overloadThreshold || lim.overloadQueue;
+    const overloadGrace = diffLim.overloadGraceDays || lim.overloadGraceDays;
+    if (state.deliveryQueue > overloadLimit) {
       state.overloadDays += 1;
-      if (state.overloadDays >= lim.overloadGraceDays) {
+      if (state.overloadDays >= overloadGrace) {
         state.cash -= lim.overloadFine;
         state.loyalty = clamp(state.loyalty - lim.overloadLoyaltyLoss);
-        addNews('ВОЗВРАТЫ', `Покупатели оформляют возвраты из-за задержки доставки (-${fmtShort(lim.overloadFine)}).`);
+        stTick.overloadPenaltyCount = (stTick.overloadPenaltyCount || 0) + 1;
+        if (stTick.overloadPenaltyCount === 1 || stTick.overloadPenaltyCount % 3 === 0) {
+          addNews('ВОЗВРАТЫ', `Очередь ${state.deliveryQueue}/${overloadLimit} шт.: покупатели оформляют возвраты (-${fmtShort(lim.overloadFine)}).`);
+        }
       }
     } else {
+      if (state.overloadDays >= overloadGrace && (stTick.overloadPenaltyCount || 0) > 0) {
+        addNews('Доставка', `Завал на линии разобран (в очереди ${state.deliveryQueue} шт.). Возвраты остановлены.`);
+      }
       state.overloadDays = 0;
+      stTick.overloadPenaltyCount = 0;
     }
 
-    // Угасание хайпа: только когда нет ни продаж, ни производства, ни заказов в пути
+    // Естественное остывание хайпа, износ качества и рост ожиданий аудитории:
+    // даже при активной игре удержать статы у потолка требует постоянных усилий.
     const dropsLive = activeDrops().length;
-    if (state.day % 5 === 0 && dropsLive === 0 && !craftingBusy && state.deliveryQueue === 0) {
-      state.hype = clamp(state.hype - 1);
+    const diffEq = getDifficulty(state);
+    const hypeBaseEq = diffEq.id === 'hardcore' ? 38 : diffEq.id === 'standard' ? 42 : 48;
+    const daysSinceLaunch = state.lastDropLaunchDay ? Math.max(0, state.day - state.lastDropLaunchDay) : 6;
+    if (state.hype > hypeBaseEq) {
+      stTick.hypeDriftTicks = (stTick.hypeDriftTicks || 0) + 1;
+      const hypeReq = diffEq.id === 'hardcore' ? 2 : diffEq.id === 'standard' ? 3 : 4;
+      if (stTick.hypeDriftTicks >= hypeReq) {
+        stTick.hypeDriftTicks = 0;
+        const dropAmt = (state.hype >= 82 && daysSinceLaunch >= 6) ? -2 : -1;
+        state.hype = clamp(state.hype + dropAmt);
+      }
+    } else {
+      stTick.hypeDriftTicks = 0;
     }
 
-    if (state.day % 4 === 0) {
+    if ((craftingNow || dropsLive > 0) && state.quality > 68) {
+      stTick.qualityWearTicks = (stTick.qualityWearTicks || 0) + 1;
+      const qWearReq = (state.factoryId === 'china_oem' || state.burnout >= 50) ? 3 : 4;
+      if (stTick.qualityWearTicks >= qWearReq) {
+        stTick.qualityWearTicks = 0;
+        state.quality = clamp(state.quality - 1);
+      }
+    } else {
+      stTick.qualityWearTicks = 0;
+    }
+
+    if (state.loyalty >= 74 && (state.deliveryQueue > 0 || (state.saturation || 0) >= 35 || daysSinceLaunch >= 7)) {
+      stTick.loyaltyDriftTicks = (stTick.loyaltyDriftTicks || 0) + 1;
+      const lDriftReq = diffEq.id === 'hardcore' ? 2 : 3;
+      if (stTick.loyaltyDriftTicks >= lDriftReq) {
+        stTick.loyaltyDriftTicks = 0;
+        state.loyalty = clamp(state.loyalty - 1);
+      }
+    } else {
+      stTick.loyaltyDriftTicks = 0;
+    }
+
+    // Давление синдиката Slackjaw работает даже при включённом анти-бот щите (серый рынок и сливы)
+    if ((state.flags || []).includes('slackjaw_syndicate') && dropsLive > 0 && state.botShield) {
+      stTick.syndicateTicks = (stTick.syndicateTicks || 0) + 1;
+      if (stTick.syndicateTicks >= 3) {
+        stTick.syndicateTicks = 0;
+        state.hype = clamp(state.hype - 2);
+        state.loyalty = clamp(state.loyalty - 1);
+        addNews('Синдикат', 'Люди Slackjaw шумят на вторичке в обход анти-бот щита (−2% Хайп, −1% Комьюнити).');
+      }
+    }
+
+    // Угасание хайпа: по накопленным тикам полного простоя (ускоряется на высокой сложности)
+    const hypeDecayReq = diffLim.hypeDecayTicks || 5;
+    if (dropsLive === 0 && !craftingNow && state.deliveryQueue === 0) {
+      stTick.coldHypeIdleTicks = (stTick.coldHypeIdleTicks || 0) + 1;
+      if (stTick.coldHypeIdleTicks >= hypeDecayReq) {
+        stTick.coldHypeIdleTicks = 0;
+        state.hype = clamp(state.hype - 1);
+      }
+    } else {
+      stTick.coldHypeIdleTicks = 0;
+    }
+
+    stTick.proactiveCommentCharge = (stTick.proactiveCommentCharge || 0) + 1;
+    if (stTick.proactiveCommentCharge >= 4) {
+      stTick.proactiveCommentCharge = 0;
       maybeProactiveRoast();
     }
 
@@ -4252,8 +4819,13 @@
       const finaleEv = DATA.semanticEvents.find((e) => e.id === 'ev_season_finale');
       if (finaleEv) {
         triggerSemanticEvent(finaleEv);
+        renderHUD();
+        syncDrawerInPlace();
+        evaluateOnboarding();
+        saveState();
+        return;
       } else {
-        finalizeGameOver({ catastrophic: false, won });
+        finalizeGameOver({ catastrophic: false, won, autoOpenPassport: false });
       }
     }
 
@@ -4264,12 +4836,15 @@
   }
 
   function formatEventText(str) {
+    const raw = typeof str === 'function' ? str(state) : str;
     const nick = state.profile?.nickname || 'ANON';
     const surname = (state.profile?.surname || '').trim();
     const td = state.profile?.targetDays || CFG.deadlines.defaultDays;
-    return String(str || '')
+    const effLim = td + (state.overtimeDays || 0);
+    return String(raw || '')
       .replace(/\{nickname\}/g, nick)
       .replace(/\{targetDays\}/g, String(td))
+      .replace(/\{effectiveLimit\}/g, String(effLim))
       .replace(/\{day\}/g, String(state.day || 1));
   }
 
@@ -4309,9 +4884,17 @@
     if (!opts.skipCash && fx.cash) push('деньги', fx.cash, `${fx.cash > 0 ? '+' : ''}${fmtMoney(fx.cash)}`);
     if (fx.hype) push('хайп', fx.hype, `${fx.hype > 0 ? '+' : ''}${fx.hype}% Хайп`);
     if (fx.quality) push('качество', fx.quality, `${fx.quality > 0 ? '+' : ''}${fx.quality}% Качество`);
-    if (fx.loyalty) push('лояльность', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Лояльность`);
-    if (fx.burnout) push('усталость', fx.burnout, `${fx.burnout > 0 ? '+' : ''}${fx.burnout}% Усталость`);
-    if (fx.clearQueue) push('очередь', -fx.clearQueue, `очередь −${fx.clearQueue}`);
+    if (fx.loyalty) push('комьюнити', fx.loyalty, `${fx.loyalty > 0 ? '+' : ''}${fx.loyalty}% Комьюнити`);
+    if (fx.burnout) {
+      const effB = effectiveBurnoutDelta(fx.burnout);
+      if (effB) push('усталость', effB, `${effB > 0 ? '+' : ''}${effB}% Усталость`);
+    }
+    if (fx.saturation) push('перегрев рынка', -fx.saturation, `перегрев ${fx.saturation > 0 ? '+' : ''}${fx.saturation}%`);
+    if (fx.craftBoost) push('пошив', fx.craftBoost, `пошив +${fx.craftBoost}%`);
+    if (fx.clearQueue) {
+      const effQ = Math.min(fx.clearQueue, Math.max(0, state.deliveryQueue || 0));
+      if (effQ > 0) push('очередь', -effQ, `очередь −${effQ}`);
+    }
     if (fx.addDesigners) push('дизайнер', fx.addDesigners, `+${fx.addDesigners} дизайнер`);
     if (fx.addMopeds) push('мопед', fx.addMopeds, `+${fx.addMopeds} мопед`);
     if (fx.botShield) parts.push(`<span class="fx-good">анти-бот щит</span>`);
@@ -4334,6 +4917,18 @@
       parts.push(`<span class="fx-good">дроп в цех (${qtyTxt})</span>`);
     }
     if (fx.consumeUnsold) parts.push(`<span class="fx-good">склад очищен</span>`);
+    if (fx.unlocks && typeof fx.unlocks === 'object') {
+      const names = [];
+      const map = { products: DATA.products, formats: DATA.dropFormats, factories: DATA.factories, logistics: DATA.logisticsChannels };
+      Object.entries(fx.unlocks).forEach(([kind, val]) => {
+        const ids = Array.isArray(val) ? val : [val];
+        ids.forEach((id) => {
+          const found = (map[kind] || []).find((x) => x.id === id);
+          if (found) names.push(found.name);
+        });
+      });
+      if (names.length) parts.push(`<span class="fx-branch">открыто: ${names.join(', ')}</span>`);
+    }
     return parts.join(' · ');
   }
 
@@ -4368,10 +4963,14 @@
     const fx = typeof rawFx === 'function' ? rawFx(state) : rawFx;
     if (fx) {
       if (fx.cash) state.cash += fx.cash;
-      if (fx.hype) state.hype = clamp(state.hype + fx.hype);
-      if (fx.quality) state.quality = clamp(state.quality + fx.quality);
-      if (fx.loyalty) state.loyalty = clamp(state.loyalty + fx.loyalty);
+      if (fx.hype) applyScaledStat('hype', fx.hype);
+      if (fx.quality) applyScaledStat('quality', fx.quality);
+      if (fx.loyalty) applyScaledStat('loyalty', fx.loyalty);
       if (fx.burnout) addBurnout(fx.burnout);
+      if (fx.saturation) state.saturation = clamp((state.saturation || 0) + fx.saturation);
+      if (fx.craftBoost && state.crafting && state.craftTarget) {
+        state.craftProgress = Math.min(99, state.craftProgress + fx.craftBoost);
+      }
       if (fx.clearQueue) state.deliveryQueue = Math.max(0, state.deliveryQueue - fx.clearQueue);
       if (fx.addDesigners) {
         state.designers = Math.max(1, state.designers + fx.addDesigners);
@@ -4392,8 +4991,10 @@
       }
       if (fx.setFactoryId) {
         const facObj = DATA.factories.find((f) => f.id === fx.setFactoryId);
-        if (facObj && state.factoryId !== facObj.id) {
+        const scamBlocked = facObj && facObj.scammer && state.flags.includes('scam_vanished');
+        if (facObj && !scamBlocked && state.factoryId !== facObj.id) {
           const stF = ensureStory(state);
+          if (facObj.hidden && !facObj.dialogueOnly) unlockEntity('factories', facObj.id, 'доступ открыт по ходу сезона');
           stF.factorySwitches = (stF.factorySwitches || 0) + 1;
           stF.lastFactoryFrom = state.factoryId;
           state.factoryId = facObj.id;
@@ -4405,11 +5006,18 @@
         const logObj = DATA.logisticsChannels.find((l) => l.id === fx.setLogisticsId);
         if (logObj && state.logisticsId !== logObj.id) {
           const stL = ensureStory(state);
+          if (logObj.hidden && !logObj.dialogueOnly) unlockEntity('logistics', logObj.id, 'канал открыт по ходу сезона');
           stL.logisticsSwitches = (stL.logisticsSwitches || 0) + 1;
           stL.lastLogisticsFrom = state.logisticsId;
           state.logisticsId = logObj.id;
           addNews('Логистика', `Канал доставки переключён на «${logObj.name}».`);
         }
+      }
+      if (fx.unlocks && typeof fx.unlocks === 'object') {
+        ['products', 'formats', 'factories', 'logistics'].forEach((kind) => {
+          const ids = Array.isArray(fx.unlocks[kind]) ? fx.unlocks[kind] : (fx.unlocks[kind] ? [fx.unlocks[kind]] : []);
+          ids.forEach((id) => unlockEntity(kind, id, fx.unlockNote || 'открыто по сюжету'));
+        });
       }
       if (fx.setStrategyId) {
         const stratObj = DATA.brandStrategies.find((b) => b.id === fx.setStrategyId);
@@ -4436,6 +5044,7 @@
       }
       if (fx.overtimeDays) {
         state.overtimeDays = (state.overtimeDays || 0) + fx.overtimeDays;
+        state.deadlineWarned3d = false;
         addNews('Овертайм', `Сезон продлён ещё на ${fx.overtimeDays} дн. на завершение дел.`);
       }
       if (fx.dna) shiftDNA(fx.dna);
@@ -4458,7 +5067,21 @@
     const charDefs = (DATA && DATA.characters) || {};
 
     for (const sf of setList) {
-      if (!state.flags.includes(sf)) state.flags.push(sf);
+      const isNewFlag = !state.flags.includes(sf);
+      if (isNewFlag) state.flags.push(sf);
+      // Семантическое открытие скрытых дропов, форматов, цехов и доставок по флагу
+      const checkUnlock = (kind, list) => {
+        (list || []).forEach((item) => {
+          if (!item || !item.hidden || item.dialogueOnly) return;
+          const matchSingle = item.unlockFlag === sf;
+          const matchAny = Array.isArray(item.unlockAnyFlags) && item.unlockAnyFlags.includes(sf);
+          if (matchSingle || matchAny) unlockEntity(kind, item.id, 'доступ открылся по ходу сезона');
+        });
+      };
+      checkUnlock('products', DATA.products);
+      checkUnlock('formats', DATA.dropFormats);
+      checkUnlock('factories', DATA.factories);
+      checkUnlock('logistics', DATA.logisticsChannels);
       // Единый источник истины: ally и rival флаги одного персонажа взаимоисключаемы
       Object.values(charDefs).forEach((cd) => {
         if (!cd || !cd.flags) return;
@@ -4481,6 +5104,15 @@
         if (sf === a && !setList.includes(b)) state.flags = state.flags.filter((fl) => fl !== b);
         else if (sf === b && !setList.includes(a)) state.flags = state.flags.filter((fl) => fl !== a);
       }
+      // Семантический отклик бренда на новый значимый флаг (не дублируем при повторном выставлении)
+      if (isNewFlag && window.SOLUTIONS_SEMANTICS && typeof window.SOLUTIONS_SEMANTICS.inferActsFromFx === 'function') {
+        const fxActs = window.SOLUTIONS_SEMANTICS.inferActsFromFx(null, sf);
+        fxActs.forEach((actId) => window.SOLUTIONS_SEMANTICS.registerSemanticAct(state, actId, { summary: '' }, null));
+      }
+    }
+    if (fx && window.SOLUTIONS_SEMANTICS && typeof window.SOLUTIONS_SEMANTICS.inferActsFromFx === 'function') {
+      const fxActs = window.SOLUTIONS_SEMANTICS.inferActsFromFx(fx, null);
+      fxActs.forEach((actId) => window.SOLUTIONS_SEMANTICS.registerSemanticAct(state, actId, { summary: '' }, null));
     }
     for (const cf of clearList) {
       const hadInvested = cf === 'invested' && state.flags.includes('invested');
@@ -4498,14 +5130,65 @@
       }
     }
     if (setList.includes('china_burned') && state.factoryId === 'china_oem') {
+      const ruOut = DATA.factories.find((f) => f.id === 'ru_outsource');
+      const stF = ensureStory(state);
+      stF.factorySwitches = (stF.factorySwitches || 0) + 1;
+      stF.lastFactoryFrom = state.factoryId;
       state.factoryId = 'ru_outsource';
+      if (ruOut && typeof ruOut.maxBatch === 'number') {
+        state.draftQty = Math.min(state.draftQty, ruOut.maxBatch);
+      }
       addNews('Цех', 'Контракт с Шэньчжэнем разорван — производство переведено в Аутсорс РФ.');
     }
   }
 
+  let consequenceTimer = 0;
+  let consequenceTextTimer = 0;
+  let consequenceFadeTimer = 0;
+  let consequenceEndTimer = 0;
+  function showConsequenceOverlay() {
+    const ov = $('#consequence-overlay');
+    if (!ov) return;
+    clearTimeout(consequenceTimer);
+    clearTimeout(consequenceTextTimer);
+    clearTimeout(consequenceFadeTimer);
+    clearTimeout(consequenceEndTimer);
+    ov.classList.remove('hidden', 'is-open', 'is-text-visible', 'is-text-leaving', 'is-leaving');
+    ov.offsetHeight;
+    // Фаза 1: медленное полное затемнение экрана (1.4s)
+    ov.classList.add('is-open');
+    // Фаза 2: после полного затемнения плавно проявляется текст (1.1s)
+    consequenceTextTimer = setTimeout(() => {
+      ov.classList.add('is-text-visible');
+      playSfx('fail');
+    }, 1250);
+    const closeOv = () => {
+      clearTimeout(consequenceTimer);
+      clearTimeout(consequenceTextTimer);
+      clearTimeout(consequenceFadeTimer);
+      clearTimeout(consequenceEndTimer);
+      // Фаза 3: сначала мягко исчезает текст (0.75s)
+      ov.classList.remove('is-text-visible');
+      ov.classList.add('is-text-leaving');
+      consequenceFadeTimer = setTimeout(() => {
+        // Фаза 4: потом медленно растворяется чёрный экран (1.2s)
+        ov.classList.remove('is-open');
+        ov.classList.add('is-leaving');
+        consequenceEndTimer = setTimeout(() => {
+          ov.classList.add('hidden');
+          ov.classList.remove('is-text-leaving', 'is-leaving');
+        }, 1250);
+      }, 650);
+    };
+    ov.onclick = closeOv;
+    // Пауза на чтение перед плавным исчезновением
+    consequenceTimer = setTimeout(closeOv, 5200);
+  }
+
   function triggerSemanticEvent(ev, isRestore = false) {
-    state._prevSpeed = state.speed;
-    setSpeed(0);
+    if (!isRestore) {
+      state._prevSpeed = state.speed;
+    }
     const evTitle = formatEventText(ev.title);
     const evDesc = formatEventText(ev.desc);
     const evCause = resolveEventCause(ev, state);
@@ -4526,11 +5209,12 @@
       if (stEv.domainHistory.length > 8) stEv.domainHistory.shift();
       bumpStoryMemoryEntry('events', ev.id);
       bumpStoryMemoryEntry('domains', evDomain);
-      state.activeEvent = { ...ev, choices: resolvedChoices };
       state._activeEventCause = evCause || '';
       addNews('СОБЫТИЕ', evCause ? `${evTitle} (${evCause})` : evTitle);
       playSfx('event');
     }
+    state.activeEvent = { ...ev, choices: resolvedChoices };
+    setSpeed(0);
     setBubble(
       ev.tag,
       `${evTitle}. ${evDesc}`,
@@ -4556,15 +5240,22 @@
           finalizeGameOver({
             catastrophic: Boolean(ch.endGame.catastrophic),
             won: wonNow,
-            deathCause: ch.endGame.cause
+            deathCause: ch.endGame.cause,
+            autoOpenPassport: false
           });
           renderHUD();
           syncDrawerInPlace();
           saveState();
-          if (ch.endGame.openPassport) openPassportModal();
+          if (ch.endGame.openPassport) {
+            state.passportShown = true;
+            openSeasonMirrorModal({ openPassportAfter: true });
+          }
           return;
         }
         playSfx('action');
+        if (ch.consequence) {
+          showConsequenceOverlay(ch.consequenceText || evTitle);
+        }
         if (state._pendingWinBubble) {
           const winSummary = state._pendingWinBubble;
           state._pendingWinBubble = null;
@@ -4575,7 +5266,7 @@
             true
           );
           const ppBtn = $('#bubble-passport-btn');
-          if (ppBtn) ppBtn.addEventListener('click', () => openPassportModal());
+          if (ppBtn) ppBtn.addEventListener('click', () => openSeasonMirrorModal({ openPassportAfter: true }));
         } else {
           setBubble('.solutions', `Принято: «${ch.title}».`, '', true);
         }
@@ -4764,11 +5455,6 @@
     return pickBest(fresh) || pickBest(echoes);
   }
 
-  function closeDialogueModal() {
-    const modal = $('#dialogue-modal');
-    if (modal) hideModalSmooth(modal);
-  }
-
   function startDialogue(dlgDef, isRestore = false) {
     if (!dlgDef) return;
     if (!isRestore) {
@@ -4835,7 +5521,6 @@
       return;
     }
 
-    closeDialogueModal();
     const cDefs = (DATA && DATA.characters) || {};
     const charIdForTag = getCharacterIdFromDlg(def);
     const primaryDef = (charIdForTag && cDefs[charIdForTag]) || {};
@@ -4863,13 +5548,22 @@
       else statusParts.push('Первая встреча');
       if (roleShort && !def.cross) statusParts.push(roleShort);
 
+      const inviteRaw = formatEventText(def.inviteText);
+      const memoryHint = (!def.cross && charObj && charObj.met && Array.isArray(charObj.episodes) && charObj.episodes.length > 0 && window.SOLUTIONS_SEMANTICS && typeof window.SOLUTIONS_SEMANTICS.composeSemanticEcho === 'function')
+        ? window.SOLUTIONS_SEMANTICS.composeSemanticEcho(charIdForTag, charObj, state)
+        : '';
+
       setBubble(
         def.cross ? def.npc : sp.name,
-        formatEventText(def.inviteText),
+        inviteRaw,
         actionsHtml,
         true,
         statusParts.join(' · '),
-        { accentColor: def.cross ? '' : sp.accent }
+        {
+          outcomeText: memoryHint || '',
+          outcomeTone: memoryHint ? 'mixed' : '',
+          accentColor: def.cross ? '' : sp.accent
+        }
       );
 
       const accBtn = $('#dlg-accept-btn');
@@ -4941,17 +5635,19 @@
         return;
       }
 
-      const actionsHtml = node.choices.map((c, idx) =>
-        `<button type="button" class="btn-mini" data-dlg-opt="${idx}">${c.label}</button>`
-      ).join('');
+      const actionsHtml = node.choices.map((c, idx) => {
+        const lbl = typeof c.label === 'function' ? c.label(state, dlg) : c.label;
+        return `<button type="button" class="btn-mini" data-dlg-opt="${idx}">${lbl}</button>`;
+      }).join('');
       setBubble(sp.name, curLine.text, actionsHtml, true, statusParts.join(' · '), { accentColor: sp.accent });
 
       $('#bubble-actions').querySelectorAll('[data-dlg-opt]').forEach((btn) => {
         btn.addEventListener('click', () => {
           playSfx('action');
           const ch = node.choices[Number(btn.dataset.dlgOpt)];
+          const chLabel = typeof ch.label === 'function' ? ch.label(state, dlg) : ch.label;
           dlg.history.push({ who: 'npc', text: lineList.map((l) => l.text).join(' ') });
-          dlg.history.push({ who: 'me', text: ch.label });
+          dlg.history.push({ who: 'me', text: chLabel });
           if (ch.delta) {
             Object.entries(ch.delta).forEach(([k, v]) => {
               dlg.meter[k] = (dlg.meter[k] || 0) + v;
@@ -5008,7 +5704,8 @@
 
       const actionsHtml = (res.choices || []).map((c, idx) => {
         const cantAfford = c.fx && c.fx.cash < 0 && (state.cash + c.fx.cash) < CFG.limits.bankruptCash;
-        return `<button type="button" class="btn-mini" data-dlg-fin="${idx}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${c.label}${cantAfford ? ' <span class="muted">(нет бюджета)</span>' : ''}</button>`;
+        const lbl = typeof c.label === 'function' ? c.label(state, dlg) : c.label;
+        return `<button type="button" class="btn-mini" data-dlg-fin="${idx}" ${cantAfford ? 'disabled title="Недостаточно бюджета"' : ''}>${lbl}${cantAfford ? ' <span class="muted">(нет бюджета)</span>' : ''}</button>`;
       }).join('');
 
       setBubble(
@@ -5027,6 +5724,7 @@
       $('#bubble-actions').querySelectorAll('[data-dlg-fin]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const fin = res.choices[Number(btn.dataset.dlgFin)];
+          const finLabel = typeof fin.label === 'function' ? fin.label(state, dlg) : fin.label;
           if (!def.repeatable && Array.isArray(state.seenDialogues) && !state.seenDialogues.includes(def.id)) {
             state.seenDialogues.push(def.id);
           }
@@ -5035,26 +5733,107 @@
             const tPay = typeof fin.enqueueThread === 'function' ? fin.enqueueThread(state, dlg, res) : fin.enqueueThread;
             if (tPay) enqueueStoryThread(tPay, getCharacterIdFromDlg(def));
           }
-          applyDialogueOutcomeToCharacter(def, dlg, res, fin, false);
-          const logText = `${res.summary} Выбор: ${fin.label}`;
+          const summaryText = fin.summary || res.summary || '';
+          applyDialogueOutcomeToCharacter(def, dlg, { ...res, summary: summaryText }, { ...fin, label: finLabel }, false);
+          const replyCharId = fin.replySpeaker || curLine.speaker || charIdForTag;
+          const replyCharObj = replyCharId ? ensureCharacters(state)[replyCharId] : null;
+          const updatedBond = replyCharObj && replyCharObj.met ? getCharacterBond(replyCharObj, replyCharId) : null;
+          const sumClean = String(summaryText).trim().replace(new RegExp(`^${def.npc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:—-]?\\s*`, 'i'), '');
+          const logText = `${sumClean} Выбор: ${finLabel}`;
           addNews('ИТОГ БЕСЕДЫ', `${def.npc}: ${logText}`);
-          recordArcBeat('dialogue', `${def.npc}: ${res.summary}`, '', fin.label, def.cross ? 'Конфликт' : 'Беседа');
-          state.activeDialogue = null;
+          recordArcBeat('dialogue', `${def.npc}: ${summaryText}`, '', finLabel, def.cross ? 'Конфликт' : 'Беседа');
+
           const tail = fin.deferredNote ? ` ${fin.deferredNote}` : '';
+          const finalText = `${summaryText}${tail}`.trim();
+          const closingSpeech = fin.reply ? formatEventText(fin.reply) : (curLine.text || finalText);
+          const replySp = makeSpeakerMeta(replyCharId, sp.name);
+
+          // Если у выбора есть сцена сопровождения (followupLines) — продолжаем беседу!
+          if (Array.isArray(fin.followupLines) && fin.followupLines.length > 0) {
+            dlg.phase = 'followup';
+            dlg.partIdx = 0;
+            dlg.followupLines = fin.followupLines;
+            dlg.followupMeta = {
+              speakerName: replySp.name,
+              roleLabel: updatedBond ? updatedBond.visibleLabel : (replySp.role || 'Итог беседы'),
+              accent: replySp.accent,
+              finalText,
+              tone: fin.tone || res.tone || 'mixed',
+              consequence: Boolean(fin.consequence),
+              consequenceText: fin.consequenceText || summaryText
+            };
+            playSfx((fin.tone || res.tone) === 'bad' ? 'fail' : 'action');
+            renderDialogueInBubble();
+            renderHUD();
+            syncDrawerInPlace();
+            saveState();
+            return;
+          }
+
+          state.activeDialogue = null;
+          if (fin.consequence) {
+            showConsequenceOverlay(fin.consequenceText || summaryText);
+          }
           setBubble(
-            sp.name,
-            curLine.text,
+            replySp.name,
+            closingSpeech,
             '',
             true,
-            bond ? bond.visibleLabel : '',
-            { outcomeText: `${res.summary}${tail}`, outcomeTone: res.tone || 'mixed', accentColor: sp.accent }
+            updatedBond ? updatedBond.visibleLabel : (replySp.role || 'Итог беседы'),
+            {
+              outcomeText: closingSpeech !== finalText ? finalText : '',
+              outcomeTone: fin.tone || res.tone || 'mixed',
+              lockReadMs: Math.max(6000, Math.min(10500, (closingSpeech.length + finalText.length) * 42)),
+              accentColor: replySp.accent
+            }
           );
-          playSfx(res.tone === 'bad' ? 'fail' : 'action');
+          playSfx((fin.tone || res.tone) === 'bad' ? 'fail' : 'action');
           setSpeed(state._prevSpeed || 1);
           renderHUD();
           syncDrawerInPlace();
           saveState();
         });
+      });
+      return;
+    }
+
+    if (dlg.phase === 'followup') {
+      const fLines = Array.isArray(dlg.followupLines) ? dlg.followupLines : [];
+      const meta = dlg.followupMeta || {};
+      const idx = Math.min(dlg.partIdx || 0, Math.max(0, fLines.length - 1));
+      const cur = fLines[idx] || { speaker: charIdForTag, text: meta.finalText || '' };
+      const spF = makeSpeakerMeta(cur.speaker || charIdForTag, meta.speakerName || def.npc);
+      const isLast = idx >= fLines.length - 1;
+      const stepLabel = fLines.length > 1 ? `Сцена · ${idx + 1}/${fLines.length}` : 'Сцена';
+      setBubble(
+        spF.name,
+        formatEventText(cur.text),
+        `<button type="button" class="btn-mini" id="dlg-followup-next">${isLast ? 'Завершить' : 'Дальше →'}</button>`,
+        true,
+        stepLabel,
+        {
+          outcomeText: isLast ? (meta.finalText || '') : '',
+          outcomeTone: isLast ? (meta.tone || 'good') : '',
+          accentColor: spF.accent
+        }
+      );
+      const fBtn = $('#dlg-followup-next');
+      if (fBtn) fBtn.addEventListener('click', () => {
+        playSfx('action');
+        if (!isLast) {
+          dlg.partIdx = idx + 1;
+          renderDialogueInBubble();
+          saveState();
+          return;
+        }
+        state.activeDialogue = null;
+        if (meta.consequence) {
+          showConsequenceOverlay(meta.consequenceText || meta.finalText || '');
+        }
+        setSpeed(state._prevSpeed || 1);
+        renderHUD();
+        syncDrawerInPlace();
+        saveState();
       });
     }
   }
@@ -5115,7 +5894,7 @@
       issues.push({
         key: 'bot_attack',
         sev: 100,
-        text: `На ${dName} зашли боты-перекупы — осталось ${state.botAttackTicks} тик(а). Нажми «Забанить ботов», чтобы спасти тираж и лояльность.`
+        text: `На ${dName} зашли боты-перекупы — осталось ${state.botAttackTicks} тик(а). Нажми «Забанить ботов», чтобы спасти тираж и комьюнити.`
       });
     }
 
@@ -5150,7 +5929,7 @@
       issues.push({
         key: 'delivery_backlog',
         sev: 72,
-        text: `В очереди «${logis.name}» скопилось ${state.deliveryQueue} посылок (мощность ${cap}/день). Открой «Доставку» и разгрузи заказы, пока не просела лояльность.`
+        text: `В очереди «${logis.name}» скопилось ${state.deliveryQueue} посылок (мощность ${cap}/день). Открой «Доставку» и разгрузи заказы, пока не просело комьюнити.`
       });
     }
 
@@ -5158,7 +5937,41 @@
       issues.push({
         key: 'reputation_low',
         sev: 68,
-        text: `Репутация бренда в зоне риска: лояльность ${state.loyalty}%, качество ${state.quality}%. Сфокусируйся на чистом пошиве и аккуратных релизах.`
+        text: `Репутация бренда в зоне риска: комьюнити ${state.loyalty}%, качество ${state.quality}%. Сфокусируйся на чистом пошиве и аккуратных релизах.`
+      });
+    }
+
+    // Честная память о «ложках дёгтя» и цене успеха прямо в моменте
+    const curFlags = state.flags || [];
+    if (curFlags.includes('silent_defect') || curFlags.includes('gray_contractor')) {
+      issues.push({
+        key: 'scar_quality',
+        sev: 54,
+        text: 'Последствия срезанного угла всё ещё висят над качеством студии. Покупатели замечают мелочи — держи приёмку жёстче.'
+      });
+    } else if (curFlags.includes('complacency_trap') || curFlags.includes('copycat_war')) {
+      issues.push({
+        key: 'scar_cost',
+        sev: 52,
+        text: 'Старый конфликт или кабальный договор до сих пор тянет расходы вверх — расслабляться рано.'
+      });
+    } else if (state.hype >= 80 && (state.dropsCompleted || 0) >= 1) {
+      issues.push({
+        key: 'price_of_hype',
+        sev: 42,
+        text: `Хайп ${state.hype}% — тебя уже видят все, включая поддельщиков и перекупов. Вопрос не в росте, а в том, чем ты готов за него заплатить.`
+      });
+    } else if (state.cash >= 2200000 && state.burnout < 35) {
+      issues.push({
+        key: 'price_of_wealth',
+        sev: 40,
+        text: `В кассе ${fmtShort(state.cash)}. Когда денег много, главная опасность — расслабиться и подписать лишнее.`
+      });
+    } else if (state.loyalty >= 82) {
+      issues.push({
+        key: 'price_of_cult',
+        sev: 38,
+        text: `Комьюнити ${state.loyalty}% — ядро любит тебя так сильно, что уже ревнует к каждому новому покупателю.`
       });
     }
 
@@ -5215,7 +6028,7 @@
 
   function maybeProactiveRoast() {
     const now = performance.now();
-    if (now - lastCommentAt < 9000 || state.gameOver || state.activeEvent) return;
+    if (now - lastCommentAt < 9000 || Date.now() < bubbleLockUntil || state.gameOver || state.activeEvent || state.activeDialogue) return;
     const text = buildSemanticRemark('tick_auto');
     if (!text) return;
     lastCommentAt = now;
@@ -5283,6 +6096,21 @@
   }
 
   function setSpeed(s) {
+    if (s > 0 && (state.activeEvent || state.activeDialogue)) {
+      const actEl = $('#bubble-actions');
+      const hasVisibleActions = actEl && !actEl.classList.contains('hidden') && actEl.querySelectorAll('button').length > 0;
+      if (!hasVisibleActions) {
+        if (state.activeDialogue) {
+          const liveDlg = (DATA.dialogues || []).find((d) => d.id === state.activeDialogue.id);
+          if (liveDlg) renderDialogueInBubble();
+          else state.activeDialogue = null;
+        } else if (state.activeEvent) {
+          const liveEv = DATA.semanticEvents.find((e) => e.id === state.activeEvent.id);
+          if (liveEv) triggerSemanticEvent(liveEv, true);
+          else state.activeEvent = null;
+        }
+      }
+    }
     if (s > 0 && (state.gameOver || state.activeEvent || state.activeDialogue)) {
       if (state.activeEvent || state.activeDialogue) spawnFX('СНАЧАЛА ВЫБОР');
       s = 0;
@@ -5873,7 +6701,7 @@
 
       if (refLayer) {
         const statsY = hasSurname ? 74 : 66;
-        const statsText = `${payload.shortDays} · ${payload.cashText} · H${payload.hype} Q${payload.quality} L${payload.loyalty}`;
+        const statsText = `${payload.shortDays} · ${payload.cashText} · H${payload.hype} Q${payload.quality} C${payload.loyalty}`;
         const statsScale = Math.min(0.38, 165 / Math.max(1, statsText.length * 12.2));
         const statsLayer = makeLottieVectorTextLayer(
           refLayer,
@@ -6004,6 +6832,225 @@
       card.style.setProperty('--foil-x', '50%');
       card.style.setProperty('--foil-y', '50%');
     });
+  }
+
+  function resolveSeasonQuestion(s = state) {
+    const list = (DATA && DATA.seasonQuestions) || [];
+    for (const q of list) {
+      try {
+        if (q && typeof q.match === 'function' && q.match(s)) return q.text;
+      } catch (_) {}
+    }
+    return 'Что для тебя сейчас важнее — масштаб, скорость или верность первой идее?';
+  }
+
+  function buildSeasonMirror(s = state) {
+    const f = new Set(s.flags || []);
+    const st = ensureStory(s);
+    const epilogues = (DATA && DATA.seasonEpilogues) || [];
+    const ep = epilogues.find((x) => {
+      try { return typeof x.match === 'function' && x.match(s); } catch (_) { return false; }
+    }) || {
+      kicker: 'Зеркало сезона',
+      title: 'Твой сезон .solutions',
+      thesis: 'Настоящее решение — это то, чем ты готов заплатить за верность себе, когда ставки выросли.'
+    };
+
+    const facts = [];
+    // 1. Люди и отношения
+    const chars = ensureCharacters(s);
+    const cDefs = (DATA && DATA.characters) || {};
+    const metEntries = Object.entries(chars)
+      .filter(([id, c]) => c && c.met && cDefs[id])
+      .map(([id, c]) => ({
+        id,
+        name: cDefs[id].name || id,
+        trust: Number(c.trust) || 0,
+        respect: Number(c.respect) || 0,
+        tension: Number(c.tension || c.friction) || 0,
+        talked: Number(c.talkedCount) || 0,
+        betrayed: Boolean(c.betrayed),
+        score: Math.abs(Number(c.trust) || 0) * 2 + Math.abs(Number(c.respect) || 0) + (Number(c.talkedCount) || 0)
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    const bestAlly = [...metEntries].sort((a, b) => (b.trust + b.respect) - (a.trust + a.respect))[0];
+    const hardestRival = [...metEntries].sort((a, b) => (a.trust - a.tension) - (b.trust - b.tension))[0];
+    if (bestAlly && (bestAlly.trust + bestAlly.respect) >= 1) {
+      facts.push({
+        label: 'Кто остался рядом',
+        text: `${bestAlly.name} прошёл этот сезон на твоей стороне (доверие ${bestAlly.trust >= 0 ? '+' : ''}${bestAlly.trust}).`
+      });
+    } else if (hardestRival && (hardestRival.betrayed || hardestRival.trust < 0 || hardestRival.tension >= 2)) {
+      facts.push({
+        label: 'Цена дистанции',
+        text: `С ${hardestRival.name} разговор так и остался напряжённым — отношения пришлось принести в жертву темпу.`
+      });
+    } else {
+      facts.push({
+        label: 'Люди вокруг',
+        text: metEntries.length
+          ? `Ты встретил ${metEntries.length} ключевых людей сцены, но держал всех на рабочей дистанции.`
+          : 'Ты почти никого не подпустил близко — сезон прошёл в одиночной обороне.'
+      });
+    }
+
+    // 2. Компромиссы / «ложки дёгтя» и крупные повороты сезона
+    const scars = [];
+    if (f.has('silent_defect')) scars.push('партия со смещённой биркой молча');
+    if (f.has('gray_contractor')) scars.push('серый подрядчик ради скорости');
+    if (f.has('complacency_trap')) scars.push('эксклюзив, подписанный не читая');
+    if (f.has('copycat_war')) scars.push('публичная война с копиями');
+    if (f.has('cult_gatekept')) scars.push('закрытый вход для новых людей');
+    if (f.has('shark_trap')) scars.push('кабальная оговорка с фондом');
+    if (f.has('took_bank_b2b')) scars.push('крупный контракт с ihavefabrics');
+    if (f.has('invested')) scars.push('венчурная доля в бренде');
+    if (f.has('retail_sellout')) scars.push('выход в массовый ритейл');
+    if (f.has('piero_departed')) scars.push('уход Piero из студии');
+    if (f.has('buzzer_split')) scars.push('разрыв с Buzzer');
+    if (f.has('samuel_schism')) scars.push('раскол фан-чата Samuel');
+    if (f.has('billie_expose')) scars.push('расследование Billie');
+    if (f.has('havelock_court_war')) scars.push('судебная война с Havelock');
+    if (f.has('delilah_exile')) scars.push('разрыв с галереей Delilah');
+
+    const proudMarks = [];
+    if (f.has('refused_bank')) proudMarks.push('отказ от ihavefabrics');
+    if (f.has('buzzer_legacy') || f.has('buzzer_master_line')) proudMarks.push('союз с цехом Buzzer');
+    if (f.has('piero_partner') || f.has('piero_colead')) proudMarks.push('партнёрство с Piero');
+    if (f.has('museum_collab') || f.has('delilah_biennale')) proudMarks.push('признание арт-среды');
+    if (f.has('atelier_signed')) proudMarks.push('собственное ателье');
+
+    if (scars.length) {
+      facts.push({
+        label: 'Компромиссы и цена сезона',
+        text: `Когда давление выросло, ты выбрал: ${scars.join(', ')}.`
+      });
+    } else if (proudMarks.length) {
+      facts.push({
+        label: 'На чём ты удержался',
+        text: `Ты прошёл сезон без «тихих» компромиссов. Опоры бренда: ${proudMarks.join(', ')}.`
+      });
+    } else if ((s.dropsCompleted || 0) >= 1) {
+      facts.push({
+        label: 'Выдержанный курс',
+        text: 'Ты ни разу не срезал угол ради быстрой выгоды — ни один «тихий брак» или серый обход не вошёл в историю бренда.'
+      });
+    }
+
+    // 3. Реальный результат и ДНК
+    const dna = s.brand?.dna || { underground: 50, craft: 50, avantgarde: 50, media: 50 };
+    const topDnaEntry = Object.entries(dna).sort((a, b) => b[1] - a[1])[0];
+    const dnaLabel = topDnaEntry ? ((DATA.dnaLabels && DATA.dnaLabels[topDnaEntry[0]]) || topDnaEntry[0]) : 'Баланс';
+    facts.push({
+      label: 'Что на самом деле построило бренд',
+      text: `${dnaLabel} (${topDnaEntry ? topDnaEntry[1] : 50}%) · завершено дропов: ${s.dropsCompleted || 0} · касса: ${fmtShort(s.cash)} · усталость: ${s.burnout || 0}%.`
+    });
+
+    // 4. «Эпилог одной вещью» — уникальный голос каждого ключевого NPC
+    const lastProdObj = s.lastProdId && Array.isArray(DATA.products) ? DATA.products.find((p) => p.id === s.lastProdId) : null;
+    const firstItem = st.firstDropName || (lastProdObj && lastProdObj.name) || (s.activeDrops && s.activeDrops[0]?.name) || '';
+    const hasCompleted = (s.dropsCompleted || 0) >= 1;
+    const epSpeaker = bestAlly || metEntries[0] || { id: 'community_voice', name: 'Samuel', trust: 0 };
+    const clean = scars.length === 0;
+    const voiceByChar = {
+      factory_boss: () => hasCompleted && firstItem
+        ? (clean
+          ? `«Я вывернул твой первый ${firstItem} наизнанку — каждый шов на месте. За такие партии не стыдно ни передо мной, ни перед дочерью».`
+          : `«Помню, как мы кроили ${firstItem}. Ткань тогда была честнее, чем некоторые решения в конце сезона. Ремесло такое не забывает».`)
+        : '«Стол раскроя чистый, только лекала лежат в папке. Жаль, что мы не успели дошить первую настоящую вещь».',
+      community_voice: () => hasCompleted && firstItem
+        ? (clean
+          ? `«Я всё ещё ношу ${firstItem} из самого начала — и в чате до сих пор никто не спросил, не продался ли бренд».`
+          : `«Я всё ещё держу ${firstItem} в шкафу. В ней чувствуется, с чего всё начиналось — но под конец в чате уже спорили, та ли это марка».`)
+        : '«В чате всё ещё закреплён первый тизер. Люди ждали, когда идея станет вещью — и эта пауза запомнится».',
+      lead_designer: () => hasCompleted && firstItem
+        ? (clean
+          ? `«Я достал ночной скетчбук, с которого родился ${firstItem}. Ты дал мне не просто срок — ты дал право не халтурить».`
+          : `«В черновиках до сих пор лежит первый эскиз ${firstItem}. В какой-то момент мы перестали спорить о форме и начали считать только скорость».`)
+        : '«На стене студии всё ещё висит первый мудборд. Мы успели придумать характер, но не успели его прожить».',
+      gallery_curator: () => hasCompleted && firstItem
+        ? (clean
+          ? `«${firstItem} висит в закрытом архиве зала. В ней нет позы — только точная форма и выдержка».`
+          : `«Я оставила ${firstItem} как пример того, как легко сильная вещь теряет тишину, когда вокруг становится слишком шумно».`)
+        : '«Пустой зал всё ещё ждёт вашу первую завершённую работу. Иногда замысел сильнее спешки».',
+      courier_captain: () => hasCompleted && firstItem
+        ? `«Коробку с первым ${firstItem} я вёз сам в ночную смену. ${clean ? 'С тех пор ребята возят ваш бренд без лишних слов.' : 'Тогда все верили, что вы строите всерьёз — не растеряй это.'}»`
+        : '«Термосумки так и простояли у входа. Когда пойдёт первая настоящая партия — маякни, выедем».',
+      zine_editor: () => hasCompleted && firstItem
+        ? (clean
+          ? `«В моей черновой главе стоит ${firstItem}: редкий случай, когда за заголовком реально оказалась ткань, а не воздух».`
+          : `«Я открыла старую заметку про ${firstItem}. Хорошее начало — но финал сезона задал слишком много неудобных вопросов».`)
+        : '«Черновик колонки так и остался открытым. Я всё ещё не поняла, о чём на самом деле было .solutions».',
+      angel_shark: () => hasCompleted && firstItem
+        ? `«Первая партия ${firstItem} показала цифры, но цифры — лишь тень. ${clean ? 'Похоже, ты действительно умеешь держать курс без чужого поводка.' : 'Компромиссы в конце всегда видны в выписке — раньше, чем в чате.'}»`
+        : '«В моей таблице осталась пустая строка. Иногда не войти в игру дешевле, чем войти без запаса».',
+      reseller_broker: () => hasCompleted && firstItem
+        ? `«${firstItem} до сих пор всплывает на вторичке. ${clean ? 'И люди его не сливают — держат для себя.' : 'Но после твоих манёвров спрос стал нервным, как на спекуляцию.'}»`
+        : '«На вторичке пусто — перекупать было нечего. Для кого-то это даже плюс».',
+      copycat_rival: () => hasCompleted && firstItem
+        ? `«Когда появился ${firstItem}, я сразу понял, что этот силуэт будут повторять. ${clean ? 'Но оригинал так и остался недосягаемым.' : 'Только в конце ты сам начал спорить с копиями вместо того, чтобы уйти вперёд.'}»`
+        : '«Копировать пока нечего — но если дойдёшь до релиза, посмотрим, выдержит ли твой крой рынок».',
+      china_agent: () => hasCompleted && firstItem
+        ? `«В Шэньчжэне ещё помнят спецификацию ${firstItem}. ${clean ? 'Белый стандарт всегда дороже в моменте — и дешевле в долгую.' : 'Когда режешь углы на партии, это всегда слышно по фурнитуре.'}»`
+        : '«Линия так и ждала первый подтверждённый заказ. Смены не терпят долгих пауз».'
+    };
+    const epText = (voiceByChar[epSpeaker.id] || voiceByChar.community_voice)();
+
+    return {
+      kicker: ep.kicker,
+      title: ep.title,
+      thesis: ep.thesis,
+      facts,
+      epilogueWho: `${epSpeaker.name} · эпилог одной вещью`,
+      epilogueText: epText
+    };
+  }
+
+  function openSeasonMirrorModal({ openPassportAfter = false } = {}) {
+    openPassportModal();
+    return;
+    const modal = $('#mirror-modal');
+    if (!modal) {
+      if (openPassportAfter) openPassportModal();
+      return;
+    }
+    const m = buildSeasonMirror(state);
+    const kEl = $('#mirror-kicker');
+    const tEl = $('#mirror-title');
+    const thEl = $('#mirror-thesis');
+    const fEl = $('#mirror-facts');
+    const eEl = $('#mirror-epilogue');
+    if (kEl) kEl.textContent = m.kicker;
+    if (tEl) tEl.textContent = m.title;
+    if (thEl) thEl.textContent = m.thesis;
+    if (fEl) {
+      fEl.innerHTML = m.facts.map((item) => `
+        <div class="mirror-fact">
+          <span class="mirror-fact-label">${item.label}</span>
+          <span>${item.text}</span>
+        </div>
+      `).join('');
+    }
+    if (eEl) {
+      eEl.innerHTML = `
+        <div class="mirror-epilogue-who">${m.epilogueWho}</div>
+        <div class="mirror-epilogue-text">${m.epilogueText}</div>
+      `;
+    }
+    modal.classList.remove('hidden');
+    const ppBtn = $('#mirror-passport-btn');
+    const clBtn = $('#mirror-close-btn');
+    if (ppBtn) {
+      ppBtn.onclick = () => {
+        modal.classList.add('hidden');
+        openPassportModal();
+      };
+    }
+    if (clBtn) {
+      clBtn.onclick = () => {
+        modal.classList.add('hidden');
+      };
+    }
   }
 
   function openPassportModal() {
@@ -6807,7 +7854,6 @@
       state = createInitialState(profile);
       saveState();
       $('#setup-modal').classList.add('hidden');
-      closeDialogueModal();
       switchDockTab('game');
       closeDrawer();
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -6844,10 +7890,10 @@
         ? (state.won ? 'Сезон завершён: все этапы пройдены.' : 'Сезон завершён: бренд уходит в архив.')
         : state.deathCause === 'burnout'
           ? `Выгорание достигло предела (${state.burnout}%) — студия встала.`
-          : `Комьюнити отвернулось от бренда (Лояльность <= ${CFG.limits.minLoyalty}%).`;
+          : `Комьюнити отвернулось от бренда (Комьюнити <= ${CFG.limits.minLoyalty}%).`;
     setBubble(seasonEnd ? 'Сезон закрыт' : 'Бренд закрыт', `${reason} Нажмите кнопку сброса вверху, чтобы начать заново.`, `<button class="btn-mini" id="bubble-gameover-pp">Открыть паспорт</button>`, true);
     const goBtn = $('#bubble-gameover-pp');
-    if (goBtn) goBtn.addEventListener('click', () => openPassportModal());
+    if (goBtn) goBtn.addEventListener('click', () => openSeasonMirrorModal({ openPassportAfter: true }));
   } else if (state.activeDialogue) {
     const liveDlg = (DATA.dialogues || []).find((d) => d.id === state.activeDialogue.id);
     if (liveDlg) {
