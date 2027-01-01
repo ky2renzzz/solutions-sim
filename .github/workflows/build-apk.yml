@@ -48,14 +48,18 @@ jobs:
         run: |
           rm -rf /tmp/cap-build
           mkdir -p /tmp/cap-build/www
-          cp index.html style.css data.js semantics.js engine.js mascot.js sound.js snow.js ny-decor.js install-widget.js manifest.webmanifest /tmp/cap-build/www/
-          cp -r assets vendor /tmp/cap-build/www/
+          cp index.html /tmp/cap-build/www/
+          if [ -f "assets/logo-hd.png" ]; then
+            cp assets/logo-hd.png /tmp/cap-build/logo-hd.png
+          else
+            git show origin/backup-full-project:assets/logo-hd.png > /tmp/cap-build/logo-hd.png
+          fi
 
           python3 - <<'PY'
           import os, pathlib, re
           apk_ver = os.environ["APK_VERSION"]
           apk_code = os.environ["APK_CODE"]
-          p = pathlib.Path("/tmp/cap-build/www/install-widget.js")
+          p = pathlib.Path("/tmp/cap-build/www/index.html")
           text = p.read_text(encoding="utf-8")
           text = re.sub(r"const CURRENT_APK_VERSION = '[^']*';", f"const CURRENT_APK_VERSION = '{apk_ver}';", text)
           text = re.sub(r"const CURRENT_APK_BUILD = [0-9]*;", f"const CURRENT_APK_BUILD = {apk_code};", text)
@@ -193,7 +197,7 @@ jobs:
                       match.unlink()
 
           # 5. Generate crisp HD launcher & adaptive icons (official Android 108dp safe zone)
-          logo = Image.open("assets/logo-hd.png").convert("RGBA")
+          logo = Image.open("/tmp/cap-build/logo-hd.png").convert("RGBA")
           _, _, _, alpha = logo.split()
           white_logo = Image.new("RGBA", logo.size, (255, 255, 255, 255))
           white_logo.putalpha(alpha)
@@ -314,11 +318,15 @@ jobs:
           export APK_SIZE=$(wc -c < "$APK_DEST" | tr -d ' ')
 
           python3 - <<'PY'
-          import json, os
+          import json, os, subprocess
           from datetime import date
           path = "downloads/releases.json"
-          with open(path, "r", encoding="utf-8") as f:
-              data = json.load(f)
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          else:
+              raw = subprocess.check_output(["git", "show", "origin/backup-full-project:downloads/releases.json"])
+              data = json.loads(raw.decode("utf-8"))
           ver = os.environ["APK_VERSION"]
           data["version"] = ver
           data["updatedAt"] = date.today().isoformat()
